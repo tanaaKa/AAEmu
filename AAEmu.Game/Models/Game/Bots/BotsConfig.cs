@@ -75,5 +75,25 @@ namespace AAEmu.Game.Models.Game.Bots
         /// Seconds a dead bot waits before it revives at the nearest return point
         /// </summary>
         public int ReviveDelaySeconds { get; set; } = 10;
+
+        /// <summary>
+        /// Bots take the loot of what they kill
+        /// </summary>
+        public bool Loot { get; set; } = true;
+
+        /// <summary>
+        /// Bots spend their skill points when they level up
+        /// </summary>
+        public bool LearnSkills { get; set; } = true;
+
+        /// <summary>
+        /// A grinding bot stops picking new fights when its health drops below this percentage
+        /// </summary>
+        public int RestBelowPercent { get; set; } = 40;
+
+        /// <summary>
+        /// A resting bot picks fights again once health and mana are back to this percentage
+        /// </summary>
+        public int RestUntilPercent { get; set; } = 80;
     }
 }

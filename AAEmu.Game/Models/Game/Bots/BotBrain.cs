@@ -35,11 +35,20 @@ public class BotBrain(Bot bot)
     /// <summary>A skill the server refused is left alone for this long, so a skill the bot cannot use is not retried every tick</summary>
     private static readonly TimeSpan s_skillBackoff = TimeSpan.FromSeconds(4);
 
+    /// <summary>Wait between a kill and picking up its loot, the loot is created just after the death</summary>
+    private static readonly TimeSpan s_lootDelay = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>Learnable skills per skill tree, lowest required tree level first. Built on first use.</summary>
+    private static Dictionary<AbilityType, List<Skills.Templates.SkillTemplate>> s_learnableSkills;
+
     private readonly object _lock = new();
     private readonly Dictionary<uint, DateTime> _skillBackoffUntil = [];
+    private readonly List<(Unit Corpse, DateTime At)> _lootQueue = [];
     private Unit _target;
     private DateTime _nextScan;
     private DateTime _diedAt;
+    private bool _resting;
+    private int _skillsLearnedAtLevel = -1;
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
@@ -91,6 +100,8 @@ public class BotBrain(Bot bot)
     {
         _target = null;
         _diedAt = default;
+        _resting = false;
+        _skillsLearnedAtLevel = -1;
         Grind = false;
     }
 
@@ -115,11 +126,20 @@ public class BotBrain(Bot bot)
             _diedAt = default;
 
             if (_target != null && !IsValidTarget(character, _target))
+            {
+                // A target that died was most likely killed by the bot, its loot is picked up a moment later
+                if (_target.IsDead && Config.Loot)
+                    _lootQueue.Add((_target, now + s_lootDelay));
                 ClearTarget(character);
+            }
+
+            Loot(now);
 
             if (_target == null && now >= _nextScan)
             {
                 _nextScan = now + s_scanInterval;
+                LearnSkills(character);
+                UpdateResting(character);
                 var found = FindTarget(character);
                 if (found != null)
                     SetTarget(character, found);
@@ -152,6 +172,96 @@ public class BotBrain(Bot bot)
 
         BotManager.Instance.Teleport(bot, portal.X, portal.Y, portal.Z);
         Logger.Info($"Bot {bot.Name} revived");
+    }
+
+    /// <summary>
+    /// Takes everything from the corpses that are due, the same way a client does with "loot all"
+    /// </summary>
+    private void Loot(DateTime now)
+    {
+        for (var i = _lootQueue.Count - 1; i >= 0; i--)
+        {
+            var (corpse, at) = _lootQueue[i];
+            if (at > now)
+                continue;
+
+            _lootQueue.RemoveAt(i);
+            if (corpse.ObjId == 0)
+                continue;
+
+            bot.Send<CSLootOpenBagPacket>(stream =>
+            {
+                stream.WriteBc(corpse.ObjId);
+                stream.WriteBc(0);
+                stream.Write(true); // loot all
+            });
+
+            // Called directly, the close packet handler logs a warning for every use
+            corpse.LootingContainer?.CloseBag(bot.Character, 0, Items.Loots.LootOwnerType.Npc, corpse.ObjId, 0);
+        }
+    }
+
+    /// <summary>
+    /// A grinding bot that is badly hurt stops picking fights until it has recovered
+    /// </summary>
+    private void UpdateResting(Character character)
+    {
+        var health = character.Hpp;
+        var mana = character.MaxMp > 0 ? character.Mp * 100 / character.MaxMp : 100;
+
+        if (_resting)
+            _resting = health < Config.RestUntilPercent || mana < Config.RestUntilPercent;
+        else
+            _resting = health < Config.RestBelowPercent;
+    }
+
+    /// <summary>
+    /// Spends free skill points after a level up, on the skills of the bot's skill trees in the order they unlock
+    /// </summary>
+    private void LearnSkills(Character character)
+    {
+        if (!Config.LearnSkills)
+            return;
+
+        AbilityType[] trees = [character.Ability1, character.Ability2, character.Ability3];
+
+        // Skill points come with character levels and skills unlock with tree levels, so either one changing is worth a look
+        var progress = (int)character.Level;
+        foreach (var tree in trees)
+        {
+            if (tree != AbilityType.None)
+                progress += character.GetAbLevel(tree);
+        }
+
+        if (_skillsLearnedAtLevel == progress)
+            return;
+        _skillsLearnedAtLevel = progress;
+
+        s_learnableSkills ??= SkillManager.Instance.GetSkillTemplates()
+            .Where(t => t.NeedLearn && t.Show && t.AbilityId != AbilityType.General && t.AbilityId != AbilityType.None)
+            .GroupBy(t => t.AbilityId)
+            .ToDictionary(g => g.Key, g => g.OrderBy(t => t.AbilityLevel).ThenBy(t => t.Id).ToList());
+
+        foreach (var tree in trees)
+        {
+            if (tree == AbilityType.None || !s_learnableSkills.TryGetValue(tree, out var skills))
+                continue;
+
+            var treeLevel = character.GetAbLevel(tree);
+            foreach (var template in skills)
+            {
+                if (template.AbilityLevel > treeLevel)
+                    break;
+                if (character.Skills.Skills.ContainsKey(template.Id))
+                    continue;
+
+                // The handler checks the skill points itself and does nothing when there are not enough left
+                var before = character.Skills.Skills.Count;
+                bot.Send<CSLearnSkillPacket>(stream => stream.Write(template.Id));
+                if (character.Skills.Skills.Count > before)
+                    Logger.Info($"Bot {bot.Name} learned skill {template.Id}");
+            }
+        }
     }
 
     private void Fight(Character character, Unit target, DateTime now)
@@ -260,7 +370,7 @@ public class BotBrain(Bot bot)
                     attackerDistance = distance;
                 }
             }
-            else if (Grind && distance <= Config.GrindRadius && distance < preyDistance
+            else if (Grind && !_resting && distance <= Config.GrindRadius && distance < preyDistance
                      && npc.Level <= character.Level + Config.GrindMaxLevelAbove)
             {
                 prey = npc;

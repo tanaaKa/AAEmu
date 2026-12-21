@@ -86,6 +86,26 @@ Guesses to check in a client:
 4. A revived grinding bot hunts where it revived. It does not walk back.
 5. No looting, no resting at low health, no healing.
 
+### Phase 4 part 1, written 2026-12-21 (untested in game)
+
+Phase 3 part 1 was verified in game on 2026-12-21.
+
+| Where | Job |
+| --- | --- |
+| `BotBrain.Loot` | 1.5 s after a target dies, takes all its loot through `CSLootOpenBagPacket` (loot all) |
+| `BotBrain.UpdateResting` | A grinding bot under 40% health picks no new fights until health and mana are at 80% |
+| `BotBrain.LearnSkills` | When the character or a tree levels up, tries to learn every unlocked skill of the bot's trees through `CSLearnSkillPacket` |
+| `SkillManager.GetSkillTemplates` | New accessor. First edit to an existing AAEmu file |
+
+Config under `Bots`: `Loot`, `LearnSkills`, `RestBelowPercent` (40), `RestUntilPercent` (80).
+
+Guesses to check in a client:
+
+1. "Learnable" means `NeedLearn && Show` and a real skill tree. This may pick up skills a player could not choose.
+2. Skills are learned lowest tree level first, lowest id first. No builds yet.
+3. Nothing empties the bags. A full bag stops looting.
+4. Still to do in this phase: gear for the bot's level, bag cleanup, passive skills.
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |

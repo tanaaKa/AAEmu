@@ -100,6 +100,14 @@ public class SkillManager(IAnimationManager animationManager, IPlotManager plotM
         return _startAbilitySkills[ability];
     }
 
+    /// <summary>
+    /// Every skill template, used by the player bots to find what a skill tree can learn
+    /// </summary>
+    public IReadOnlyCollection<SkillTemplate> GetSkillTemplates()
+    {
+        return _skills.Values;
+    }
+
     public List<DefaultSkill> GetDefaultSkills()
     {
         return [.. _defaultSkills.Values];
