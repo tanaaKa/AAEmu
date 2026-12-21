@@ -19,7 +19,7 @@ public class BotCmd : ICommand
 
     public string GetCommandLineHelp()
     {
-        return "<add||login||logout||here||list> [name] [ability]";
+        return "<add||login||logout||here||follow||goto||stop||list> [name] [ability]";
     }
 
     public string GetCommandHelpText()
@@ -28,6 +28,7 @@ public class BotCmd : ICommand
                "add <name> [ability] creates a bot that looks like you (or like your targeted player) and logs it in next to you.\n" +
                "login <name||all> and logout <name||all> bring existing bots into or out of the world.\n" +
                "here <name> moves an online bot to you. list shows every bot.\n" +
+               "follow <name||all> makes a bot walk after you, goto <name||all> makes it walk to where you stand now, stop <name||all> makes it stand still.\n" +
                "Examples:\n" +
                CommandManager.CommandPrefix + CommandNames[0] + " add Tester Fight\n" +
                CommandManager.CommandPrefix + CommandNames[0] + " logout all";
@@ -73,6 +74,36 @@ public class BotCmd : ICommand
             case "here":
                 ForEachBot(manager, name, messageOutput, bot =>
                     manager.Summon(bot, character, out var error) ? $"{bot.Name} moved to you" : error);
+                break;
+            case "follow":
+                ForEachBot(manager, name, messageOutput, bot =>
+                {
+                    if (!bot.IsOnline)
+                        return $"{bot.Name} is not online";
+                    bot.Mover.Follow(character);
+                    return $"{bot.Name} is following you";
+                });
+                break;
+            case "goto":
+                {
+                    var destination = character.Transform.World.Position;
+                    ForEachBot(manager, name, messageOutput, bot =>
+                    {
+                        if (!bot.IsOnline)
+                            return $"{bot.Name} is not online";
+                        bot.Mover.Goto(destination);
+                        return $"{bot.Name} is walking to x{destination.X:F0} y{destination.Y:F0}";
+                    });
+                    break;
+                }
+            case "stop":
+                ForEachBot(manager, name, messageOutput, bot =>
+                {
+                    if (!bot.IsOnline)
+                        return $"{bot.Name} is not online";
+                    bot.Mover.Stop();
+                    return $"{bot.Name} stopped";
+                });
                 break;
             default:
                 CommandManager.SendDefaultHelpText(this, messageOutput);

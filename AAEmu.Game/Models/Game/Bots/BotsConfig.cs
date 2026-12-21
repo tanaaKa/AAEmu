@@ -40,5 +40,20 @@ namespace AAEmu.Game.Models.Game.Bots
         /// Seconds to wait after the first server tick before the automatic login starts
         /// </summary>
         public int AutoLoginDelaySeconds { get; set; } = 20;
+
+        /// <summary>
+        /// Running speed of a bot in meters per second, before speed buffs
+        /// </summary>
+        public float RunSpeed { get; set; } = 5.4f;
+
+        /// <summary>
+        /// How close a following bot gets to its target, in meters
+        /// </summary>
+        public float FollowDistance { get; set; } = 3f;
+
+        /// <summary>
+        /// A following bot further away than this is moved straight to its target instead of walking, in meters
+        /// </summary>
+        public float FollowTeleportDistance { get; set; } = 100f;
     }
 }

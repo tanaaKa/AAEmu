@@ -34,6 +34,11 @@ public class Bot(string name, uint characterId, uint accountId)
     public bool IsLeaving { get; set; }
 
     /// <summary>
+    /// Walks the bot around, see <see cref="BotMover"/>
+    /// </summary>
+    public BotMover Mover => field ??= new BotMover(this);
+
+    /// <summary>
     /// Creates a fresh session and connection for this bot's account
     /// </summary>
     public GameConnection OpenConnection()

@@ -1,0 +1,73 @@
+﻿using Jitter2.LinearMath;
+
+namespace AAEmu.Game.Models.Game.Bots;
+
+/// <summary>
+/// The result of moving one tick towards a point
+/// </summary>
+/// <param name="X">New X</param>
+/// <param name="Y">New Y</param>
+/// <param name="HeadingDeg">Direction of travel in degrees, 0 is +X, counter-clockwise</param>
+/// <param name="Travelled">Horizontal distance covered this tick</param>
+/// <param name="Arrived">True when the new position is within the stop range of the goal</param>
+public readonly record struct BotStep(float X, float Y, float HeadingDeg, float Travelled, bool Arrived);
+
+/// <summary>
+/// Movement math for bots, kept free of game state so it can be unit tested
+/// </summary>
+public static class BotSteering
+{
+    /// <summary>
+    /// Moves from a position towards a goal on the horizontal plane without entering the stop range
+    /// </summary>
+    /// <param name="from">Current position</param>
+    /// <param name="goal">Where to go</param>
+    /// <param name="maxDistance">Furthest the bot may travel this tick</param>
+    /// <param name="stopRange">How close to the goal counts as arrived</param>
+    public static BotStep Step(JVector from, JVector goal, float maxDistance, float stopRange)
+    {
+        var dx = goal.X - from.X;
+        var dy = goal.Y - from.Y;
+        var distance = MathF.Sqrt(dx * dx + dy * dy);
+        var heading = distance > 0.0001f ? MathF.Atan2(dy, dx) * 180f / MathF.PI : 0f;
+
+        var remaining = distance - stopRange;
+        if (remaining <= 0f || maxDistance <= 0f)
+            return new BotStep(from.X, from.Y, heading, 0f, remaining <= 0f);
+
+        var travel = MathF.Min(remaining, maxDistance);
+        var scale = travel / distance;
+        return new BotStep(from.X + dx * scale, from.Y + dy * scale, heading, travel, travel >= remaining);
+    }
+
+    /// <summary>
+    /// Picks the height for the next position: the floor when it is believable, otherwise a straight slope to the goal
+    /// </summary>
+    /// <param name="currentZ">Height before the step</param>
+    /// <param name="goalZ">Height of the goal</param>
+    /// <param name="floorZ">Height the floor lookup returned, 0 when it knows nothing</param>
+    /// <param name="travelled">Horizontal distance of this step</param>
+    /// <param name="distanceToGoal">Horizontal distance to the goal before the step</param>
+    public static float ResolveHeight(float currentZ, float goalZ, float floorZ, float travelled, float distanceToGoal)
+    {
+        // A floor far above or below what one step can reach is a roof, a cave or missing data
+        var maxClimb = MathF.Max(2f, travelled * 4f);
+        if (floorZ != 0f && MathF.Abs(floorZ - currentZ) <= maxClimb)
+            return floorZ;
+
+        if (distanceToGoal <= 0.0001f)
+            return goalZ;
+
+        return currentZ + (goalZ - currentZ) * MathF.Min(1f, travelled / distanceToGoal);
+    }
+
+    /// <summary>
+    /// Converts a direction of travel to the yaw a unit faces, in degrees from 0 up to 360.
+    /// A unit with yaw 0 faces +Y.
+    /// </summary>
+    public static float HeadingToYawDeg(float headingDeg)
+    {
+        var yaw = (headingDeg - 90f) % 360f;
+        return yaw < 0f ? yaw + 360f : yaw;
+    }
+}

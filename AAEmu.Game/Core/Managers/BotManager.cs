@@ -32,6 +32,9 @@ public class BotManager : Singleton<BotManager>
     /// <summary>How far from the reference character a bot is placed, in meters</summary>
     private const float PlacementOffset = 1.5f;
 
+    /// <summary>How often bots move. Clients send their own movement at about this rate.</summary>
+    private const int MoveTickMilliseconds = 100;
+
     private readonly ConcurrentDictionary<string, Bot> _bots = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _opLock = new();
     private bool _initialized;
@@ -56,6 +59,7 @@ public class BotManager : Singleton<BotManager>
         }
 
         TickManager.Instance.OnTick.Subscribe(Tick, TimeSpan.FromSeconds(1), true);
+        TickManager.Instance.OnTick.Subscribe(MoveTick, TimeSpan.FromMilliseconds(MoveTickMilliseconds), true);
     }
 
     /// <summary>
@@ -315,6 +319,29 @@ public class BotManager : Singleton<BotManager>
         }
     }
 
+    private void MoveTick(TimeSpan delta)
+    {
+        if (!Config.Enabled)
+            return;
+
+        var seconds = (float)delta.TotalSeconds;
+        foreach (var bot in _bots.Values)
+        {
+            if (!bot.IsOnline || bot.IsLeaving)
+                continue;
+
+            try
+            {
+                bot.Mover.Update(seconds);
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e, $"Bot {bot.Name} failed to move, stopping it");
+                bot.Mover.Reset();
+            }
+        }
+    }
+
     /// <summary>
     /// The server drops connections that stop pinging and characters that stop sending packets.
     /// A bot does neither, so its timers are refreshed here.
@@ -363,6 +390,7 @@ public class BotManager : Singleton<BotManager>
                 return;
 
             bot.IsLeaving = true;
+            bot.Mover.Reset();
             try
             {
                 var character = connection.ActiveChar;

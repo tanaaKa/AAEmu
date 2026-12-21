@@ -10,7 +10,7 @@ Bots run inside `AAEmu.Game` as ordinary `Character` objects that own a `GameCon
 
 ## Progress
 
-### Phase 1, written 2026-12-21 (untested in game)
+### Phase 1, written 2026-12-21, verified in game 2026-12-21
 
 | File | What it does |
 | --- | --- |
@@ -41,6 +41,26 @@ Check these first in a live server:
 Known cost: every packet sent to a bot is still encoded before `BotSession` drops it. Skipping the encode needs a small edit to `GameConnection.SendPacket` and matters at population scale (phase 5).
 
 Build tooling: this machine had no .NET SDK. SDK 10 is installed for the user in `%USERPROFILE%\.dotnet`. Use that `dotnet.exe`, or add the folder to `PATH`.
+
+### Phase 2 part 1, written 2026-12-21 (untested in game)
+
+Straight-line movement. Paths around obstacles (A*) come next.
+
+| File | Job |
+| --- | --- |
+| `AAEmu.Game/Models/Game/Bots/BotSteering.cs` | Step and height math, no game state, unit tested |
+| `AAEmu.Game/Models/Game/Bots/BotMover.cs` | Per-bot goto and follow, sends `CSMoveUnitPacket` through `Bot.Send` |
+| `BotManager.MoveTick` | 100 ms tick that updates every online bot's mover |
+| `/bot follow`, `/bot goto`, `/bot stop` | Follow the caller, walk to the caller's position, stand still |
+
+Config under `Bots`: `RunSpeed` (5.4 m/s), `FollowDistance` (3 m), `FollowTeleportDistance` (100 m).
+
+Guesses to check in a client:
+
+1. Run speed 5.4 m/s. If the bot falls behind or outruns a player, change `Bots.RunSpeed`.
+2. Velocity is sent as millimeters per second, inferred from the fixed 4000 NPCs send. Wrong scale shows as stutter or a sliding animation.
+3. Height comes from `WorldManager.GetHeight`. With no floor data the bot slopes straight to the goal's height, so it can clip hills.
+4. A bot standing on a ship, elevator or mount does not move.
 
 ## How it fits the existing server
 
