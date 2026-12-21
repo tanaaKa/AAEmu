@@ -93,6 +93,16 @@ namespace AAEmu.Game.Models.Game.Bots
         public int ReviveDelaySeconds { get; set; } = 10;
 
         /// <summary>
+        /// Bots join a party when a player invites them. When false they decline.
+        /// </summary>
+        public bool AcceptPartyInvites { get; set; } = true;
+
+        /// <summary>
+        /// Bots whisper a short answer to the party leader after a chat command
+        /// </summary>
+        public bool ChatReplies { get; set; } = true;
+
+        /// <summary>
         /// Bots take the loot of what they kill
         /// </summary>
         public bool Loot { get; set; } = true;

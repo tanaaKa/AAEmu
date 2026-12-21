@@ -60,7 +60,7 @@ public class GameConnection
         }
 
         // A player bot has no client to read the packet, skip the work of encoding it
-        if (_session is BotSession botSession && botSession.DropWithoutEncoding())
+        if (_session is BotSession botSession && botSession.Receive(packet))
             return;
 
         packet.Connection = this;

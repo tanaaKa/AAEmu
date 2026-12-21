@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.Sockets;
 using AAEmu.Commons.Network.Core;
+using AAEmu.Game.Core.Network.Game;
 
 namespace AAEmu.Game.Models.Game.Bots;
 
@@ -51,6 +52,22 @@ public sealed class BotSession : ISession
     {
         Interlocked.Increment(ref _packetsDropped);
         PacketSink?.Invoke(packet);
+    }
+
+    /// <summary>
+    /// Sees every packet the server sends to this bot before it is encoded or dropped.
+    /// Runs on the sending thread, so it has to be quick and must not call back into the game.
+    /// </summary>
+    public Action<GamePacket> PacketObserver { get; set; }
+
+    /// <summary>
+    /// Called by the connection for each outgoing packet
+    /// </summary>
+    /// <returns>True if the packet is dealt with and needs no encoding</returns>
+    public bool Receive(GamePacket packet)
+    {
+        PacketObserver?.Invoke(packet);
+        return DropWithoutEncoding();
     }
 
     /// <summary>

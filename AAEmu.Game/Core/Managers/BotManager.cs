@@ -638,6 +638,7 @@ public class BotManager : Singleton<BotManager>
             bot.IsLeaving = true;
             bot.Mover.Reset();
             bot.Brain.Reset();
+            bot.Social.Reset();
             try
             {
                 var character = connection.ActiveChar;

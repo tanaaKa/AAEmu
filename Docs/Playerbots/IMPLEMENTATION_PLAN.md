@@ -128,6 +128,31 @@ Open in this phase:
 3. No session lengths, bots stay online.
 4. Brains run at full rate with no player nearby. Decide after reading the tick cost at 50 and 200 bots.
 
+### Phase 6 part 1, written 2026-12-21 (untested in game)
+
+Phase 5 part 1 was verified in game on 2026-12-21: 50 bots cost 1.6 ms of the 100 ms movement tick and 1.0 ms of the 250 ms decision tick, so no brain throttling is planned.
+
+| Where | Job |
+| --- | --- |
+| `BotSession.PacketObserver`, `BotSession.Receive` | The connection hands every outgoing packet object to the bot before dropping it |
+| `BotSocial` | Keeps party invites and chat packets in an inbox, handles them on the brain tick |
+| `BotSocial.UpdateLeader` | A bot in a party led by a real player follows that leader. Checked once a second |
+| `BotSocial.GetAssistTarget` | The leader's target while the leader is in battle. First choice in `BotBrain.FindTarget` |
+| `BotChatCommands` | Parses the first word of a chat line, unit tested |
+
+Chat commands, by whisper or party or raid chat, from the party leader only: `follow`/`come`, `stay`/`stop`/`wait`, `attack`/`kill`/`assist`, `grind`/`hunt`, `leave`/`dismiss`/`bye`, `help`. The bot answers by whisper.
+
+Chat packets keep their fields private, so `BotSocial.TryReadChat` writes the packet to a stream and reads it back.
+
+Config under `Bots`: `AcceptPartyInvites` (true), `ChatReplies` (true).
+
+Guesses to check in a client:
+
+1. The invite reply sends zero for the team and owner ids. `TeamManager.ReplyToJoinTeam` looks the invitation up by who answers.
+2. Whisper replies fail between hostile factions, the chat handler blocks those.
+3. Duel and trade requests are not answered. They are left to time out.
+4. A bot is not shown differently in who lists or friend lists. Not looked at yet.
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |

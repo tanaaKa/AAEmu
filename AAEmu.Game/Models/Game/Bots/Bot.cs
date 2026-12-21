@@ -44,11 +44,16 @@ public class Bot(string name, uint characterId, uint accountId)
     public BotBrain Brain => field ??= new BotBrain(this);
 
     /// <summary>
+    /// Party invites and chat commands, see <see cref="BotSocial"/>
+    /// </summary>
+    public BotSocial Social => field ??= new BotSocial(this);
+
+    /// <summary>
     /// Creates a fresh session and connection for this bot's account
     /// </summary>
     public GameConnection OpenConnection()
     {
-        Session = new BotSession();
+        Session = new BotSession { PacketObserver = Social.Receive };
         Connection = new GameConnection(Session)
         {
             AccountId = AccountId,

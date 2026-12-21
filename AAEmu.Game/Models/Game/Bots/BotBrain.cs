@@ -125,6 +125,8 @@ public class BotBrain(Bot bot)
 
             _diedAt = default;
 
+            bot.Social.Update(character);
+
             if (_target != null && !IsValidTarget(character, _target))
             {
                 // A target that died was most likely killed by the bot, its loot is picked up a moment later
@@ -344,10 +346,16 @@ public class BotBrain(Bot bot)
     }
 
     /// <summary>
-    /// NPCs that are already attacking the bot come first, then, when grinding, the nearest hostile NPC
+    /// The party leader's target comes first, then NPCs that are already attacking the bot,
+    /// then, when grinding, the nearest hostile NPC
     /// </summary>
-    private Npc FindTarget(Character character)
+    private Unit FindTarget(Character character)
     {
+        // In a party the leader's fight comes first
+        var assist = bot.Social.GetAssistTarget();
+        if (assist != null && IsValidTarget(character, assist))
+            return assist;
+
         var radius = Grind ? MathF.Max(DefendRadius, Config.GrindRadius) : DefendRadius;
         var nearby = WorldManager.GetAround<Npc>(character, radius);
 
@@ -378,7 +386,7 @@ public class BotBrain(Bot bot)
             }
         }
 
-        return attacker ?? prey;
+        return (Unit)attacker ?? prey;
     }
 
     private static bool IsValidTarget(Character character, Unit target)
