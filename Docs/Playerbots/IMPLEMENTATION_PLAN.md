@@ -76,7 +76,7 @@ Phase 2 part 1 was verified in game on 2026-12-21. A* paths were postponed, bots
 
 Behaviour: a bot always fights back against NPCs that target it. Skills are called on the server (`Skill.Use`), not through `CSStartSkillPacket`, because that handler sleeps 100 ms per call. The rotation is "first learned single-target hostile skill that is ready and in range"; refused skills are skipped for 4 s.
 
-Config under `Bots`: `GrindRadius` (25 m), `GrindMaxLevelAbove` (2), `LeashDistance` (60 m), `ReviveDelaySeconds` (10).
+Config under `Bots`: `GrindRadius` (50 m), `GrindMaxLevelAbove` (2), `LeashDistance` (80 m), `ReviveDelaySeconds` (10).
 
 Guesses to check in a client:
 
@@ -105,6 +105,28 @@ Guesses to check in a client:
 2. Skills are learned lowest tree level first, lowest id first. No builds yet.
 3. Nothing empties the bags. A full bag stops looting.
 4. Still to do in this phase: gear for the bot's level, bag cleanup, passive skills.
+
+### Phase 5 part 1, written 2026-12-21 (untested in game)
+
+Phase 4 part 1 was verified in game on 2026-12-21.
+
+| Where | Job |
+| --- | --- |
+| `BotNames` | Made-up names, unit tested |
+| `BotManager.Populate`, `/bot populate <count> [ability\|random]` | Creates up to 50 bots per command around the caller, random combat tree, queued for login, hunting on arrival |
+| `BotManager.Remove`, `/bot remove <name\|all>` | Logs out and marks the character deleted |
+| `BotManager.QueueLogin` | Logins are spread out, `Bots.LoginsPerSecond` (2). Startup auto-login uses the same queue |
+| `BotSession.DropWithoutEncoding` + `GameConnection.SendPacket` | Packets for bots are no longer encoded. Second edit to an existing AAEmu file |
+| `/bot list` | Shows queued logins and the average cost of the movement and decision ticks |
+
+Config under `Bots`: `AutoGrind` (false), `LoginsPerSecond` (2), `SkipPacketEncoding` (true). `MaxBots` is still 50.
+
+Open in this phase:
+
+1. Every bot of one populate call copies one character's race, gender and looks.
+2. No zone assignment, bots hunt where they were created.
+3. No session lengths, bots stay online.
+4. Brains run at full rate with no player nearby. Decide after reading the tick cost at 50 and 200 bots.
 
 ## How it fits the existing server
 

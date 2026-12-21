@@ -42,6 +42,22 @@ namespace AAEmu.Game.Models.Game.Bots
         public int AutoLoginDelaySeconds { get; set; } = 20;
 
         /// <summary>
+        /// Bots that are logged in automatically after a server start begin hunting right away
+        /// </summary>
+        public bool AutoGrind { get; set; }
+
+        /// <summary>
+        /// How many queued bots log in each second. Every login loads a character from the database.
+        /// </summary>
+        public int LoginsPerSecond { get; set; } = 2;
+
+        /// <summary>
+        /// Do not encode packets the server sends to bots. Saves most of the cost of bots standing near each other.
+        /// Turn it off if a bot misbehaves in a way that depends on a packet being built.
+        /// </summary>
+        public bool SkipPacketEncoding { get; set; } = true;
+
+        /// <summary>
         /// Running speed of a bot in meters per second, before speed buffs
         /// </summary>
         public float RunSpeed { get; set; } = 5.4f;
@@ -59,7 +75,7 @@ namespace AAEmu.Game.Models.Game.Bots
         /// <summary>
         /// How far around itself a grinding bot looks for NPCs to attack, in meters
         /// </summary>
-        public float GrindRadius { get; set; } = 25f;
+        public float GrindRadius { get; set; } = 50f;
 
         /// <summary>
         /// A grinding bot leaves NPCs alone that are more than this many levels above it
@@ -69,7 +85,7 @@ namespace AAEmu.Game.Models.Game.Bots
         /// <summary>
         /// A bot gives up on a target that gets further away than this, in meters
         /// </summary>
-        public float LeashDistance { get; set; } = 60f;
+        public float LeashDistance { get; set; } = 80f;
 
         /// <summary>
         /// Seconds a dead bot waits before it revives at the nearest return point

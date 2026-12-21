@@ -30,6 +30,32 @@ public class BotSessionTests
     }
 
     [Test]
+    public async Task DropWithoutEncoding_SkipEncodingOnAndNoObserver_CountsThePacket()
+    {
+        var session = new BotSession { SkipEncoding = true };
+
+        await Assert.That(session.DropWithoutEncoding()).IsTrue();
+        await Assert.That(session.PacketsDropped).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task DropWithoutEncoding_SkipEncodingOff_LeavesThePacketToBeEncoded()
+    {
+        var session = new BotSession();
+
+        await Assert.That(session.DropWithoutEncoding()).IsFalse();
+        await Assert.That(session.PacketsDropped).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task DropWithoutEncoding_ObserverAttached_LeavesThePacketToBeEncoded()
+    {
+        var session = new BotSession { SkipEncoding = true, PacketSink = _ => { } };
+
+        await Assert.That(session.DropWithoutEncoding()).IsFalse();
+    }
+
+    [Test]
     public async Task Attributes_AddTwiceThenClear_KeepsLastValueUntilCleared()
     {
         var session = new BotSession();

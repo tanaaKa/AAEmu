@@ -7,6 +7,7 @@ using AAEmu.Game.Core.Managers.UnitManagers;
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Network.Game;
 using AAEmu.Game.Models;
+using AAEmu.Game.Models.Game.Bots;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Housing;
 
@@ -57,6 +58,10 @@ public class GameConnection
             Logger.Error("Dropping invalid game packet with opcode 0xFFF.");
             return;
         }
+
+        // A player bot has no client to read the packet, skip the work of encoding it
+        if (_session is BotSession botSession && botSession.DropWithoutEncoding())
+            return;
 
         packet.Connection = this;
         SendPacket(packet.Encode());

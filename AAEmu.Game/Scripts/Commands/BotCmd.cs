@@ -10,6 +10,9 @@ namespace AAEmu.Game.Scripts.Commands;
 
 public class BotCmd : ICommand
 {
+    /// <summary>Most bots one populate command may create, each one is a few database writes on the command's thread</summary>
+    private const int MaxPopulatePerCommand = 50;
+
     public string[] CommandNames { get; set; } = ["bot", "bots"];
 
     public void OnLoad()
@@ -20,13 +23,14 @@ public class BotCmd : ICommand
 
     public string GetCommandLineHelp()
     {
-        return "<add||login||logout||here||follow||goto||stop||attack||grind||list> [name] [ability]";
+        return "<add||populate||remove||login||logout||here||follow||goto||stop||attack||grind||list> [name] [ability]";
     }
 
     public string GetCommandHelpText()
     {
         return "Manages server-side player bots.\n" +
                "add <name> [ability] creates a bot that looks like you (or like your targeted player) and logs it in next to you.\n" +
+               "populate <count> [ability||random] creates that many bots with made-up names around you and sets them hunting. remove <name||all> deletes bots for good.\n" +
                "login <name||all> and logout <name||all> bring existing bots into or out of the world.\n" +
                "here <name> moves an online bot to you. list shows every bot.\n" +
                "follow <name||all> makes a bot walk after you, goto <name||all> makes it walk to where you stand now, stop <name||all> makes it stand still.\n" +
@@ -72,6 +76,13 @@ public class BotCmd : ICommand
             case "logout":
                 ForEachBot(manager, name, messageOutput, bot =>
                     manager.Logout(bot, out var error) ? $"{bot.Name} left the world" : error);
+                break;
+            case "populate":
+                Populate(manager, character, name, args.Length > 2 ? args[2] : null, messageOutput);
+                break;
+            case "remove":
+                ForEachBot(manager, name, messageOutput, bot =>
+                    manager.Remove(bot, out var error) ? $"{bot.Name} was deleted" : error);
                 break;
             case "here":
                 ForEachBot(manager, name, messageOutput, bot =>
@@ -180,6 +191,35 @@ public class BotCmd : ICommand
         CommandManager.SendNormalText(this, messageOutput, $"Created |cFFFFFFFF{bot.Name}|r and logged it in");
     }
 
+    private void Populate(BotManager manager, Character character, string countText, string abilityName, IMessageOutput messageOutput)
+    {
+        if (!int.TryParse(countText, out var count) || count < 1 || count > MaxPopulatePerCommand)
+        {
+            CommandManager.SendErrorText(this, messageOutput, $"Give a number of bots from 1 to {MaxPopulatePerCommand}");
+            return;
+        }
+
+        AbilityType? ability = null;
+        if (abilityName != null && !abilityName.Equals("random", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Enum.TryParse<AbilityType>(abilityName, true, out var parsed) || parsed is AbilityType.General or AbilityType.None)
+            {
+                CommandManager.SendErrorText(this, messageOutput, $"Unknown ability \"{abilityName}\"");
+                return;
+            }
+
+            ability = parsed;
+        }
+
+        var appearanceSource = character.CurrentTarget as Character ?? character;
+        var created = manager.Populate(count, appearanceSource, ability, true, out var error);
+
+        CommandManager.SendNormalText(this, messageOutput,
+            $"Created {created.Count} of {count} bots. They log in a few per second and start hunting.");
+        if (error != null)
+            CommandManager.SendErrorText(this, messageOutput, error);
+    }
+
     private void List(BotManager manager, IMessageOutput messageOutput)
     {
         var bots = manager.GetBots();
@@ -189,7 +229,9 @@ public class BotCmd : ICommand
             return;
         }
 
-        CommandManager.SendNormalText(this, messageOutput, $"{bots.Count(b => b.IsOnline)} of {bots.Count} bots online");
+        CommandManager.SendNormalText(this, messageOutput,
+            $"{bots.Count(b => b.IsOnline)} of {bots.Count} bots online, {manager.QueuedLogins} waiting to log in. " +
+            $"Tick cost: movement {manager.MoveTickMs:F1} ms of 100, decisions {manager.BrainTickMs:F1} ms of 250");
         foreach (var bot in bots)
         {
             var botCharacter = bot.Character;

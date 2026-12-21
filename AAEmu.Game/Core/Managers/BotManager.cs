@@ -1,4 +1,5 @@
 ﻿using System.Collections.Concurrent;
+using System.Diagnostics;
 using AAEmu.Commons.Network;
 using AAEmu.Commons.Utils;
 using AAEmu.Commons.Utils.DB;
@@ -39,6 +40,14 @@ public class BotManager : Singleton<BotManager>
     private const int BrainTickMilliseconds = 250;
 
     private readonly ConcurrentDictionary<string, Bot> _bots = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Skill trees a made-up bot can start with: the ones that can kill things on their own</summary>
+    private static readonly AbilityType[] s_combatAbilities =
+    [
+        AbilityType.Fight, AbilityType.Illusion, AbilityType.Adamant, AbilityType.Will, AbilityType.Death,
+        AbilityType.Wild, AbilityType.Magic
+    ];
+
+    private readonly ConcurrentQueue<(Bot Bot, bool Grind)> _loginQueue = new();
     private readonly object _opLock = new();
     private bool _initialized;
     private bool _rosterLoaded;
@@ -97,6 +106,22 @@ public class BotManager : Singleton<BotManager>
     /// <param name="bot">The new bot</param>
     /// <param name="error">What went wrong, when the result is false</param>
     public bool Create(string name, Character appearanceSource, AbilityType ability, out Bot bot, out string error)
+    {
+        return Create(name, appearanceSource, ability, PlacementOffset, 0f, out bot, out error);
+    }
+
+    /// <summary>
+    /// Creates a new bot character on a new bot account, placed at an offset from the reference character
+    /// </summary>
+    /// <param name="name">Character name, must pass the normal name rules</param>
+    /// <param name="appearanceSource">Character to copy race, gender, looks and position from</param>
+    /// <param name="ability">Starting skill tree</param>
+    /// <param name="offsetX">Where to stand relative to the reference character, in meters</param>
+    /// <param name="offsetY">Where to stand relative to the reference character, in meters</param>
+    /// <param name="bot">The new bot</param>
+    /// <param name="error">What went wrong, when the result is false</param>
+    public bool Create(string name, Character appearanceSource, AbilityType ability, float offsetX, float offsetY,
+        out Bot bot, out string error)
     {
         bot = null;
         if (!CheckEnabled(out error))
@@ -157,7 +182,8 @@ public class BotManager : Singleton<BotManager>
                 }
 
                 var position = appearanceSource.Transform.CloneAsSpawnPosition();
-                position.X += PlacementOffset;
+                position.X += offsetX;
+                position.Y += offsetY;
                 character.Transform.ApplyWorldSpawnPosition(position);
                 character.AccessLevel = 0;
                 character.SaveDirectlyToDatabase();
@@ -210,6 +236,7 @@ public class BotManager : Singleton<BotManager>
                 for (var attempt = 0; attempt < 8 && GameConnectionTable.Instance.GetConnection(connection.Id) != null; attempt++)
                     connection = bot.OpenConnection();
 
+                bot.Session.SkipEncoding = Config.SkipPacketEncoding;
                 bot.Session.Closed += _ => OnSessionClosed(bot);
                 GameConnectionTable.Instance.AddConnection(connection);
                 AccountManager.Instance.Add(connection);
@@ -324,6 +351,7 @@ public class BotManager : Singleton<BotManager>
 
         var now = DateTime.UtcNow;
         KeepAlive(now);
+        ProcessLoginQueue();
 
         if (_autoLoginDone || !WorldsReady())
             return;
@@ -341,9 +369,136 @@ public class BotManager : Singleton<BotManager>
             return;
 
         foreach (var bot in GetBots())
+            QueueLogin(bot, Config.AutoGrind);
+    }
+
+    /// <summary>
+    /// Asks for a bot to be logged in soon. Logins are spread out, a few per second,
+    /// because each one loads a character from the database.
+    /// </summary>
+    /// <param name="bot">Bot to log in</param>
+    /// <param name="grind">Start hunting as soon as it is in the world</param>
+    public void QueueLogin(Bot bot, bool grind)
+    {
+        _loginQueue.Enqueue((bot, grind));
+    }
+
+    /// <summary>
+    /// Number of bots waiting for their turn to log in
+    /// </summary>
+    public int QueuedLogins => _loginQueue.Count;
+
+    private void ProcessLoginQueue()
+    {
+        if (!WorldsReady())
+            return;
+
+        for (var i = 0; i < Math.Max(1, Config.LoginsPerSecond) && _loginQueue.TryDequeue(out var entry); i++)
         {
+            var (bot, grind) = entry;
+            if (bot.Connection != null || !_bots.ContainsKey(bot.Name))
+                continue;
+
             if (!Login(bot, out var error))
-                Logger.Warn($"Automatic login of bot {bot.Name} failed: {error}");
+            {
+                Logger.Warn($"Queued login of bot {bot.Name} failed: {error}");
+                continue;
+            }
+
+            if (grind)
+                bot.Brain.Grind = true;
+        }
+    }
+
+    /// <summary>
+    /// Creates a number of bots with made-up names around a character and queues them for login
+    /// </summary>
+    /// <param name="count">How many to create</param>
+    /// <param name="appearanceSource">Character whose race, gender and looks every new bot copies</param>
+    /// <param name="ability">Starting skill tree, or null to pick one at random for each bot</param>
+    /// <param name="grind">Start hunting after login</param>
+    /// <param name="error">Why creation stopped early, when fewer bots than asked for were made</param>
+    /// <returns>The bots that were created</returns>
+    public List<Bot> Populate(int count, Character appearanceSource, AbilityType? ability, bool grind, out string error)
+    {
+        error = null;
+        var created = new List<Bot>();
+        var random = Random.Shared;
+
+        // Rings around the reference character, wide enough that the bots do not stand inside each other
+        var ringRadius = MathF.Max(3f, MathF.Sqrt(count) * 2f);
+
+        for (var i = 0; i < count; i++)
+        {
+            string name = null;
+            for (var attempt = 0; attempt < 50 && name == null; attempt++)
+            {
+                var candidate = BotNames.Generate(random);
+                if (NameManager.Instance.ValidateCharacterName(candidate) == CharacterCreateError.Ok)
+                    name = candidate;
+            }
+
+            if (name == null)
+            {
+                error = "Ran out of free names";
+                break;
+            }
+
+            var angle = random.NextSingle() * MathF.Tau;
+            var distance = 2f + random.NextSingle() * ringRadius;
+            var botAbility = ability ?? s_combatAbilities[random.Next(s_combatAbilities.Length)];
+
+            if (!Create(name, appearanceSource, botAbility, MathF.Cos(angle) * distance, MathF.Sin(angle) * distance,
+                    out var bot, out error))
+                break;
+
+            created.Add(bot);
+            QueueLogin(bot, grind);
+        }
+
+        return created;
+    }
+
+    /// <summary>
+    /// Logs a bot out and deletes its character. The name is released when the server is set up to release names.
+    /// </summary>
+    public bool Remove(Bot bot, out string error)
+    {
+        error = null;
+        if (bot.Connection != null)
+            Disconnect(bot);
+
+        lock (_opLock)
+        {
+            try
+            {
+                var deletedName = bot.Name;
+                if (AppConfiguration.Instance.Account.DeleteReleaseName)
+                {
+                    // Same renaming the normal character deletion does, it frees the name for reuse
+                    deletedName = "!" + bot.Name;
+                    NameManager.Instance.RemoveCharacterId(bot.CharacterId);
+                    NameManager.Instance.AddCharacter(bot.CharacterId, deletedName, bot.AccountId);
+                }
+
+                using var connection = MySQL.CreateConnection();
+                using var command = connection.CreateCommand();
+                command.CommandText = "UPDATE characters SET deleted = 1, name = @name WHERE id = @id AND account_id = @account";
+                command.Parameters.AddWithValue("@name", deletedName);
+                command.Parameters.AddWithValue("@id", bot.CharacterId);
+                command.Parameters.AddWithValue("@account", bot.AccountId);
+                command.ExecuteNonQuery();
+
+                _bots.TryRemove(bot.Name, out _);
+                Logger.Info($"Removed bot {bot}");
+                return true;
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e, $"Failed to remove bot {bot}");
+                error = $"Failed to remove {bot.Name}: {e.Message}";
+                return false;
+            }
         }
     }
 
@@ -371,6 +526,7 @@ public class BotManager : Singleton<BotManager>
         if (!Config.Enabled)
             return;
 
+        var started = Stopwatch.GetTimestamp();
         var seconds = (float)delta.TotalSeconds;
         foreach (var bot in _bots.Values)
         {
@@ -387,13 +543,31 @@ public class BotManager : Singleton<BotManager>
                 bot.Mover.Reset();
             }
         }
+
+        MoveTickMs = Smooth(MoveTickMs, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
+
+    /// <summary>
+    /// Average time one movement pass over all bots takes, in milliseconds. It runs every 100 ms.
+    /// </summary>
+    public double MoveTickMs { get; private set; }
+
+    /// <summary>
+    /// Average time one decision pass over all bots takes, in milliseconds. It runs every 250 ms.
+    /// </summary>
+    public double BrainTickMs { get; private set; }
+
+    /// <summary>
+    /// Running average that follows changes within about twenty samples
+    /// </summary>
+    private static double Smooth(double average, double sample) => average <= 0 ? sample : average * 0.95 + sample * 0.05;
 
     private void BrainTick(TimeSpan delta)
     {
         if (!Config.Enabled)
             return;
 
+        var started = Stopwatch.GetTimestamp();
         foreach (var bot in _bots.Values)
         {
             if (!bot.IsOnline || bot.IsLeaving)
@@ -410,6 +584,8 @@ public class BotManager : Singleton<BotManager>
                 bot.Mover.StopChase();
             }
         }
+
+        BrainTickMs = Smooth(BrainTickMs, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
     /// <summary>

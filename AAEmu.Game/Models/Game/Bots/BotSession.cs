@@ -42,10 +42,29 @@ public sealed class BotSession : ISession
     /// </summary>
     public event Action<BotSession> Closed;
 
+    /// <summary>
+    /// When set, the connection does not even encode packets for this session, see <see cref="DropWithoutEncoding"/>
+    /// </summary>
+    public bool SkipEncoding { get; set; }
+
     public void SendPacket(byte[] packet)
     {
         Interlocked.Increment(ref _packetsDropped);
         PacketSink?.Invoke(packet);
+    }
+
+    /// <summary>
+    /// Called by the connection before it encodes a packet. Encoding is most of the cost of sending,
+    /// and with many bots near each other nearly all packets go to bots.
+    /// </summary>
+    /// <returns>True if the packet was counted as dropped and needs no encoding</returns>
+    public bool DropWithoutEncoding()
+    {
+        if (!SkipEncoding || PacketSink != null)
+            return false;
+
+        Interlocked.Increment(ref _packetsDropped);
+        return true;
     }
 
     public void AddAttribute(string name, object attribute)
