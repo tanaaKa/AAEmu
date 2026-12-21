@@ -180,6 +180,12 @@ public class BotManager : Singleton<BotManager>
         if (!CheckEnabled(out error))
             return false;
 
+        if (!WorldsReady())
+        {
+            error = "The server is still starting, try again in a moment";
+            return false;
+        }
+
         lock (_opLock)
         {
             if (bot.Connection != null)
@@ -297,14 +303,16 @@ public class BotManager : Singleton<BotManager>
             return;
 
         var now = DateTime.UtcNow;
-        if (_firstTick == default)
-            _firstTick = now;
-
         KeepAlive(now);
 
-        if (_autoLoginDone || now - _firstTick < TimeSpan.FromSeconds(Config.AutoLoginDelaySeconds))
+        if (_autoLoginDone || !WorldsReady())
             return;
-        if (WorldManager.Instance.GetWorld(WorldManager.DefaultInstanceId) == null)
+
+        // The delay counts from the moment the worlds are complete, not from the first tick,
+        // which fires while the server is still loading
+        if (_firstTick == default)
+            _firstTick = now;
+        if (now - _firstTick < TimeSpan.FromSeconds(Config.AutoLoginDelaySeconds))
             return;
 
         _autoLoginDone = true;
@@ -317,6 +325,25 @@ public class BotManager : Singleton<BotManager>
             if (!Login(bot, out var error))
                 Logger.Warn($"Automatic login of bot {bot.Name} failed: {error}");
         }
+    }
+
+    /// <summary>
+    /// True once the main world exists and every world has all of its managers.
+    /// A world is listed before its managers are created, and logging in during that gap fails.
+    /// </summary>
+    private static bool WorldsReady()
+    {
+        // GetWorld would log a fatal error on every call while the main world is missing
+        var hasMainWorld = false;
+        foreach (var world in WorldManager.Instance.GetWorlds())
+        {
+            // TransferManager is the last one WorldManager creates
+            if (world.SlaveManager == null || world.MateManager == null || world.TransferManager == null)
+                return false;
+            hasMainWorld |= world.Id == WorldManager.DefaultInstanceId;
+        }
+
+        return hasMainWorld;
     }
 
     private void MoveTick(TimeSpan delta)
