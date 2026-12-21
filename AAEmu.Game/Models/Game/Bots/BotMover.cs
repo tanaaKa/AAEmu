@@ -4,6 +4,7 @@ using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Models;
 using AAEmu.Game.Models.Game.Skills;
+using AAEmu.Game.Models.Game.Units;
 using AAEmu.Game.Models.Game.Units.Movements;
 using AAEmu.Game.Models.StaticValues;
 using AAEmu.Game.Utils;
@@ -30,12 +31,20 @@ public class BotMover(Bot bot)
     /// <summary>A following bot starts walking again once its target is this much beyond the follow distance</summary>
     private const float FollowRestartMargin = 1.5f;
 
+    /// <summary>A chasing bot starts running again once its target is this much beyond the chase range</summary>
+    private const float ChaseRestartMargin = 0.5f;
+
+    /// <summary>A standing bot turns to its chase target once it is off by more than this, in 1/128ths of a turn</summary>
+    private const int FaceTolerance = 6;
+
     /// <summary>Longest time one tick may cover, so a server hitch does not turn into a jump</summary>
     private const float MaxTickSeconds = 0.5f;
 
     private readonly object _lock = new();
     private JVector _destination;
     private Character _followTarget;
+    private Unit _chaseTarget;
+    private float _chaseRange;
     private bool _moving;
 
     public BotMoveMode Mode { get; private set; }
@@ -80,12 +89,39 @@ public class BotMover(Bot bot)
     }
 
     /// <summary>
+    /// Run to a unit and stay within a range of it, for combat.
+    /// Takes priority over goto and follow until <see cref="StopChase"/>.
+    /// </summary>
+    /// <param name="target">Unit to stay close to</param>
+    /// <param name="range">Distance between the two centers to stop at, in meters</param>
+    public void Chase(Unit target, float range)
+    {
+        lock (_lock)
+        {
+            _chaseTarget = target;
+            _chaseRange = range;
+        }
+    }
+
+    /// <summary>
+    /// Ends a chase, the bot goes back to its goto or follow order
+    /// </summary>
+    public void StopChase()
+    {
+        lock (_lock)
+        {
+            _chaseTarget = null;
+        }
+    }
+
+    /// <summary>
     /// Forgets everything, for when the bot leaves the world.
     /// Takes no lock: it is called while the manager holds its own lock, and a tick that is mid-move may need that one.
     /// </summary>
     public void Reset()
     {
         _followTarget = null;
+        _chaseTarget = null;
         Mode = BotMoveMode.None;
         _moving = false;
     }
@@ -102,7 +138,11 @@ public class BotMover(Bot bot)
             if (character == null)
                 return;
 
-            if (Mode == BotMoveMode.None || !CanMove(character))
+            var chase = _chaseTarget;
+            if (chase != null && chase.Transform.InstanceId != character.Transform.InstanceId)
+                chase = _chaseTarget = null;
+
+            if ((chase == null && Mode == BotMoveMode.None) || !CanMove(character))
             {
                 Halt(character);
                 return;
@@ -111,7 +151,17 @@ public class BotMover(Bot bot)
             var position = character.Transform.World.Position;
             var stopRange = GotoStopRange;
 
-            if (Mode == BotMoveMode.Follow)
+            if (chase != null)
+            {
+                _destination = chase.Transform.World.Position;
+                stopRange = _chaseRange;
+                if (!_moving && MathUtil.CalculateDistance(position, _destination) <= stopRange + ChaseRestartMargin)
+                {
+                    Face(character, _destination);
+                    return;
+                }
+            }
+            else if (Mode == BotMoveMode.Follow)
             {
                 var target = _followTarget;
                 if (target?.Connection == null || target.ObjId == 0 || target.Transform.InstanceId != character.Transform.InstanceId)
@@ -153,9 +203,11 @@ public class BotMover(Bot bot)
             if (!step.Arrived)
                 return;
 
-            if (Mode == BotMoveMode.Goto)
+            if (chase == null && Mode == BotMoveMode.Goto)
                 Mode = BotMoveMode.None;
             Halt(character);
+            if (chase != null)
+                Face(character, _destination);
         }
     }
 
@@ -165,6 +217,10 @@ public class BotMover(Bot bot)
     private static bool CanMove(Character character)
     {
         if (character.IsDead || character.IsRiding || character.DisabledSetPosition)
+            return false;
+
+        // Walking would interrupt a cast for a real player, so the bot waits for it
+        if (character.SkillTask != null)
             return false;
 
         // Standing on a ship, an elevator or a mount: positions are relative there, left for a later phase
@@ -204,6 +260,30 @@ public class BotMover(Bot bot)
         var position = character.Transform.World.Position;
         var moveType = CreateMoveType(character, position.X, position.Y, position.Z);
         moveType.RotationZ = character.Transform.Local.ToRollPitchYawSBytesMovement().Item3;
+        moveType.Flags = MoveTypeFlags.Stopping | (character.IsInBattle ? MoveTypeFlags.InCombat : 0);
+        Send(character, moveType);
+    }
+
+    /// <summary>
+    /// Turns a standing bot towards a point, when it is not already looking that way
+    /// </summary>
+    private void Face(Character character, JVector point)
+    {
+        if (character.DisabledSetPosition || character.Transform.Parent != null)
+            return;
+
+        var position = character.Transform.World.Position;
+        if (MathUtil.CalculateDistance(position, point) < 0.05f)
+            return;
+
+        var heading = (float)MathUtil.CalculateAngleFrom(position, point);
+        var wanted = MathUtil.ConvertDegreeToSByteDirection(BotSteering.HeadingToYawDeg(heading));
+        var current = character.Transform.Local.ToRollPitchYawSBytesMovement().Item3;
+        if (BotSteering.DirectionDifference(wanted, current) <= FaceTolerance)
+            return;
+
+        var moveType = CreateMoveType(character, position.X, position.Y, position.Z);
+        moveType.RotationZ = wanted;
         moveType.Flags = MoveTypeFlags.Stopping | (character.IsInBattle ? MoveTypeFlags.InCombat : 0);
         Send(character, moveType);
     }

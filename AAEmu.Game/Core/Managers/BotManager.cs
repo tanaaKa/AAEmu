@@ -35,6 +35,9 @@ public class BotManager : Singleton<BotManager>
     /// <summary>How often bots move. Clients send their own movement at about this rate.</summary>
     private const int MoveTickMilliseconds = 100;
 
+    /// <summary>How often bots decide what to fight and which skill to use</summary>
+    private const int BrainTickMilliseconds = 250;
+
     private readonly ConcurrentDictionary<string, Bot> _bots = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _opLock = new();
     private bool _initialized;
@@ -60,6 +63,7 @@ public class BotManager : Singleton<BotManager>
 
         TickManager.Instance.OnTick.Subscribe(Tick, TimeSpan.FromSeconds(1), true);
         TickManager.Instance.OnTick.Subscribe(MoveTick, TimeSpan.FromMilliseconds(MoveTickMilliseconds), true);
+        TickManager.Instance.OnTick.Subscribe(BrainTick, TimeSpan.FromMilliseconds(BrainTickMilliseconds), true);
     }
 
     /// <summary>
@@ -291,6 +295,22 @@ public class BotManager : Singleton<BotManager>
         return true;
     }
 
+    /// <summary>
+    /// Moves an online bot to a position in its current world instance, keeping the way it faces
+    /// </summary>
+    public bool Teleport(Bot bot, float x, float y, float z)
+    {
+        var character = bot.Character;
+        if (character == null)
+            return false;
+
+        var rotation = character.Transform.World.Rotation;
+        character.Hide();
+        character.SetPosition(x, y, z, rotation.X, rotation.Y, rotation.Z);
+        character.Show();
+        return true;
+    }
+
     private static bool CheckEnabled(out string error)
     {
         error = Config.Enabled ? null : "Bots are disabled (Bots.Enabled in the config)";
@@ -369,6 +389,29 @@ public class BotManager : Singleton<BotManager>
         }
     }
 
+    private void BrainTick(TimeSpan delta)
+    {
+        if (!Config.Enabled)
+            return;
+
+        foreach (var bot in _bots.Values)
+        {
+            if (!bot.IsOnline || bot.IsLeaving)
+                continue;
+
+            try
+            {
+                bot.Brain.Update();
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e, $"Bot {bot.Name} failed to think, stopping its fight");
+                bot.Brain.Reset();
+                bot.Mover.StopChase();
+            }
+        }
+    }
+
     /// <summary>
     /// The server drops connections that stop pinging and characters that stop sending packets.
     /// A bot does neither, so its timers are refreshed here.
@@ -418,6 +461,7 @@ public class BotManager : Singleton<BotManager>
 
             bot.IsLeaving = true;
             bot.Mover.Reset();
+            bot.Brain.Reset();
             try
             {
                 var character = connection.ActiveChar;

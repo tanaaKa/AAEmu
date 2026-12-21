@@ -62,6 +62,34 @@ public static class BotSteering
     }
 
     /// <summary>
+    /// Smallest angle between two facings, both in 1/128ths of a full turn as the movement packet stores them
+    /// </summary>
+    /// <returns>0 to 64</returns>
+    public static int DirectionDifference(sbyte a, sbyte b)
+    {
+        var difference = Math.Abs(a - b) % 128;
+        return difference > 64 ? 128 - difference : difference;
+    }
+
+    /// <summary>
+    /// How close, center to center, a bot runs to a target it wants to hit from a given attack range.
+    /// It stops a little inside the range so a target that shuffles does not leave it at once.
+    /// </summary>
+    public static float ChaseRange(float attackRange)
+    {
+        return MathF.Max(1.5f, attackRange - 1f);
+    }
+
+    /// <summary>
+    /// True when a distance fits a skill's range. A skill without a maximum uses the weapon's range.
+    /// </summary>
+    public static bool InSkillRange(float distance, float minRange, float maxRange, float weaponRange)
+    {
+        var max = maxRange > 0f ? maxRange : weaponRange;
+        return distance >= minRange && distance <= max;
+    }
+
+    /// <summary>
     /// Converts a direction of travel to the yaw a unit faces, in degrees from 0 up to 360.
     /// A unit with yaw 0 faces +Y.
     /// </summary>

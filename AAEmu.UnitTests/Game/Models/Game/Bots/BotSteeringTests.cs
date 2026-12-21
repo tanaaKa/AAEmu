@@ -73,6 +73,39 @@ public class BotSteeringTests
     }
 
     [Test]
+    [Arguments(0, 0, 0)]
+    [Arguments(10, -10, 20)]
+    [Arguments(60, -60, 8)]
+    [Arguments(-42, 85, 1)]
+    [Arguments(0, 64, 64)]
+    public async Task DirectionDifference_TwoFacings_GivesShortestWayAround(int a, int b, int expected)
+    {
+        await Assert.That(BotSteering.DirectionDifference((sbyte)a, (sbyte)b)).IsEqualTo(expected);
+        await Assert.That(BotSteering.DirectionDifference((sbyte)b, (sbyte)a)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(3f, 2f)]
+    [Arguments(25f, 24f)]
+    [Arguments(1f, 1.5f)]
+    public async Task ChaseRange_AttackRange_StopsInsideRangeButNotOnTopOfTarget(float attackRange, float expected)
+    {
+        await Assert.That(BotSteering.ChaseRange(attackRange)).IsEqualTo(expected).Within(0.001f);
+    }
+
+    [Test]
+    [Arguments(2f, 0f, 0f, 3f, true)]
+    [Arguments(4f, 0f, 0f, 3f, false)]
+    [Arguments(15f, 0f, 20f, 3f, true)]
+    [Arguments(25f, 0f, 20f, 3f, false)]
+    [Arguments(2f, 5f, 20f, 3f, false)]
+    public async Task InSkillRange_Distance_UsesWeaponRangeWhenSkillHasNoMaximum(float distance, float min, float max,
+        float weaponRange, bool expected)
+    {
+        await Assert.That(BotSteering.InSkillRange(distance, min, max, weaponRange)).IsEqualTo(expected);
+    }
+
+    [Test]
     [Arguments(90f, 0f)]
     [Arguments(0f, 270f)]
     [Arguments(180f, 90f)]

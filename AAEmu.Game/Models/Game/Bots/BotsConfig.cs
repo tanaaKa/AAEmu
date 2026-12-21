@@ -55,5 +55,25 @@ namespace AAEmu.Game.Models.Game.Bots
         /// A following bot further away than this is moved straight to its target instead of walking, in meters
         /// </summary>
         public float FollowTeleportDistance { get; set; } = 100f;
+
+        /// <summary>
+        /// How far around itself a grinding bot looks for NPCs to attack, in meters
+        /// </summary>
+        public float GrindRadius { get; set; } = 25f;
+
+        /// <summary>
+        /// A grinding bot leaves NPCs alone that are more than this many levels above it
+        /// </summary>
+        public int GrindMaxLevelAbove { get; set; } = 2;
+
+        /// <summary>
+        /// A bot gives up on a target that gets further away than this, in meters
+        /// </summary>
+        public float LeashDistance { get; set; } = 60f;
+
+        /// <summary>
+        /// Seconds a dead bot waits before it revives at the nearest return point
+        /// </summary>
+        public int ReviveDelaySeconds { get; set; } = 10;
     }
 }

@@ -3,6 +3,7 @@ using AAEmu.Game.Models.Game;
 using AAEmu.Game.Models.Game.Bots;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Skills;
+using AAEmu.Game.Models.Game.Units;
 using AAEmu.Game.Utils.Scripts;
 
 namespace AAEmu.Game.Scripts.Commands;
@@ -19,7 +20,7 @@ public class BotCmd : ICommand
 
     public string GetCommandLineHelp()
     {
-        return "<add||login||logout||here||follow||goto||stop||list> [name] [ability]";
+        return "<add||login||logout||here||follow||goto||stop||attack||grind||list> [name] [ability]";
     }
 
     public string GetCommandHelpText()
@@ -29,6 +30,7 @@ public class BotCmd : ICommand
                "login <name||all> and logout <name||all> bring existing bots into or out of the world.\n" +
                "here <name> moves an online bot to you. list shows every bot.\n" +
                "follow <name||all> makes a bot walk after you, goto <name||all> makes it walk to where you stand now, stop <name||all> makes it stand still.\n" +
+               "attack <name||all> makes a bot fight your target, grind <name||all> [on||off] makes it hunt hostile NPCs around it. stop ends both.\n" +
                "Examples:\n" +
                CommandManager.CommandPrefix + CommandNames[0] + " add Tester Fight\n" +
                CommandManager.CommandPrefix + CommandNames[0] + " logout all";
@@ -102,9 +104,47 @@ public class BotCmd : ICommand
                     if (!bot.IsOnline)
                         return $"{bot.Name} is not online";
                     bot.Mover.Stop();
+                    bot.Brain.StopCombat();
                     return $"{bot.Name} stopped";
                 });
                 break;
+            case "attack":
+                {
+                    if (character.CurrentTarget is not Unit target)
+                    {
+                        CommandManager.SendErrorText(this, messageOutput, "Target what the bot should attack first");
+                        break;
+                    }
+
+                    ForEachBot(manager, name, messageOutput, bot =>
+                    {
+                        if (!bot.IsOnline)
+                            return $"{bot.Name} is not online";
+                        return bot.Brain.Attack(target)
+                            ? $"{bot.Name} is attacking your target"
+                            : $"{bot.Name} cannot attack that";
+                    });
+                    break;
+                }
+            case "grind":
+                {
+                    var option = args.Length > 2 ? args[2].ToLowerInvariant() : null;
+                    ForEachBot(manager, name, messageOutput, bot =>
+                    {
+                        if (!bot.IsOnline)
+                            return $"{bot.Name} is not online";
+                        bot.Brain.Grind = option switch
+                        {
+                            "on" => true,
+                            "off" => false,
+                            _ => !bot.Brain.Grind
+                        };
+                        return bot.Brain.Grind
+                            ? $"{bot.Name} is hunting hostile NPCs around it"
+                            : $"{bot.Name} stopped hunting";
+                    });
+                    break;
+                }
             default:
                 CommandManager.SendDefaultHelpText(this, messageOutput);
                 break;

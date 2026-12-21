@@ -39,6 +39,11 @@ public class Bot(string name, uint characterId, uint accountId)
     public BotMover Mover => field ??= new BotMover(this);
 
     /// <summary>
+    /// Picks fights and revives the bot, see <see cref="BotBrain"/>
+    /// </summary>
+    public BotBrain Brain => field ??= new BotBrain(this);
+
+    /// <summary>
     /// Creates a fresh session and connection for this bot's account
     /// </summary>
     public GameConnection OpenConnection()

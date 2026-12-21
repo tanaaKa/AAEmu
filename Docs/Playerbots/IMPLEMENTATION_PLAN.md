@@ -62,6 +62,30 @@ Guesses to check in a client:
 3. Height comes from `WorldManager.GetHeight`. With no floor data the bot slopes straight to the goal's height, so it can clip hills.
 4. A bot standing on a ship, elevator or mount does not move.
 
+### Phase 3 part 1, written 2026-12-21 (untested in game)
+
+Phase 2 part 1 was verified in game on 2026-12-21. A* paths were postponed, bots still walk in straight lines.
+
+| File | Job |
+| --- | --- |
+| `AAEmu.Game/Models/Game/Bots/BotBrain.cs` | Target choice, auto attack, skill use, revive after death |
+| `BotMover.Chase` / `StopChase` | Run to a unit, hold a range, face it. Overrides goto and follow during a fight |
+| `BotManager.BrainTick` | 250 ms tick that updates every online bot's brain |
+| `BotManager.Teleport` | Server-side move used after a revive |
+| `/bot attack`, `/bot grind [on\|off]` | Fight the caller's target, hunt hostile NPCs nearby. `/bot stop` ends both |
+
+Behaviour: a bot always fights back against NPCs that target it. Skills are called on the server (`Skill.Use`), not through `CSStartSkillPacket`, because that handler sleeps 100 ms per call. The rotation is "first learned single-target hostile skill that is ready and in range"; refused skills are skipped for 4 s.
+
+Config under `Bots`: `GrindRadius` (25 m), `GrindMaxLevelAbove` (2), `LeashDistance` (60 m), `ReviveDelaySeconds` (10).
+
+Guesses to check in a client:
+
+1. Basic attack is always skill 2 (melee), also for a bot holding a bow.
+2. The bot faces its target with a stop-type movement packet. Skills that need the target in front fail if this is wrong.
+3. Revive uses `CSResurrectCharacterPacket` and then teleports to `PortalManager.GetClosestReturnPortal`. In a war zone the handler may announce a different point than the one the bot lands on.
+4. A revived grinding bot hunts where it revived. It does not walk back.
+5. No looting, no resting at low health, no healing.
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |
