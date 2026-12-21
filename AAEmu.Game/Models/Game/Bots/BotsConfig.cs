@@ -73,9 +73,34 @@ namespace AAEmu.Game.Models.Game.Bots
         public float FollowTeleportDistance { get; set; } = 100f;
 
         /// <summary>
+        /// Bots walk around obstacles on the navigation data the NPCs use. When false, or where there is no data, they walk straight.
+        /// </summary>
+        public bool UsePathfinding { get; set; } = true;
+
+        /// <summary>
+        /// Goals closer than this are walked to in a straight line without a route search, in meters
+        /// </summary>
+        public float PathMinDistance { get; set; } = 12f;
+
+        /// <summary>
+        /// How many bots may search a route in the same movement tick. A search is the most expensive thing a bot does.
+        /// </summary>
+        public int PathSearchesPerTick { get; set; } = 2;
+
+        /// <summary>
         /// How far around itself a grinding bot looks for NPCs to attack, in meters
         /// </summary>
         public float GrindRadius { get; set; } = 50f;
+
+        /// <summary>
+        /// A grinding bot with nothing to fight wanders around the place where it started, and walks back there after a death
+        /// </summary>
+        public bool Roam { get; set; } = true;
+
+        /// <summary>
+        /// How far from its starting place a grinding bot wanders, in meters
+        /// </summary>
+        public float RoamRadius { get; set; } = 60f;
 
         /// <summary>
         /// A grinding bot leaves NPCs alone that are more than this many levels above it
@@ -121,5 +146,53 @@ namespace AAEmu.Game.Models.Game.Bots
         /// A resting bot picks fights again once health and mana are back to this percentage
         /// </summary>
         public int RestUntilPercent { get; set; } = 80;
+
+        /// <summary>
+        /// Bots that act on their own take quests from NPCs, do them and hand them in
+        /// </summary>
+        public bool Quest { get; set; } = true;
+
+        /// <summary>
+        /// How far a bot without a quest looks for an NPC that has one for it, in meters
+        /// </summary>
+        public float QuestSearchRadius { get; set; } = 300f;
+
+        /// <summary>
+        /// How far a bot travels for a quest it has: to the NPCs to kill, to talk to, or to hand in at. In meters.
+        /// A quest that asks for more is given up.
+        /// </summary>
+        public float QuestTravelRadius { get; set; } = 1500f;
+
+        /// <summary>
+        /// Bots skip quests more than this many levels below their own
+        /// </summary>
+        public int QuestMaxLevelsBelow { get; set; } = 8;
+
+        /// <summary>
+        /// A quest that made no progress for this many minutes is given up and not taken again for two hours
+        /// </summary>
+        public int QuestStallMinutes { get; set; } = 8;
+
+        /// <summary>
+        /// Bots that act on their own chop, mine and pick the wild resources they come across
+        /// </summary>
+        public bool Gather { get; set; } = true;
+
+        /// <summary>
+        /// How far around itself a bot looks for something to gather, in meters
+        /// </summary>
+        public float GatherRadius { get; set; } = 40f;
+
+        /// <summary>
+        /// Shortest break between two gathers in seconds, the actual break is up to twice as long.
+        /// Bots hunt and quest in between.
+        /// </summary>
+        public int GatherPauseSeconds { get; set; } = 25;
+
+        /// <summary>
+        /// A bot that is out of labor is given some instead of having to wait for it.
+        /// Without this bots only gather with the labor their account regenerates.
+        /// </summary>
+        public bool FreeLabor { get; set; } = true;
     }
 }

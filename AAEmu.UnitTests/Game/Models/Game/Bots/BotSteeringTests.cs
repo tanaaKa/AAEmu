@@ -73,6 +73,37 @@ public class BotSteeringTests
     }
 
     [Test]
+    public async Task PathLength_ThreeWaypoints_AddsUpTheHorizontalLegs()
+    {
+        JVector[] path = [new(3, 0, 10), new(3, 4, 20), new(0, 4, 0)];
+
+        await Assert.That(BotSteering.PathLength(new JVector(0, 0, 0), path)).IsEqualTo(10f).Within(0.001f);
+    }
+
+    [Test]
+    public async Task IsReasonablePath_ModestDetour_IsAccepted()
+    {
+        JVector[] path = [new(50, 30, 0), new(100, 0, 0)];
+
+        await Assert.That(BotSteering.IsReasonablePath(new JVector(0, 0, 0), new JVector(100, 0, 0), path)).IsTrue();
+    }
+
+    [Test]
+    public async Task IsReasonablePath_RouteThatWandersOff_IsRejected()
+    {
+        JVector[] path = [new(0, 400, 0), new(100, 0, 0)];
+
+        await Assert.That(BotSteering.IsReasonablePath(new JVector(0, 0, 0), new JVector(100, 0, 0), path)).IsFalse();
+    }
+
+    [Test]
+    public async Task IsReasonablePath_NoWaypoints_IsRejected()
+    {
+        await Assert.That(BotSteering.IsReasonablePath(new JVector(0, 0, 0), new JVector(100, 0, 0), [])).IsFalse();
+        await Assert.That(BotSteering.IsReasonablePath(new JVector(0, 0, 0), new JVector(100, 0, 0), null)).IsFalse();
+    }
+
+    [Test]
     [Arguments(0, 0, 0)]
     [Arguments(10, -10, 20)]
     [Arguments(60, -60, 8)]

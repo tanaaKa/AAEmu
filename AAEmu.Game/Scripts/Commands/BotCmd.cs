@@ -231,12 +231,14 @@ public class BotCmd : ICommand
 
         CommandManager.SendNormalText(this, messageOutput,
             $"{bots.Count(b => b.IsOnline)} of {bots.Count} bots online, {manager.QueuedLogins} waiting to log in. " +
+            $"Route searches: {BotPathfinder.Searches}, without a route: {BotPathfinder.Failures}. " +
+            $"Quests: {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known. Nodes gathered: {BotGatherer.Gathered}. " +
             $"Tick cost: movement {manager.MoveTickMs:F1} ms of 100, decisions {manager.BrainTickMs:F1} ms of 250");
         foreach (var bot in bots)
         {
             var botCharacter = bot.Character;
             var state = botCharacter != null
-                ? $"online, level {botCharacter.Level}, zone {botCharacter.Transform.ZoneId}"
+                ? $"online, level {botCharacter.Level}, zone {botCharacter.Transform.ZoneId}, {bot.Brain.Activity}"
                 : "offline";
             messageOutput.SendMessage($"|cFFFFFFFF{bot.Name}|r: {state}");
         }

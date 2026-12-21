@@ -62,6 +62,38 @@ public static class BotSteering
     }
 
     /// <summary>
+    /// Horizontal length of a route walked from a starting point through every waypoint
+    /// </summary>
+    public static float PathLength(JVector from, IEnumerable<JVector> path)
+    {
+        var length = 0f;
+        var previous = from;
+        foreach (var point in path)
+        {
+            var dx = point.X - previous.X;
+            var dy = point.Y - previous.Y;
+            length += MathF.Sqrt(dx * dx + dy * dy);
+            previous = point;
+        }
+
+        return length;
+    }
+
+    /// <summary>
+    /// True when a route is worth following: it has waypoints and is not wildly longer than the straight line
+    /// </summary>
+    public static bool IsReasonablePath(JVector from, JVector goal, IReadOnlyCollection<JVector> path)
+    {
+        if (path == null || path.Count == 0)
+            return false;
+
+        var dx = goal.X - from.X;
+        var dy = goal.Y - from.Y;
+        var straight = MathF.Sqrt(dx * dx + dy * dy);
+        return PathLength(from, path) <= straight * 2.5f + 20f;
+    }
+
+    /// <summary>
     /// Smallest angle between two facings, both in 1/128ths of a full turn as the movement packet stores them
     /// </summary>
     /// <returns>0 to 64</returns>
@@ -97,5 +129,24 @@ public static class BotSteering
     {
         var yaw = (headingDeg - 90f) % 360f;
         return yaw < 0f ? yaw + 360f : yaw;
+    }
+
+    /// <summary>
+    /// The point to walk to in order to end up a set distance in front of something, coming from where the walker is now
+    /// </summary>
+    /// <param name="from">Where the walker stands</param>
+    /// <param name="target">What it wants to stand in front of</param>
+    /// <param name="standOff">Distance to keep from the target, in meters</param>
+    /// <returns>The walker's own position when it is already that close</returns>
+    public static JVector ApproachPoint(JVector from, JVector target, float standOff)
+    {
+        var dx = from.X - target.X;
+        var dy = from.Y - target.Y;
+        var distance = MathF.Sqrt(dx * dx + dy * dy);
+        if (distance <= standOff || distance < 0.001f)
+            return from;
+
+        var scale = standOff / distance;
+        return new JVector(target.X + dx * scale, target.Y + dy * scale, target.Z);
     }
 }

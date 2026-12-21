@@ -1,0 +1,281 @@
+﻿using AAEmu.Game.Core.Managers;
+using AAEmu.Game.Core.Managers.World;
+using AAEmu.Game.Models.Game.Char;
+using AAEmu.Game.Models.Game.DoodadObj;
+using AAEmu.Game.Models.Game.Skills;
+using AAEmu.Game.Models.Game.Skills.Static;
+using AAEmu.Game.Utils;
+using Jitter2.LinearMath;
+
+using NLog;
+
+namespace AAEmu.Game.Models.Game.Bots;
+
+/// <summary>
+/// Has a bot pick up what grows wild around it: trees, ore, herbs. A node is used the way a client does it,
+/// by casting the node's own skill on it, so labor, vocation and loot follow the normal rules.
+/// </summary>
+public class BotGatherer(Bot bot)
+{
+    private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
+
+    /// <summary>How close a bot stands to a doodad it uses, in meters</summary>
+    public const float UseDistance = 1.8f;
+
+    /// <summary>A doodad counts as within reach at this distance, in meters</summary>
+    public const float UseReach = 3f;
+
+    /// <summary>What kinds of doodad use count as gathering. Names of the server's doodad func types.</summary>
+    private static readonly HashSet<string> s_gatherFuncs = new(StringComparer.Ordinal)
+    {
+        "DoodadFuncCutdown",
+        "DoodadFuncOreMine",
+        "DoodadFuncRockMine",
+        "DoodadFuncPlantCollect",
+        "DoodadFuncFruitPick",
+        "DoodadFuncHarvest",
+        "DoodadFuncCropHarvest",
+        "DoodadFuncCerealHarvest",
+        "DoodadFuncFiberCollect",
+        "DoodadFuncSeedCollect",
+        "DoodadFuncSpiceCollect",
+        "DoodadFuncSoilCollect",
+        "DoodadFuncCrystalCollect",
+        "DoodadFuncDairyCollect",
+        "DoodadFuncDyeingredientCollect",
+        "DoodadFuncMedicalingredientMine",
+        "DoodadFuncMachinePartsCollect",
+        "DoodadFuncTreeByProductsCollect"
+    };
+
+    private static readonly TimeSpan s_scanInterval = TimeSpan.FromSeconds(3);
+
+    /// <summary>A node the bot could not reach or use in this time is given up on</summary>
+    private static readonly TimeSpan s_nodeTimeout = TimeSpan.FromSeconds(45);
+
+    /// <summary>A node that did not work out is left alone for this long</summary>
+    private static readonly TimeSpan s_ignoreTime = TimeSpan.FromMinutes(5);
+
+    private readonly Dictionary<uint, DateTime> _ignoredUntil = [];
+    private Doodad _node;
+    private uint _skillId;
+    private bool _used;
+    private DateTime _nodeSince;
+    private DateTime _nextScan;
+    private DateTime _nextGatherAt;
+
+    private static BotsConfig Config => AppConfiguration.Instance.Bots;
+
+    /// <summary>Number of nodes gathered by all bots since the server started, for the status line</summary>
+    public static int Gathered => s_gathered;
+
+    private static int s_gathered;
+
+    /// <summary>True while the bot is walking to a node or working on it</summary>
+    public bool IsBusy => _node != null;
+
+    /// <summary>
+    /// True for the doodad func types that mean chopping, mining or picking
+    /// </summary>
+    public static bool IsGatherFunc(string funcType)
+    {
+        return funcType != null && s_gatherFuncs.Contains(funcType);
+    }
+
+    /// <summary>
+    /// Forgets the node the bot was after
+    /// </summary>
+    public void Reset()
+    {
+        _node = null;
+        _used = false;
+    }
+
+    /// <summary>
+    /// Advances the gathering by one tick
+    /// </summary>
+    /// <param name="character">The bot's character</param>
+    /// <param name="now">Current time</param>
+    /// <param name="mayStart">False when the bot has something better to do than starting on a new node</param>
+    /// <returns>True while the bot is busy with a node and should be left to it</returns>
+    public bool Update(Character character, DateTime now, bool mayStart)
+    {
+        if (!Config.Gather)
+        {
+            _node = null;
+            return false;
+        }
+
+        if (_node == null)
+        {
+            if (!mayStart || now < _nextGatherAt || now < _nextScan)
+                return false;
+
+            _nextScan = now + s_scanInterval;
+            if (!FindNode(character, now))
+                return false;
+        }
+
+        // The cast runs by itself, and the bot must not walk off while it does
+        if (character.SkillTask != null)
+            return true;
+
+        if (_used)
+        {
+            // The cast is over, with or without a harvest
+            Finish(now);
+            return false;
+        }
+
+        var node = _node;
+        if (node.ObjId == 0 || now - _nodeSince > s_nodeTimeout || FindGatherSkill(node) != _skillId)
+        {
+            // Someone else took it, or the bot could not get to it
+            Abandon(node, now);
+            return false;
+        }
+
+        var position = character.Transform.World.Position;
+        var target = node.Transform.World.Position;
+        if (MathUtil.CalculateDistance(position, target) > UseReach)
+        {
+            if (bot.Mover.IsIdle)
+                bot.Mover.Goto(BotSteering.ApproachPoint(position, target, UseDistance));
+            return true;
+        }
+
+        bot.Mover.Stop();
+        if (!EnsureLabor(character, _skillId))
+        {
+            Abandon(node, now);
+            return false;
+        }
+
+        var result = UseDoodad(character, node, _skillId);
+        if (result != SkillResult.Success)
+        {
+            Logger.Debug($"Bot {bot.Name} could not gather doodad {node.TemplateId} with skill {_skillId}: {result}");
+            Abandon(node, now);
+            return false;
+        }
+
+        _used = true;
+        Interlocked.Increment(ref s_gathered);
+        return true;
+    }
+
+    /// <summary>
+    /// Casts a doodad's skill on it, the same call a client's use key ends up in
+    /// </summary>
+    public static SkillResult UseDoodad(Character character, Doodad doodad, uint skillId)
+    {
+        var template = SkillManager.Instance.GetSkillTemplate(skillId);
+        if (template == null)
+            return SkillResult.Failure;
+
+        var skill = new Skill(template);
+        var caster = new SkillCasterUnit(character.ObjId);
+        var target = SkillCastTarget.GetByType(SkillCastTargetType.Doodad);
+        target.ObjId = doodad.ObjId;
+        return skill.Use(character, caster, target, SkillObject.GetByType(SkillObjectType.None), true, out _);
+    }
+
+    /// <summary>
+    /// Makes sure the character has the labor a skill costs. Bots are given the labor they lack when the server is set up that way.
+    /// </summary>
+    /// <returns>False when the character cannot pay for the skill</returns>
+    public static bool EnsureLabor(Character character, uint skillId)
+    {
+        var cost = SkillManager.Instance.GetSkillTemplate(skillId)?.ConsumeLaborPower ?? 0;
+        if (cost <= 0 || character.LaborPower >= cost)
+            return true;
+        if (!Config.FreeLabor)
+            return false;
+
+        character.ChangeLabor((short)Math.Min(short.MaxValue - character.LaborPower, Math.Max(cost, 200)), 0);
+        return character.LaborPower >= cost;
+    }
+
+    /// <summary>
+    /// True for doodads that belong to the world, not to a player, a house or a vehicle
+    /// </summary>
+    public static bool IsWild(Doodad doodad)
+    {
+        return doodad.OwnerType == DoodadOwnerType.System && doodad.OwnerId == 0 && doodad.ParentObjId == 0
+               && doodad.Despawn == DateTime.MinValue;
+    }
+
+    /// <summary>
+    /// The skill that gathers from a doodad in the state it is in now
+    /// </summary>
+    /// <returns>0 when there is nothing to gather from it right now</returns>
+    private static uint FindGatherSkill(Doodad doodad)
+    {
+        var funcs = doodad.CurrentFuncs;
+        if (funcs == null)
+            return 0;
+
+        foreach (var func in funcs)
+        {
+            if (func.SkillId > 0 && IsGatherFunc(func.FuncType))
+                return func.SkillId;
+        }
+
+        return 0;
+    }
+
+    private bool FindNode(Character character, DateTime now)
+    {
+        foreach (var expired in _ignoredUntil.Where(pair => pair.Value <= now).Select(pair => pair.Key).ToList())
+            _ignoredUntil.Remove(expired);
+
+        Doodad best = null;
+        uint bestSkill = 0;
+        var bestDistance = Config.GatherRadius;
+
+        foreach (var doodad in WorldManager.GetAround<Doodad>(character, Config.GatherRadius))
+        {
+            if (doodad == null || !IsWild(doodad) || _ignoredUntil.ContainsKey(doodad.ObjId))
+                continue;
+
+            var skillId = FindGatherSkill(doodad);
+            if (skillId == 0)
+                continue;
+
+            var distance = character.GetDistanceTo(doodad);
+            if (distance >= bestDistance)
+                continue;
+
+            best = doodad;
+            bestSkill = skillId;
+            bestDistance = distance;
+        }
+
+        if (best == null || !EnsureLabor(character, bestSkill))
+            return false;
+
+        _node = best;
+        _skillId = bestSkill;
+        _used = false;
+        _nodeSince = now;
+        return true;
+    }
+
+    private void Finish(DateTime now)
+    {
+        _node = null;
+        _used = false;
+
+        // A player does not strip a field bare without looking up, and the bot has hunting to do in between
+        var pause = Config.GatherPauseSeconds;
+        _nextGatherAt = now + TimeSpan.FromSeconds(pause + Random.Shared.NextDouble() * pause);
+    }
+
+    private void Abandon(Doodad node, DateTime now)
+    {
+        if (node.ObjId != 0)
+            _ignoredUntil[node.ObjId] = now + s_ignoreTime;
+        _node = null;
+        _used = false;
+    }
+}

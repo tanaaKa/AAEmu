@@ -153,6 +153,56 @@ Guesses to check in a client:
 3. Duel and trade requests are not answered. They are left to time out.
 4. A bot is not shown differently in who lists or friend lists. Not looked at yet.
 
+### Phase 7 part 1, written 2026-12-21 (untested in game)
+
+Phase 6 part 1 was verified in game on 2026-12-21.
+
+User decision 2026-12-21 for phase 7: bots should do everything a player would. Quest where possible, otherwise grind, travel and gather. Build order: routes, roaming, gathering, questing. This part is routes and roaming.
+
+| Where | Job |
+| --- | --- |
+| `BotPathfinder` | A* route on the NPC navigation data (`PathNode.FindPath`, `GeoData.ReducePath`, `Floor.ApplyPathWaypointZ`). Returns null with no data or an unreasonable route |
+| `BotMover.NextWaypoint` | Goals further than `PathMinDistance` are walked waypoint by waypoint. Searches again when the goal moves 6 m, at most every 1.5 s. Walks straight for 10 s after a failed search |
+| `BotBrain.Roam` | A grinding bot with no target walks to a random point within `RoamRadius` of where it started grinding, after a 4 to 14 s pause. After a revive it walks back to that place |
+| `/bot list` | Shows route searches and how many found no route |
+
+Config under `Bots`: `UsePathfinding` (true), `PathMinDistance` (12 m), `PathSearchesPerTick` (2), `Roam` (true), `RoamRadius` (60 m).
+
+Nothing on the server blocks a bot that walks through a wall, so a route only changes how the walk looks. There is no stuck detector for the same reason.
+
+Guesses to check in a client:
+
+1. Route quality is unknown. `PathNode.FindPath` gives up after a step limit and returns where it got to; routes more than 2.5 times the straight line plus 20 m are thrown away.
+2. Search cost is unknown. Watch the movement tick cost in `/bot list` with 50 bots roaming.
+3. A high share of searches without a route means the navigation data is missing for that zone.
+
+### Phase 7 part 2, written 2026-12-21 (untested in game)
+
+Gathering and questing for bots that act on their own (`Grind` on). Order of what such a bot does when it is not fighting: finish the node it is gathering, then its quest, then roam its hunting ground. Between fights it may start on a wild node near it.
+
+| Where | Job |
+| --- | --- |
+| `BotQuestRules` | Reads quest templates only: which quests a bot can do, what an objective asks for, where a quest is handed in. Unit tested |
+| `BotQuestCatalog` | Built on first use from the main world: quests per giver NPC, spawn points per NPC template (from the NPC spawners), NPCs per dropped item (from the loot tables). Logs how many quests are usable |
+| `BotQuester` | One quest at a time. Finds a giver within `QuestSearchRadius`, walks there, takes the quest (`CSStartQuestContextPacket`), does the objective, hands in (`CSChangeTargetPacket` + `CSCompleteQuestContextPacket`). Drops a quest without progress for `QuestStallMinutes` (`CSDropQuestContextPacket`) and leaves it alone for 2 hours |
+| `BotGatherer` | Nearest wild doodad within `GatherRadius` whose current func is a gather type with a skill; walks to it and casts that skill on it. Pause of `GatherPauseSeconds` to twice that between nodes |
+| `BotBrain.Act` | Picks between the three. Quest prey is fought before other prey; on the way somewhere for a quest other mobs are left alone unless they attack |
+| `QuestManager.GetTemplates` | New accessor, the third edit to an existing AAEmu file |
+| `/bot list` | Quests taken, completed, given up, usable; nodes gathered; what each bot is doing |
+
+Supported quests: taken from an NPC, not repeatable, no fail step. Objectives: kill an NPC, kill from a monster group, talk to an NPC, use a doodad, collect an item (from the highlighted doodad, from the quest's own supplies, or from NPCs whose loot table has it). Handed in at an NPC, at a doodad, from the journal, or completing by itself. Everything else is never taken.
+
+Config under `Bots`: `Quest` (true), `QuestSearchRadius` (300 m), `QuestTravelRadius` (1500 m), `QuestMaxLevelsBelow` (8), `QuestStallMinutes` (8), `Gather` (true), `GatherRadius` (40 m), `GatherPauseSeconds` (25), `FreeLabor` (true: a bot out of labor is given 200).
+
+Guesses to check in a client:
+
+1. How many quests the catalog accepts. The log line `Bot quest catalog: N of M quests usable` tells.
+2. Doodad use goes through `Skill.Use` with a doodad target and a `SkillObject` of type None. Whether the harvest lands in the bag without a loot window is unknown.
+3. The bots know where NPCs spawn but not where doodads are. A doodad objective only works when one is within 120 m.
+4. Quest NPCs of the enemy faction are only recognised on arrival.
+5. Reward choice is always the first option. Quest rewards are not equipped.
+6. A quest that cannot be finished costs a bot up to `QuestStallMinutes` before it is dropped.
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |

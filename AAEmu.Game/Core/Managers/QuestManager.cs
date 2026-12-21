@@ -59,6 +59,14 @@ public partial class QuestManager(ITaskManager taskManager, IZoneManager zoneMan
     }
 
     /// <summary>
+    /// Every quest template, used by the player bots to find the quests an NPC hands out
+    /// </summary>
+    public IReadOnlyCollection<QuestTemplate> GetTemplates()
+    {
+        return _questTemplates.Values;
+    }
+
+    /// <summary>
     /// Gets the calculated Quest Supplies for a given character Level
     /// </summary>
     /// <param name="level"></param>

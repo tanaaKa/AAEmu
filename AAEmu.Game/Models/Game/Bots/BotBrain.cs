@@ -8,13 +8,15 @@ using AAEmu.Game.Models.Game.NPChar;
 using AAEmu.Game.Models.Game.Skills;
 using AAEmu.Game.Models.Game.Skills.Static;
 using AAEmu.Game.Models.Game.Units;
+using Jitter2.LinearMath;
 
 using NLog;
 
 namespace AAEmu.Game.Models.Game.Bots;
 
 /// <summary>
-/// Decides what a bot fights. It picks a target, has the mover run to it, attacks, and revives the bot after a death.
+/// Decides what a bot does. It picks a target, has the mover run to it, attacks, and revives the bot after a death.
+/// A bot on its own also quests and gathers, see <see cref="BotQuester"/> and <see cref="BotGatherer"/>.
 /// Walking itself stays in <see cref="BotMover"/>.
 /// </summary>
 public class BotBrain(Bot bot)
@@ -44,11 +46,17 @@ public class BotBrain(Bot bot)
     private readonly object _lock = new();
     private readonly Dictionary<uint, DateTime> _skillBackoffUntil = [];
     private readonly List<(Unit Corpse, DateTime At)> _lootQueue = [];
+    private readonly BotQuester _quester = new(bot);
+    private readonly BotGatherer _gatherer = new(bot);
     private Unit _target;
     private DateTime _nextScan;
     private DateTime _diedAt;
     private bool _resting;
+    private JVector? _home;
+    private DateTime _nextRoamAt;
     private int _skillsLearnedAtLevel = -1;
+    private bool _autonomous;
+    private bool _questBusy;
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
@@ -61,6 +69,27 @@ public class BotBrain(Bot bot)
     /// What the bot is fighting right now, null when it is not fighting
     /// </summary>
     public Unit Target => _target;
+
+    /// <summary>
+    /// What the bot is doing, in a few words, for the bot list
+    /// </summary>
+    public string Activity
+    {
+        get
+        {
+            if (_target != null)
+                return "fighting";
+            if (_gatherer.IsBusy)
+                return "gathering";
+            if (_resting)
+                return "resting";
+            if (!Grind)
+                return bot.Mover.Mode == BotMoveMode.None ? "idle" : bot.Mover.Mode.ToString().ToLowerInvariant();
+
+            var quest = _quester.Status;
+            return string.IsNullOrEmpty(quest) ? "hunting" : quest;
+        }
+    }
 
     /// <summary>
     /// Orders the bot to fight a unit
@@ -102,6 +131,11 @@ public class BotBrain(Bot bot)
         _diedAt = default;
         _resting = false;
         _skillsLearnedAtLevel = -1;
+        _home = null;
+        _autonomous = false;
+        _questBusy = false;
+        _quester.Reset();
+        _gatherer.Reset();
         Grind = false;
     }
 
@@ -142,6 +176,12 @@ public class BotBrain(Bot bot)
                 _nextScan = now + s_scanInterval;
                 LearnSkills(character);
                 UpdateResting(character);
+
+                // Between two fights is when a player picks the herb next to the corpse. A bot that found a node
+                // holds off on the next fight, otherwise it would never get to gather where mobs are plenty.
+                if (Grind && !_resting && !_questBusy && !_gatherer.IsBusy)
+                    _gatherer.Update(character, now, true);
+
                 var found = FindTarget(character);
                 if (found != null)
                     SetTarget(character, found);
@@ -149,7 +189,71 @@ public class BotBrain(Bot bot)
 
             if (_target != null)
                 Fight(character, _target, now);
+            else
+                Act(character, now);
         }
+    }
+
+    /// <summary>
+    /// What a bot on its own does when it is not fighting: finish the node it is gathering, then its quest,
+    /// and with neither wander around its hunting ground
+    /// </summary>
+    private void Act(Character character, DateTime now)
+    {
+        if (!Grind)
+        {
+            if (_autonomous)
+            {
+                // Taken over by a player or stopped: quests wait in the journal until the bot is on its own again
+                _autonomous = false;
+                _questBusy = false;
+                _quester.Reset();
+                _gatherer.Reset();
+            }
+
+            _home = null;
+            return;
+        }
+
+        _autonomous = true;
+
+        if (_gatherer.IsBusy && _gatherer.Update(character, now, false))
+            return;
+
+        _questBusy = _quester.Update(character, now);
+        if (_quester.HuntGround.HasValue)
+            _home = _quester.HuntGround;
+        if (_questBusy)
+            return;
+
+        Roam(character, now);
+    }
+
+    /// <summary>
+    /// A hunting bot with nothing to fight wanders around the place where it started hunting,
+    /// so it finds the next camp instead of standing where the last mob died
+    /// </summary>
+    private void Roam(Character character, DateTime now)
+    {
+        if (!Grind)
+        {
+            _home = null;
+            return;
+        }
+
+        var position = character.Transform.World.Position;
+        _home ??= position;
+
+        if (!Config.Roam || _resting || !bot.Mover.IsIdle || now < _nextRoamAt)
+            return;
+
+        var home = _home.Value;
+        var angle = Random.Shared.NextSingle() * MathF.Tau;
+        var distance = MathF.Sqrt(Random.Shared.NextSingle()) * Config.RoamRadius;
+        bot.Mover.Goto(new JVector(home.X + MathF.Cos(angle) * distance, home.Y + MathF.Sin(angle) * distance, position.Z));
+
+        // Players do not move the instant a fight ends, the pause also spreads the route searches out
+        _nextRoamAt = now + TimeSpan.FromSeconds(4 + Random.Shared.NextDouble() * 10);
     }
 
     private void HandleDeath(Character character, DateTime now)
@@ -157,6 +261,7 @@ public class BotBrain(Bot bot)
         if (_diedAt == default)
         {
             _diedAt = now;
+            _gatherer.Reset();
             ClearTarget(character);
             Logger.Info($"Bot {bot.Name} died");
             return;
@@ -174,6 +279,10 @@ public class BotBrain(Bot bot)
 
         BotManager.Instance.Teleport(bot, portal.X, portal.Y, portal.Z);
         Logger.Info($"Bot {bot.Name} revived");
+
+        // Back to where it was hunting, the way a player runs back after a death
+        if (Grind && Config.Roam && _home.HasValue)
+            bot.Mover.Goto(_home.Value);
     }
 
     /// <summary>
@@ -361,8 +470,13 @@ public class BotBrain(Bot bot)
 
         Npc attacker = null;
         Npc prey = null;
+        Npc questPrey = null;
         var attackerDistance = float.MaxValue;
         var preyDistance = float.MaxValue;
+        var questPreyDistance = float.MaxValue;
+
+        // A bot that is gathering only defends itself
+        var hunting = Grind && !_resting && !_gatherer.IsBusy;
 
         foreach (var npc in nearby)
         {
@@ -378,15 +492,28 @@ public class BotBrain(Bot bot)
                     attackerDistance = distance;
                 }
             }
-            else if (Grind && !_resting && distance <= Config.GrindRadius && distance < preyDistance
+            else if (hunting && distance <= Config.GrindRadius
                      && npc.Level <= character.Level + Config.GrindMaxLevelAbove)
             {
-                prey = npc;
-                preyDistance = distance;
+                if (_quester.IsPrey(npc))
+                {
+                    if (distance < questPreyDistance)
+                    {
+                        questPrey = npc;
+                        questPreyDistance = distance;
+                    }
+                }
+                else if (!_questBusy && distance < preyDistance)
+                {
+                    // On the way somewhere for a quest the bot leaves other mobs alone
+                    prey = npc;
+                    preyDistance = distance;
+                }
             }
         }
 
-        return (Unit)attacker ?? prey;
+        // What the quest asks for comes before whatever happens to be closest
+        return (Unit)attacker ?? questPrey ?? prey;
     }
 
     private static bool IsValidTarget(Character character, Unit target)

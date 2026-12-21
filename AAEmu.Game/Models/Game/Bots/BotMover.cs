@@ -40,7 +40,26 @@ public class BotMover(Bot bot)
     /// <summary>Longest time one tick may cover, so a server hitch does not turn into a jump</summary>
     private const float MaxTickSeconds = 0.5f;
 
+    /// <summary>A waypoint counts as passed once the bot is this close to it, in meters</summary>
+    private const float WaypointReachedRange = 1f;
+
+    /// <summary>A next waypoint further away than this cannot belong to where the bot is now, in meters</summary>
+    private const float StaleWaypointRange = 60f;
+
+    /// <summary>A route is searched again once the destination has moved this far from where the route ends, in meters</summary>
+    private const float PathGoalDrift = 6f;
+
+    /// <summary>Shortest time between two searches for the same moving destination</summary>
+    private static readonly TimeSpan s_pathRefresh = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>After a search found nothing the bot walks straight for this long before it searches again</summary>
+    private static readonly TimeSpan s_pathRetry = TimeSpan.FromSeconds(10);
+
     private readonly object _lock = new();
+    private Queue<JVector> _path;
+    private JVector _pathGoal;
+    private DateTime _pathSearchedAt;
+    private DateTime _pathRetryAt;
     private JVector _destination;
     private Character _followTarget;
     private Unit _chaseTarget;
@@ -48,6 +67,11 @@ public class BotMover(Bot bot)
     private bool _moving;
 
     public BotMoveMode Mode { get; private set; }
+
+    /// <summary>
+    /// True when the bot has nowhere to go: no goto, no follow and no chase
+    /// </summary>
+    public bool IsIdle => Mode == BotMoveMode.None && _chaseTarget == null;
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
@@ -60,6 +84,7 @@ public class BotMover(Bot bot)
         {
             _destination = destination;
             _followTarget = null;
+            _path = null;
             Mode = BotMoveMode.Goto;
         }
     }
@@ -71,6 +96,7 @@ public class BotMover(Bot bot)
     {
         lock (_lock)
         {
+            _path = null;
             _followTarget = target;
             Mode = BotMoveMode.Follow;
         }
@@ -98,6 +124,8 @@ public class BotMover(Bot bot)
     {
         lock (_lock)
         {
+            if (!ReferenceEquals(_chaseTarget, target))
+                _path = null;
             _chaseTarget = target;
             _chaseRange = range;
         }
@@ -110,8 +138,18 @@ public class BotMover(Bot bot)
     {
         lock (_lock)
         {
+            if (_chaseTarget != null)
+                _path = null;
             _chaseTarget = null;
         }
+    }
+
+    /// <summary>
+    /// Drops the current route, for when something else moved the bot. Takes no lock, the worst case is one stale step.
+    /// </summary>
+    public void ClearPath()
+    {
+        _path = null;
     }
 
     /// <summary>
@@ -121,6 +159,7 @@ public class BotMover(Bot bot)
     public void Reset()
     {
         _followTarget = null;
+        _path = null;
         _chaseTarget = null;
         Mode = BotMoveMode.None;
         _moving = false;
@@ -179,6 +218,7 @@ public class BotMover(Bot bot)
                 {
                     // Too far to catch up on foot, the target most likely teleported
                     _moving = false;
+                    _path = null;
                     BotManager.Instance.Summon(bot, target, out _);
                     return;
                 }
@@ -190,17 +230,24 @@ public class BotMover(Bot bot)
 
             var distance = MathUtil.CalculateDistance(position, _destination);
             var speed = Config.RunSpeed * character.MoveSpeedMul;
-            var step = BotSteering.Step(position, _destination, speed * MathF.Min(deltaSeconds, MaxTickSeconds), stopRange);
+            var maxStep = speed * MathF.Min(deltaSeconds, MaxTickSeconds);
+
+            // Far goals are walked along a route, waypoint by waypoint. Reaching a waypoint is not arriving.
+            var waypoint = NextWaypoint(character, position, distance);
+            var viaWaypoint = waypoint.HasValue;
+            var stepGoal = waypoint ?? _destination;
+            var stepDistance = viaWaypoint ? MathUtil.CalculateDistance(position, stepGoal) : distance;
+            var step = BotSteering.Step(position, stepGoal, maxStep, viaWaypoint ? 0f : stopRange);
 
             if (step.Travelled > 0f)
             {
                 var floor = WorldManager.Instance.GetHeight(character.Transform.ZoneId, step.X, step.Y, position.Z);
-                var z = BotSteering.ResolveHeight(position.Z, _destination.Z, floor, step.Travelled, distance);
+                var z = BotSteering.ResolveHeight(position.Z, stepGoal.Z, floor, step.Travelled, stepDistance);
                 SendMove(character, step.X, step.Y, z, step.HeadingDeg, speed);
                 _moving = true;
             }
 
-            if (!step.Arrived)
+            if (viaWaypoint || !step.Arrived)
                 return;
 
             if (chase == null && Mode == BotMoveMode.Goto)
@@ -209,6 +256,47 @@ public class BotMover(Bot bot)
             if (chase != null)
                 Face(character, _destination);
         }
+    }
+
+    /// <summary>
+    /// The next point of the route to the current destination, searching a new route when the old one no longer fits
+    /// </summary>
+    /// <returns>Null when the bot should walk straight at the destination</returns>
+    private JVector? NextWaypoint(Character character, JVector position, float distance)
+    {
+        if (!Config.UsePathfinding || distance <= Config.PathMinDistance)
+        {
+            _path = null;
+            return null;
+        }
+
+        var now = DateTime.UtcNow;
+        var goalMoved = _path != null && MathUtil.CalculateDistance(_pathGoal, _destination) > PathGoalDrift;
+        var wantSearch = _path == null ? now >= _pathRetryAt : goalMoved && now - _pathSearchedAt > s_pathRefresh;
+
+        if (wantSearch && BotPathfinder.TryTakeBudget(Config.PathSearchesPerTick))
+        {
+            _path = BotPathfinder.Find(character, _destination);
+            _pathGoal = _destination;
+            _pathSearchedAt = now;
+            if (_path == null)
+                _pathRetryAt = now + s_pathRetry;
+        }
+
+        if (_path == null)
+            return null;
+
+        while (_path.Count > 0 && MathUtil.CalculateDistance(position, _path.Peek()) < WaypointReachedRange)
+            _path.Dequeue();
+
+        // A waypoint this far off means the bot was moved by something else, the route no longer applies
+        if (_path.Count > 0 && MathUtil.CalculateDistance(position, _path.Peek()) > StaleWaypointRange)
+        {
+            _path = null;
+            return null;
+        }
+
+        return _path.Count > 0 ? _path.Peek() : null;
     }
 
     /// <summary>

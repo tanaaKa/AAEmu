@@ -316,6 +316,7 @@ public class BotManager : Singleton<BotManager>
         var rotation = target.Transform.World.Rotation;
 
         // No client is driving this character, so the server moves it and shows it again to everyone nearby
+        bot.Mover.ClearPath();
         character.Hide();
         character.SetPosition(position.X + PlacementOffset, position.Y, position.Z, rotation.X, rotation.Y, rotation.Z);
         character.Show();
@@ -332,6 +333,7 @@ public class BotManager : Singleton<BotManager>
             return false;
 
         var rotation = character.Transform.World.Rotation;
+        bot.Mover.ClearPath();
         character.Hide();
         character.SetPosition(x, y, z, rotation.X, rotation.Y, rotation.Z);
         character.Show();
