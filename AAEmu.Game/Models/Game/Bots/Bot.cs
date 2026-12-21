@@ -1,0 +1,85 @@
+﻿using AAEmu.Commons.Network;
+using AAEmu.Game.Core.Network.Connections;
+using AAEmu.Game.Core.Network.Game;
+using AAEmu.Game.Models.Game.Char;
+
+using NLog;
+
+namespace AAEmu.Game.Models.Game.Bots;
+
+/// <summary>
+/// One server-side player bot: a character on its own bot account, plus the socket-less connection it uses while online
+/// </summary>
+public class Bot(string name, uint characterId, uint accountId)
+{
+    private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
+
+    public string Name { get; } = name;
+    public uint CharacterId { get; } = characterId;
+    public uint AccountId { get; } = accountId;
+
+    public BotSession Session { get; private set; }
+    public GameConnection Connection { get; private set; }
+
+    /// <summary>
+    /// The live character while the bot is in the world, otherwise null
+    /// </summary>
+    public Character Character => Connection?.ActiveChar;
+
+    public bool IsOnline => Connection is { State: GameState.World } && Character != null;
+
+    /// <summary>
+    /// Set while the manager is taking this bot out of the world, to stop a second leave from starting
+    /// </summary>
+    public bool IsLeaving { get; set; }
+
+    /// <summary>
+    /// Creates a fresh session and connection for this bot's account
+    /// </summary>
+    public GameConnection OpenConnection()
+    {
+        Session = new BotSession();
+        Connection = new GameConnection(Session)
+        {
+            AccountId = AccountId,
+            State = GameState.Lobby,
+            LastPing = DateTime.UtcNow
+        };
+        return Connection;
+    }
+
+    public void ClearConnection()
+    {
+        Session = null;
+        Connection = null;
+    }
+
+    /// <summary>
+    /// Runs a client-to-server packet handler as if this bot's client had sent it.
+    /// Using the real handlers keeps bots on the same code path as players.
+    /// </summary>
+    /// <param name="writeBody">Writes the packet body the handler will read, in the client's wire layout</param>
+    /// <returns>False if the handler threw</returns>
+    public bool Send<T>(Action<PacketStream> writeBody = null) where T : GamePacket, new()
+    {
+        if (Connection == null)
+            return false;
+
+        var body = new PacketStream();
+        writeBody?.Invoke(body);
+
+        try
+        {
+            var packet = new T { Connection = Connection };
+            packet.Decode(new PacketStream(body.GetBytes()));
+            return true;
+        }
+        catch (Exception e)
+        {
+            Logger.Error(e, $"Bot {Name}: {typeof(T).Name} failed");
+            return false;
+        }
+    }
+
+    public override string ToString() => $"{Name} (character {CharacterId}, account {AccountId})";
+}

@@ -1,0 +1,157 @@
+﻿using AAEmu.Game.Core.Managers;
+using AAEmu.Game.Models.Game;
+using AAEmu.Game.Models.Game.Bots;
+using AAEmu.Game.Models.Game.Char;
+using AAEmu.Game.Models.Game.Skills;
+using AAEmu.Game.Utils.Scripts;
+
+namespace AAEmu.Game.Scripts.Commands;
+
+public class BotCmd : ICommand
+{
+    public string[] CommandNames { get; set; } = ["bot", "bots"];
+
+    public void OnLoad()
+    {
+        CommandManager.Instance.Register(CommandNames, this);
+        BotManager.Instance.Initialize();
+    }
+
+    public string GetCommandLineHelp()
+    {
+        return "<add||login||logout||here||list> [name] [ability]";
+    }
+
+    public string GetCommandHelpText()
+    {
+        return "Manages server-side player bots.\n" +
+               "add <name> [ability] creates a bot that looks like you (or like your targeted player) and logs it in next to you.\n" +
+               "login <name||all> and logout <name||all> bring existing bots into or out of the world.\n" +
+               "here <name> moves an online bot to you. list shows every bot.\n" +
+               "Examples:\n" +
+               CommandManager.CommandPrefix + CommandNames[0] + " add Tester Fight\n" +
+               CommandManager.CommandPrefix + CommandNames[0] + " logout all";
+    }
+
+    public void Execute(Character character, string[] args, IMessageOutput messageOutput)
+    {
+        if (args.Length == 0)
+        {
+            CommandManager.SendDefaultHelpText(this, messageOutput);
+            return;
+        }
+
+        var manager = BotManager.Instance;
+        var action = args[0].ToLowerInvariant();
+        var name = args.Length > 1 ? args[1] : null;
+
+        if (action == "list")
+        {
+            List(manager, messageOutput);
+            return;
+        }
+
+        if (name == null)
+        {
+            CommandManager.SendDefaultHelpText(this, messageOutput);
+            return;
+        }
+
+        switch (action)
+        {
+            case "add":
+                Add(manager, character, name, args.Length > 2 ? args[2] : null, messageOutput);
+                break;
+            case "login":
+                ForEachBot(manager, name, messageOutput, bot =>
+                    manager.Login(bot, out var error) ? $"{bot.Name} entered the world" : error);
+                break;
+            case "logout":
+                ForEachBot(manager, name, messageOutput, bot =>
+                    manager.Logout(bot, out var error) ? $"{bot.Name} left the world" : error);
+                break;
+            case "here":
+                ForEachBot(manager, name, messageOutput, bot =>
+                    manager.Summon(bot, character, out var error) ? $"{bot.Name} moved to you" : error);
+                break;
+            default:
+                CommandManager.SendDefaultHelpText(this, messageOutput);
+                break;
+        }
+    }
+
+    private void Add(BotManager manager, Character character, string name, string abilityName, IMessageOutput messageOutput)
+    {
+        var ability = AbilityType.Fight;
+        if (abilityName != null &&
+            (!Enum.TryParse(abilityName, true, out ability) || ability is AbilityType.General or AbilityType.None))
+        {
+            CommandManager.SendErrorText(this, messageOutput,
+                $"Unknown ability \"{abilityName}\". Use one of Fight, Illusion, Adamant, Will, Death, Wild, Magic, Vocation, Romance, Love");
+            return;
+        }
+
+        // Looks are copied from a targeted player when there is one, otherwise from whoever ran the command
+        var appearanceSource = character.CurrentTarget as Character ?? character;
+
+        if (!manager.Create(name, appearanceSource, ability, out var bot, out var error))
+        {
+            CommandManager.SendErrorText(this, messageOutput, error);
+            return;
+        }
+
+        if (!manager.Login(bot, out error))
+        {
+            CommandManager.SendErrorText(this, messageOutput, $"Created {bot.Name}, but: {error}");
+            return;
+        }
+
+        CommandManager.SendNormalText(this, messageOutput, $"Created |cFFFFFFFF{bot.Name}|r and logged it in");
+    }
+
+    private void List(BotManager manager, IMessageOutput messageOutput)
+    {
+        var bots = manager.GetBots();
+        if (bots.Count == 0)
+        {
+            CommandManager.SendNormalText(this, messageOutput, "There are no bots yet");
+            return;
+        }
+
+        CommandManager.SendNormalText(this, messageOutput, $"{bots.Count(b => b.IsOnline)} of {bots.Count} bots online");
+        foreach (var bot in bots)
+        {
+            var botCharacter = bot.Character;
+            var state = botCharacter != null
+                ? $"online, level {botCharacter.Level}, zone {botCharacter.Transform.ZoneId}"
+                : "offline";
+            messageOutput.SendMessage($"|cFFFFFFFF{bot.Name}|r: {state}");
+        }
+    }
+
+    /// <summary>
+    /// Runs an action on one named bot, or on every bot when the name is "all", and reports each outcome
+    /// </summary>
+    private void ForEachBot(BotManager manager, string name, IMessageOutput messageOutput, Func<Bot, string> action)
+    {
+        List<Bot> bots;
+        if (name.Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
+            bots = manager.GetBots();
+        }
+        else
+        {
+            var bot = manager.GetBot(name);
+            if (bot == null)
+            {
+                CommandManager.SendErrorText(this, messageOutput, $"There is no bot named \"{name}\"");
+                return;
+            }
+
+            bots = [bot];
+        }
+
+        foreach (var bot in bots)
+            CommandManager.SendNormalText(this, messageOutput, action(bot));
+    }
+}

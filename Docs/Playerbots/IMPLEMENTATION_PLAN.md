@@ -1,0 +1,181 @@
+# AAEmu playerbots implementation plan
+
+Bots run inside `AAEmu.Game` as ordinary `Character` objects that own a `GameConnection` with no socket behind it. Real players see them as players. This is the model cmangos playerbots use.
+
+- Base commit: `develop` at `7af74fc` (2026-12-21)
+- Work branch: `feature/playerbots`
+- Target client: ArcheAge 1.2
+- Status (2026-12-21): phase 1 code is written, builds, and its 10 unit tests pass. It has never run inside a live server, because phase 0 (client, `compact.sqlite3`, MySQL) is not done on this machine. See "Progress" below.
+- Scope: a local project. No contribution to AAEmu is planned. The AAEmu remote is named `upstream`, is fetch-only (push URL disabled), and is used to pull fixes.
+
+## Progress
+
+### Phase 1, written 2026-12-21 (untested in game)
+
+| File | What it does |
+| --- | --- |
+| `AAEmu.Game/Models/Game/Bots/BotSession.cs` | `ISession` with no socket. Counts and drops outgoing packets, optional `PacketSink`, `Closed` event. |
+| `AAEmu.Game/Models/Game/Bots/Bot.cs` | Name, character id, account id, connection. `Send<TPacket>(writeBody)` runs a real client packet handler on the bot's connection. |
+| `AAEmu.Game/Models/Game/Bots/BotsConfig.cs` | `Bots` config section, added to `AppConfiguration` through its partial class. |
+| `AAEmu.Game/Core/Managers/BotManager.cs` | Create, login, logout, summon, roster from the database, keep-alive tick, automatic login after a restart. |
+| `AAEmu.Game/Scripts/Commands/BotCmd.cs` | `/bot add <name> [ability]`, `login`, `logout`, `here`, `list`. Admin level (100) by default. |
+| `AAEmu.UnitTests/Game/Models/Game/Bots/` | Tests for the session and for packet injection. |
+
+Design choices that differ from the first draft of this plan:
+
+- **No `BotLoginService`.** Bots enter the world by running the existing handlers (`CSSelectCharacterPacket`, `CSSpawnCharacterPacket`, `CSNotifyInGamePacket`, `CSNotifyInGameCompletedPacket`) with a hand-written packet body. No existing file was edited, and bots cannot drift from the player login path. The same `Bot.Send` is the intended way to loot, answer invites and resurrect in later phases.
+- **Bot accounts need no Login-server row.** One account per bot, ids from `Bots.AccountIdBase` (1,900,000,000) upwards. The game database row is created on demand and forced to access level 0.
+- **The roster is the `characters` table.** Any non-deleted character on an account id at or above the base is a bot. No schema change.
+- **Appearance is copied** from the GM who runs `/bot add`, or from the player they have targeted. A preset library comes with phase 5.
+- **Keep-alive.** The server drops connections after 30 s without a ping and removes characters after 2 minutes without packets. `BotManager` refreshes both timers every second.
+
+Check these first in a live server:
+
+1. `/bot add Tester` shows a character next to you with the right looks and a nameplate.
+2. The visual options sent at spawn (`BotManager.WriteVisualOptions`) are a guess. Compare with what a real client sends if the bot shows no helmet, cloak or costume.
+3. `/bot logout Tester`, then `/bot login Tester`. The bot returns where it stood.
+4. Restart the server. The bot logs itself in about 20 s after the first tick.
+5. Leave it online for 5 minutes to confirm the keep-alive holds.
+6. Existing GM commands that teleport a player (`/move <bot> tome`) set `DisabledSetPosition` and wait for a client reply, which freezes a bot. Use `/bot here`. Phase 2 handles teleport packets in the session.
+
+Known cost: every packet sent to a bot is still encoded before `BotSession` drops it. Skipping the encode needs a small edit to `GameConnection.SendPacket` and matters at population scale (phase 5).
+
+Build tooling: this machine had no .NET SDK. SDK 10 is installed for the user in `%USERPROFILE%\.dotnet`. Use that `dotnet.exe`, or add the folder to `PATH`.
+
+## How it fits the existing server
+
+| Finding | Where | Consequence |
+| --- | --- | --- |
+| Connection wraps an interface | `GameConnection(ISession)` in `Core/Network/Connections/GameConnection.cs`; `ISession` in `AAEmu.Commons/Network/Core/Session.cs` | A bot gets a real `GameConnection` over a `BotSession` that discards bytes. About 68 direct `.Connection` uses in 35 files keep working unchanged. `Unit.SendPacket` is already null-safe. |
+| Login is three packet handlers | `CSSelectCharacterPacket`, `CSSpawnCharacterPacket`, `CSNotifyInGamePacket` in `Core/Packets/C2G/` | Bot login replays the same calls in order (load, ObjId, `WorldManager.TryAddCharacter`, `Simulation`, `IsOnline`, `Spawn()`, chat channels, `TeamManager.UpdateAtLogin`, `UpdateGearBonuses`). Move the logic into a shared service. |
+| Logout path | `GameConnection.OnDisconnect` and `SaveAndRemoveFromWorld`; `CSLeaveWorldPacket` / `LeaveWorldTask` | Bot removal goes through the same save and leave code. |
+| Movement is client-authoritative | `CSMoveUnitPacket` | The server only relays positions. A bot computes its own position each tick and broadcasts `SCOneUnitMovementPacket`. |
+| NPCs already path and seat on the floor | `Npc.MoveTowards` (Npc.cs ~1158), `Npc.FindPath` (~1334), `AiGeodataManager`, `NavSurfaceSampler`, `FloorResolver` | The bot mover reuses the A* graph and floor sampling. Long-distance path quality is unverified. |
+| Skills are callable from server code | `Skill.Use(BaseUnit caster, SkillCaster, SkillCastTarget, SkillObject, bool bypassGcd, out uint)`; see `CSStartSkillPacket` for how arguments are built | Combat needs no packet emulation. |
+| NPC AI is typed to NPCs | `NpcAi.Owner` is `Npc` (`Models/Game/AI/v2/Framework/`) | Bots need their own brain. Copy the behaviour/transition pattern. |
+| Regions wake on player presence | `Region.HasPlayerActivity()` (`_playerCount`, counted for any `Character`) | Every bot keeps NPC AI ticking around it. Population has a direct CPU cost. |
+| Tick source | `TickManager.Instance.OnTick.Subscribe(fn, interval, useAsync)`; `AIManager` uses 100 ms | `BotManager` subscribes the same way. |
+| Character creation | `CharacterManager.Create(GameConnection, name, race, gender, bodyItems, customModel, ability1..3, level)` | Works with a bot connection. Needs an account id and passes name validation. |
+
+## New components
+
+All under `AAEmu.Game/Models/Game/Bots/`, with one manager in `Core/Managers/`. Keep edits to existing files small so pulling upstream fixes stays cheap.
+
+| Component | Job |
+| --- | --- |
+| `BotSession` | Implements `ISession`. Drops outgoing packets, stores attributes, reports a loopback IP. Optional hook lets the brain observe selected outgoing packets such as party invites. |
+| `BotManager` | Owns the roster. Logs bots in and out on a schedule, subscribes to `TickManager`, staggers brain updates across ticks. |
+| `BotFactory` | Creates bot accounts and characters through `CharacterManager.Create`, then sets level, skills and gear. |
+| `BotLoginService` | Enter-world and leave-world sequence shared with the packet handlers. |
+| `BotMover` | Path following, speed, facing, floor height, movement broadcast. |
+| `BotBrain` | State machine (Idle, Travel, Combat, Loot, Rest, Dead) driven by triggers and actions. |
+| `BotCombat` | Target choice, range keeping, skill rotation per skill tree, cooldown and mana checks. |
+| `BotSocial` | Answers party invites, declines trades and duels, canned whisper replies. |
+| `Configurations/Bots.json` | Enabled flag, population cap, level range, zones, tick rates. Loaded through `AppConfiguration`. |
+| `/bot` command | GM command in `Scripts/Commands/`. add, remove, list, goto, follow, attack, debug. |
+
+## Phases
+
+Effort figures are rough estimates for one developer working part time.
+
+### Phase 0 — Working dev environment (1 to 2 days)
+
+- Follow `.agents/skills/aaemu-setup`. Aspire with Docker, or standalone MySQL 8.
+- Download the 1.2 client and server data packages (multi-gigabyte manual downloads).
+- Run Login and Game, create a GM character, run the unit tests.
+
+**Done when** you can log in with the 1.2 client and run a GM command.
+
+### Phase 1 — Ghost bot (3 to 5 days)
+
+- Write `BotSession`; check every `ISession` member the game touches, including `Socket` and `Ip`.
+- Enter the world by running the real packet handlers through `Bot.Send` (replaces the planned `BotLoginService`, see Progress).
+- Reserve an account id range for bots; create game-database rows without going through Login. Verify nothing requires a matching `aaemu_login` row.
+- Add `/bot add <name>` and `/bot remove <name>`. Removal goes through the normal save and leave path.
+- Audit `.Connection` users for code that assumes a client reply.
+
+**Done when** a bot stands next to you, shows a nameplate, can be targeted and inspected, survives a server restart, and logs out cleanly.
+
+### Phase 2 — Movement (1 to 2 weeks)
+
+- Straight-line mover first: integrate position at the 100 ms tick, set facing, broadcast the movement packet with the right move type and flags (compare with what a real client sends in `CSMoveUnitPacket`).
+- Seat the bot on the ground with the floor sampler used by `Npc.MoveTowards`.
+- Add A* paths from `AiGeodataManager`, with smoothing and a stuck detector that repaths or teleports a short distance.
+- Add `/bot goto` and `/bot follow`.
+- Measure how far the nav graph reaches across zone borders.
+
+**Done when** a bot follows you across a starter zone without floating, sinking, sliding or rubber-banding in the client.
+
+### Phase 3 — Combat and death (1 to 2 weeks)
+
+- `BotBrain` state machine and the trigger/action framework.
+- Target selection by level and distance, approach to skill range, auto attack, one hand-written rotation for a melee build and one for a ranged build.
+- Respect global cooldown, cast time, mana and line of sight by reading `SkillResult`.
+- Death handling with the resurrect logic from `CSResurrectCharacterPacket`, then walk back.
+- Rest when health or mana is low.
+
+**Done when** one bot grinds same-level mobs for 30 minutes unattended, including at least one death and recovery.
+
+### Phase 4 — Loot and progression (1 week)
+
+- Loot corpses through the logic behind `CSLootOpenBagPacket` and `CSLootItemPacket`.
+- Learn skills and spend points on level up from a per-build table.
+- Generate level-appropriate gear on a timer or on level up. Empty bags of junk automatically.
+- Rotation tables for the remaining skill trees.
+
+**Done when** a level 1 bot reaches level 10 with no GM help and sensible gear.
+
+### Phase 5 — Population (1 week)
+
+- Roster generator: names, races, genders, appearance presets, builds.
+- Login scheduler with session lengths and a population cap from `Bots.json`.
+- Zone assignment by level and faction, with travel or teleport to the assigned zone.
+- Load test at 50, 200 and 500 bots. Record tick time and memory. Stagger brain updates and lower the brain rate for bots with no real player nearby.
+
+**Done when** the server holds the target population with the tick inside budget and real players see a believable spread of bots.
+
+### Phase 6 — Social behaviour (1 week)
+
+- Accept party invites (`TeamManager.AskToJoin` → `ReplyToJoinTeam`), follow the leader, assist the leader's target.
+- Decline trades and duels, or accept duels as an option.
+- Short whisper replies and party chat commands (follow, stay, attack).
+- Correct presence in who lists, friend lists and zone chat membership.
+
+**Done when** you can invite a bot, clear a camp together, and dismiss it.
+
+### Phase 7 — Activities beyond grinding (open ended)
+
+Independent items; pick by what makes the world feel alive.
+
+- Kill and collect quests driven from quest templates.
+- Gathering, farming and crafting loops.
+- Mounts, then trade pack runs on roads.
+- PvP in conflict zones.
+- Ships and gliders, which need their own movement work.
+
+### Phase 8 — Hardening (ongoing)
+
+- Unit tests for the session, mover math and brain transitions in `AAEmu.UnitTests`.
+- Per-bot debug output through `/bot debug` and a tick time metric.
+- Merge upstream `develop` into the branch on a regular schedule to pick up emulator fixes.
+
+## Risks
+
+| Risk | Effect | Response |
+| --- | --- | --- |
+| Nav data gaps | Bots get stuck or walk through terrain. | Stuck detector, zone allow list, teleport fallback. Check coverage in phase 2 before designing travel. |
+| Threading | Packet handlers and async ticks touch the same objects. Bot actions add a new caller. | Run all actions for one bot from a single tick callback. Review locking in the code paths bots call. |
+| Region wake-up cost | CPU grows with bot spread. | Cluster bots, cap population, slow brains far from real players. |
+| Incomplete emulator systems | Bots trigger server bugs players seldom reach. | Keep bots on well-tested systems first. Fix bugs locally as they appear. |
+| Client-waits-for-reply flows | Invites, trades and loot rolls hang. | `BotSession` packet hook plus timeouts. |
+| Upstream churn | Merge conflicts when pulling fixes from a fast-moving repo. | New code in its own folder, minimal edits elsewhere, frequent merges. |
+
+## Decisions to make
+
+1. Target population. Tens and hundreds of bots lead to different scheduling and performance work.
+2. Persistent or disposable bots. The plan assumes persistent characters in the game database that level over time.
+3. Marking. Whether players can tell a bot from a person (title, name tag).
+4. First activity after grinding. Sets the order inside phase 7.
+5. Where the work is backed up. The branch exists only on this machine until a private remote is added.
+
+Decided 2026-12-21: the project stays local, with no upstream contribution planned.
