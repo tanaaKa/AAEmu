@@ -583,7 +583,9 @@ public sealed class Mate : Unit
             if (ati.Value._objId > 0)
             {
                 var player = WorldManager.Instance.GetCharacterByObjId(ati.Value._objId);
-                if (player != null)
+                // Only a rider that really sits here was shown to this client just above.
+                // A seat still marked as taken by someone who left names a unit the client does not know, which it answers with a packet error.
+                if (player != null && player.Transform.Parent == Transform)
                     character.SendPacket(new SCUnitAttachedPacket(player.ObjId, ati.Key, ati.Value._reason, ObjId));
             }
         }

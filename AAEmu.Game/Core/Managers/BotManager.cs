@@ -546,6 +546,10 @@ public class BotManager : Singleton<BotManager>
             return false;
         }
 
+        // A bot that is moved out of the saddle would leave its seat marked as taken
+        if (character.IsRiding)
+            bot.Brain.DismountLostMount(character);
+
         // Mobs that still hunt the bot would follow it to the new place and never leave their fight
         foreach (var hunter in character.IsInAggroListOf.Values)
             (hunter as Unit)?.ClearAggroOfUnit(character);
