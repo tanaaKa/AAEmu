@@ -156,7 +156,12 @@ public class IdManager
                 Initialize();
 
             var objectId = (int)(usedObjectId - _firstId);
-            if (objectId > -1)
+            if (objectId > -1 && objectId < _freeIds.Count && !_freeIds.Get(objectId))
+            {
+                // Released twice: whoever was given the id in between still uses it, freeing it again would hand it to a second owner
+                Logger.Warn($"{_name}: id {usedObjectId} was released twice");
+            }
+            else if (objectId > -1)
             {
                 _freeIds.Clear(objectId);
                 if (_nextFreeId > objectId)

@@ -23,6 +23,16 @@ public class MateManager(WorldInstance parentWorldInstance)
     private Regex _nameRegex;
 
     private Dictionary<uint, List<Mate>> _activeMates = []; // ownerId, Mount
+    private readonly object _activeMatesLock = new();
+
+    /// <summary>
+    /// A copy of every active pet, the list itself changes on other threads
+    /// </summary>
+    private List<Mate> AllActiveMates()
+    {
+        lock (_activeMatesLock)
+            return [.. _activeMates.Values.SelectMany(mateList => mateList)];
+    }
 
     private WorldInstance World { get; init; } = parentWorldInstance;
 
@@ -33,7 +43,8 @@ public class MateManager(WorldInstance parentWorldInstance)
     /// <returns></returns>
     public List<Mate> GetActiveMates(uint ownerId)
     {
-        return _activeMates.GetValueOrDefault(ownerId) ?? [];
+        lock (_activeMatesLock)
+            return _activeMates.TryGetValue(ownerId, out var mates) ? [.. mates] : [];
     }
 
     /// <summary>
@@ -43,7 +54,7 @@ public class MateManager(WorldInstance parentWorldInstance)
     /// <returns></returns>
     public Mate GetActiveMateByTlId(uint tlId)
     {
-        return _activeMates.Values.SelectMany(mateList => mateList).FirstOrDefault(mate => mate.TlId == tlId);
+        return AllActiveMates().FirstOrDefault(mate => mate.TlId == tlId);
     }
 
     /// <summary>
@@ -53,7 +64,7 @@ public class MateManager(WorldInstance parentWorldInstance)
     /// <returns></returns>
     public Mate GetActiveMateByMateObjId(uint mateObjId)
     {
-        return _activeMates.Values.SelectMany(mateList => mateList).FirstOrDefault(mate => mate.ObjId == mateObjId);
+        return AllActiveMates().FirstOrDefault(mate => mate.ObjId == mateObjId);
     }
 
     /// <summary>
@@ -65,7 +76,7 @@ public class MateManager(WorldInstance parentWorldInstance)
     public Mate GetIsMounted(uint objId, out AttachPointKind attachPoint)
     {
         attachPoint = AttachPointKind.System;
-        foreach (var mate in _activeMates.Values.SelectMany(mateList => mateList))
+        foreach (var mate in AllActiveMates())
             foreach (var ati in mate.Passengers.Where(ati => ati.Value._objId == objId))
             {
                 attachPoint = ati.Key;
@@ -235,21 +246,23 @@ public class MateManager(WorldInstance parentWorldInstance)
     /// <param name="item"></param>
     public void AddActiveMateAndSpawn(Character owner, Mate mate, Item item)
     {
-        // Get or set entry for player objId
-        if (!_activeMates.TryGetValue(owner.Id, out var activeMateList))
-        {
-            activeMateList = [];
-            _activeMates.Add(owner.Id, activeMateList);
-        }
-
         // TODO: For later versions, allow multiple pets if they are different types (mount, battle, skill)
-        foreach (var mateInfo in activeMateList)
+        foreach (var mateInfo in GetActiveMates(owner.Id))
         {
             owner.Mates.DespawnMate(mateInfo.TlId);
             return;
         }
 
-        activeMateList.Add(mate);
+        lock (_activeMatesLock)
+        {
+            if (!_activeMates.TryGetValue(owner.Id, out var activeMateList))
+            {
+                activeMateList = [];
+                _activeMates.Add(owner.Id, activeMateList);
+            }
+
+            activeMateList.Add(mate);
+        }
 
         owner.SendPacket(new SCItemTaskSuccessPacket(ItemTaskType.UpdateSummonMateItem, [new ItemUpdate(item)], [])); // TODO - maybe update details
         owner.SendPacket(new SCMateSpawnedPacket(mate));
@@ -266,7 +279,8 @@ public class MateManager(WorldInstance parentWorldInstance)
     /// <param name="tlId"></param>
     public void RemoveActiveMateAndDespawn(Character owner, uint tlId)
     {
-        var mateInfo = GetActiveMateByTlId(tlId);
+        // The owner's own pet first, a tlId alone can also name a pet of someone else
+        var mateInfo = GetActiveMates(owner.Id).FirstOrDefault(mate => mate.TlId == tlId) ?? GetActiveMateByTlId(tlId);
         if (mateInfo == null)
             return; // skip if invalid tlId
 
@@ -275,11 +289,16 @@ public class MateManager(WorldInstance parentWorldInstance)
             UnMountMate(WorldManager.Instance.GetCharacterByObjId(ati.Value._objId), mateInfo.TlId, ati.Key, AttachUnitReason.SlaveBinding);
         }
 
-        if (_activeMates.TryGetValue(owner.Id, out var activeMateList))
+        lock (_activeMatesLock)
         {
-            activeMateList.Remove(mateInfo);
-            if (activeMateList.Count == 0)
-                _activeMates.Remove(owner.Id);
+            // Listed under whoever owns it, which is not always who asked
+            var listedUnder = _activeMates.FirstOrDefault(entry => entry.Value.Contains(mateInfo));
+            if (listedUnder.Value == null)
+                return; // another thread already removed it, its ids are released once only
+
+            listedUnder.Value.Remove(mateInfo);
+            if (listedUnder.Value.Count == 0)
+                _activeMates.Remove(listedUnder.Key);
         }
         
         mateInfo.Delete();
@@ -312,8 +331,9 @@ public class MateManager(WorldInstance parentWorldInstance)
                 TlIdManager.Instance.ReleaseId(mate.TlId);
         }
 
-        foreach (var u in markForDeleteObj)
-            _activeMates.Remove(u);
+        // The list is kept per character id, removing by object id left dead pets listed with ids that were already given out again
+        lock (_activeMatesLock)
+            _activeMates.Remove(character.Id);
     }
 
     /// <summary>
@@ -322,6 +342,7 @@ public class MateManager(WorldInstance parentWorldInstance)
     public void Load()
     {
         _nameRegex = new Regex(AppConfiguration.Instance.CharacterNameRegex, RegexOptions.Compiled);
-        _activeMates = [];
+        lock (_activeMatesLock)
+            _activeMates = [];
     }
 }
