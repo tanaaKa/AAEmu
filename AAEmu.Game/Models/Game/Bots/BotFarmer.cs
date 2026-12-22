@@ -64,6 +64,7 @@ public class BotFarmer(Bot bot)
 
     private static int s_visits;
     private static int s_openGroundVisits;
+    private static int s_ownLandVisits;
     private static int s_plantAttempts;
     private static int s_planted;
     private static int s_plantRefused;
@@ -75,6 +76,7 @@ public class BotFarmer(Bot bot)
     private static int s_noLabor;
     private static int s_noSpot;
     private static int s_seedsGiven;
+    private static int s_feedGiven;
 
     private readonly List<Doodad> _plants = [];
     private readonly Dictionary<uint, DateTime> _ignoredUntil = [];
@@ -89,6 +91,7 @@ public class BotFarmer(Bot bot)
 
     private JVector _site;
     private FarmGroupKind _siteKind;
+    private bool _ownLand;
     private Seed _seed;
     private Queue<JVector> _spots;
     private int _wanted;
@@ -114,7 +117,7 @@ public class BotFarmer(Bot bot)
                 : $"{s_farms.Count} public farms ({s_farms.Count(farm => BotFarmerRules.IsPlantableKind(farm.Kind))} to plant on), " +
                   $"{s_seeds.Count(seed => seed.Kind == FarmGroupKind.Farm)} seeds, {s_seeds.Count(seed => seed.Kind == FarmGroupKind.Nursery)} saplings";
             return $"{s_planted} planted of {s_plantAttempts} tries ({s_plantRefused} refused) on {s_visits} visits ({s_openGroundVisits} on open ground), " +
-                   $"{s_harvested} harvested of {s_harvestAttempts} tries ({s_harvestRefused} refused), {s_seedsGiven} seeds given, " +
+                   $"{s_harvested} harvested of {s_harvestAttempts} tries ({s_harvestRefused} refused), {s_seedsGiven} seeds given, {s_feedGiven} feed given, " +
                    $"held back: {s_noSite} no place, {s_noSeeds} no seeds, {s_noLabor} no labor, {s_noSpot} no free spot; {data}";
         }
     }
@@ -201,9 +204,9 @@ public class BotFarmer(Bot bot)
             if (skillId == 0)
                 continue;
 
-            // A crop is harvested with a farming skill, a tree with a logging or gathering one
+            // A crop is harvested with a farming skill, a tree with a logging or gathering one, an animal is fed and sheared with husbandry
             var vocation = SkillManager.Instance.GetSkillTemplate(skillId)?.ActabilityGroupId ?? 0;
-            if (BotGatherer.IsGatherUse(func.FuncType, skillId, vocation) || (ActabilityType)vocation == ActabilityType.Farming)
+            if (BotGatherer.IsGatherUse(func.FuncType, skillId, vocation) || (ActabilityType)vocation is ActabilityType.Farming or ActabilityType.Husbandry)
                 return skillId;
         }
 
@@ -222,8 +225,15 @@ public class BotFarmer(Bot bot)
 
     private static bool MayHarvest(Character character, Doodad doodad)
     {
-        return BotFarmerRules.MayHarvest(doodad.OwnerType == DoodadOwnerType.Character, doodad.OwnerId, character.Id,
-            doodad.OwnerType == DoodadOwnerType.System);
+        return BotFarmerRules.MayHarvest(IsPlayerOwned(doodad), doodad.OwnerId, character.Id, doodad.OwnerType == DoodadOwnerType.System);
+    }
+
+    /// <summary>
+    /// True for what a character put in the ground, on open ground or on a plot of land
+    /// </summary>
+    private static bool IsPlayerOwned(Doodad doodad)
+    {
+        return doodad.OwnerType == DoodadOwnerType.Character || doodad.OwnerType == DoodadOwnerType.Housing;
     }
 
     private static int LaborCost(uint skillId)
@@ -276,7 +286,7 @@ public class BotFarmer(Bot bot)
             _ignoredUntil.Remove(expired);
 
         // A plant whose protection ran out belongs to nobody and is anybody's to pick, the gatherer does that
-        _plants.RemoveAll(plant => IsGone(plant) || plant.OwnerType != DoodadOwnerType.Character || plant.OwnerId != character.Id);
+        _plants.RemoveAll(plant => IsGone(plant) || !IsPlayerOwned(plant) || plant.OwnerId != character.Id);
 
         if (now < _nextRefresh)
             return;
@@ -299,7 +309,7 @@ public class BotFarmer(Bot bot)
 
         foreach (var doodad in owned)
         {
-            if (doodad == null || IsGone(doodad) || doodad.OwnerType != DoodadOwnerType.Character || doodad.Template == null)
+            if (doodad == null || IsGone(doodad) || !IsPlayerOwned(doodad) || doodad.Template == null)
                 continue;
             if (doodad.Template.TotalDoodadGrowthTime <= 0 || _plants.Contains(doodad))
                 continue;
@@ -388,6 +398,12 @@ public class BotFarmer(Bot bot)
             return false;
         }
 
+        if (!EnsureReagents(character, _harvestSkillId))
+        {
+            GiveUpOn(plant, now);
+            return false;
+        }
+
         Interlocked.Increment(ref s_harvestAttempts);
         var result = BotGatherer.UseDoodad(character, plant, _harvestSkillId);
         if (result != SkillResult.Success)
@@ -400,6 +416,47 @@ public class BotFarmer(Bot bot)
         }
 
         _used = true;
+        return true;
+    }
+
+    /// <summary>
+    /// Makes sure the bot carries what a skill uses up, such as feed for an animal, buying what it lacks when the server is set up that way
+    /// </summary>
+    /// <returns>False when the bot lacks something and cannot get it</returns>
+    private static bool EnsureReagents(Character character, uint skillId)
+    {
+        var reagents = SkillManager.Instance.GetSkillReagentsBySkillId(skillId);
+        if (reagents == null || reagents.Count == 0)
+            return true;
+
+        // One of them is enough for a skill that takes the first it finds
+        var firstOnly = SkillManager.Instance.GetSkillTemplate(skillId)?.FirstReagentOnly ?? false;
+        if (firstOnly && reagents.Any(reagent => character.Inventory.GetItemsCount(reagent.ItemId) >= reagent.Amount))
+            return true;
+
+        foreach (var reagent in reagents)
+        {
+            var missing = reagent.Amount - character.Inventory.GetItemsCount(reagent.ItemId);
+            if (missing > 0)
+            {
+                var template = ItemManager.Instance.GetTemplate(reagent.ItemId);
+                var price = BotFarmerRules.FeedPrice(template?.Price ?? 0, missing);
+                if (!Config.FarmGiveFeed || template == null || character.Money < price || character.Inventory.Bag.FreeSlotCount < 1)
+                    return false;
+
+                var item = ItemManager.Instance.Create(reagent.ItemId, missing, 0);
+                if (item == null || !character.Inventory.Bag.AddOrMoveExistingItem(ItemTaskType.Invalid, item))
+                    return false;
+
+                if (price > 0)
+                    character.SubtractMoney(SlotType.Inventory, (int)price);
+                Interlocked.Add(ref s_feedGiven, missing);
+            }
+
+            if (firstOnly)
+                break;
+        }
+
         return true;
     }
 
@@ -418,7 +475,12 @@ public class BotFarmer(Bot bot)
 
     private bool StartPlanting(Character character, DateTime now)
     {
-        var wanted = BotFarmerRules.PlantsToPlace(_plants.Count, Config.FarmMaxPlants, Config.FarmPlantsPerVisit);
+        // A bot with land of its own near plants there, and keeps more on it than on a public farm
+        var position = character.Transform.World.Position;
+        var plot = Config.LandGarden && bot.Brain.Land.HasGarden ? bot.Brain.Land.Plot : null;
+        var onOwnLand = plot.HasValue && BotFarmerRules.Distance2D(position, plot.Value.Center) <= Config.FarmSearchRadius;
+        var maxPlants = onOwnLand ? Math.Max(Config.FarmMaxPlants, Config.LandMaxPlants) : Config.FarmMaxPlants;
+        var wanted = BotFarmerRules.PlantsToPlace(_plants.Count, maxPlants, Config.FarmPlantsPerVisit);
         if (wanted <= 0)
         {
             PlanNextPlanting(now);
@@ -437,11 +499,15 @@ public class BotFarmer(Bot bot)
             return false;
         }
 
-        var position = character.Transform.World.Position;
-        var farmIndex = BotFarmerRules.NearestFarm(farms, position, Config.FarmSearchRadius);
+        var farmIndex = onOwnLand ? -1 : BotFarmerRules.NearestFarm(farms, position, Config.FarmSearchRadius);
         FarmGroupKind kind;
         JVector site;
-        if (farmIndex >= 0)
+        if (onOwnLand)
+        {
+            kind = FarmGroupKind.Invalid;
+            site = new JVector(plot.Value.Center.X + plot.Value.Radius * 0.5f, plot.Value.Center.Y, plot.Value.Center.Z);
+        }
+        else if (farmIndex >= 0)
         {
             kind = farms[farmIndex].Kind;
             site = PointInFarm(character, farms[farmIndex], farmIndex);
@@ -459,7 +525,7 @@ public class BotFarmer(Bot bot)
         }
 
         // On a public farm planting is free, anywhere else it costs what using the seed costs
-        var seed = ChooseSeed(character, seeds, kind);
+        var seed = onOwnLand ? ChooseOwnLandSeed(character, seeds) : ChooseSeed(character, seeds, kind);
         if (seed == null || (kind == FarmGroupKind.Invalid && !HasLabor(character, LaborCost(seed.UseSkillId))))
         {
             if (seed == null)
@@ -479,6 +545,7 @@ public class BotFarmer(Bot bot)
         _seed = seed;
         _site = site;
         _siteKind = kind;
+        _ownLand = onOwnLand;
         _wanted = Math.Min(wanted, have);
         _placedThisVisit = 0;
         _refusalsInRow = 0;
@@ -486,7 +553,12 @@ public class BotFarmer(Bot bot)
         _nextGoto = default;
 
         Interlocked.Increment(ref s_visits);
-        if (kind == FarmGroupKind.Invalid)
+        if (onOwnLand)
+        {
+            Interlocked.Increment(ref s_ownLandVisits);
+            SetState(FarmState.GoToFarm, now);
+        }
+        else if (kind == FarmGroupKind.Invalid)
         {
             Interlocked.Increment(ref s_openGroundVisits);
             SetState(FarmState.Plant, now);
@@ -595,7 +667,7 @@ public class BotFarmer(Bot bot)
             Interlocked.Increment(ref s_planted);
 
             var placed = WorldManager.GetAround<Doodad>(character, Config.FarmSpacing * 4 + 10f)
-                .FirstOrDefault(doodad => doodad != null && doodad.OwnerId == character.Id && doodad.OwnerType == DoodadOwnerType.Character
+                .FirstOrDefault(doodad => doodad != null && doodad.OwnerId == character.Id && IsPlayerOwned(doodad)
                                           && BotFarmerRules.Distance2D(doodad.Transform.World.Position, spot) < PlacedTolerance
                                           && !_plants.Contains(doodad));
             if (placed != null)
@@ -608,7 +680,7 @@ public class BotFarmer(Bot bot)
             _refusalsInRow++;
             if (Interlocked.Increment(ref s_plantRefused) <= 10)
             {
-                var where = _siteKind == FarmGroupKind.Invalid ? "on open ground" : $"on a public {_siteKind}";
+                var where = _ownLand ? "on its own land" : _siteKind == FarmGroupKind.Invalid ? "on open ground" : $"on a public {_siteKind}";
                 Logger.Warn($"Bot {bot.Name} could not plant item {seed.ItemId} \"{seed.Name}\" as doodad {seed.DoodadId} {where} at {spot.X:F1} {spot.Y:F1} {spot.Z:F1}");
             }
         }
@@ -648,7 +720,14 @@ public class BotFarmer(Bot bot)
             if (spots.Count >= _wanted + 2)
                 break;
 
-            if (_siteKind == FarmGroupKind.Invalid)
+            if (_ownLand)
+            {
+                // Not right at the fence and not on the scarecrow in the middle
+                var plot = bot.Brain.Land.Plot;
+                if (!plot.HasValue || !BotLandRules.InGarden(plot.Value.Center, plot.Value.Radius, spot, 0.5f, 1.5f))
+                    continue;
+            }
+            else if (_siteKind == FarmGroupKind.Invalid)
             {
                 if (!IsOpenGround(character, spot))
                     continue;
@@ -746,6 +825,21 @@ public class BotFarmer(Bot bot)
     }
 
     /// <summary>
+    /// On its own land a bot grows crops, and saplings and livestock when the server is set up that way
+    /// </summary>
+    private static Seed ChooseOwnLandSeed(Character character, List<Seed> seeds)
+    {
+        var fitting = seeds.Where(seed => seed.Kind == FarmGroupKind.Farm
+                                          || (Config.LandTrees && seed.Kind == FarmGroupKind.Nursery)
+                                          || (Config.LandLivestock && seed.Kind is FarmGroupKind.Ranch or FarmGroupKind.Stable)).ToList();
+        if (fitting.Count == 0)
+            return null;
+
+        var carried = fitting.FirstOrDefault(seed => character.Inventory.GetItemsCount(seed.ItemId) > 0);
+        return carried ?? fitting[Random.Shared.Next(fitting.Count)];
+    }
+
+    /// <summary>
     /// Makes sure the bot carries seeds, buying what it lacks when the server is set up that way
     /// </summary>
     /// <returns>How many of the seed the bot has</returns>
@@ -790,7 +884,7 @@ public class BotFarmer(Bot bot)
 
             var growthRate = Math.Max(0.01, AppConfiguration.Instance.World.GrowthRate);
             var all = new List<Seed>();
-            foreach (var kind in new[] { FarmGroupKind.Farm, FarmGroupKind.Nursery })
+            foreach (var kind in new[] { FarmGroupKind.Farm, FarmGroupKind.Nursery, FarmGroupKind.Ranch, FarmGroupKind.Stable })
             {
                 foreach (var doodadId in CommonFarmGameData.Instance.GetAllowedDoodads(kind).Distinct())
                 {

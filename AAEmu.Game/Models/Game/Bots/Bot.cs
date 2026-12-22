@@ -65,6 +65,12 @@ public class Bot(string name, uint characterId, uint accountId)
     /// <summary>The bot's part in a party, see <see cref="BotParty"/></summary>
     public BotParty Party => field ??= new BotParty(this);
 
+    /// <summary>What a party leader told the bot to do and how to behave, see <see cref="BotOrders"/></summary>
+    public BotOrders Orders => field ??= new BotOrders(this);
+
+    /// <summary>The bot's way through arena matches, see <see cref="BotArena"/></summary>
+    public BotArena Arena => field ??= new BotArena(this);
+
     /// <summary>
     /// Creates a fresh session and connection for this bot's account
     /// </summary>

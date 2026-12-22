@@ -5,6 +5,7 @@ using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Chat;
 using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Items.Templates;
+using AAEmu.Game.Models.Game.Mails;
 
 using NLog;
 
@@ -33,6 +34,8 @@ public class BotTrader(Bot bot)
         "wts {0}", "{0} on ah, go go go", "who needs {0}? check the auction house"
     ];
 
+    private static volatile Dictionary<uint, long> s_market = [];
+    private static long s_marketAt;
     private static int s_listed;
     private static int s_bought;
     private static int s_bids;
@@ -47,6 +50,32 @@ public class BotTrader(Bot bot)
 
     /// <summary>For the bot list: what bots did at the auction house since the server started</summary>
     public static string Diagnostics => $"{s_listed} lots put up, {s_bought} bought, {s_bids} bids, {s_mails} mails emptied";
+
+    /// <summary>
+    /// What one piece of each thing costs at the auction house right now, by the lowest buyout. Looked up once a minute.
+    /// </summary>
+    public static Dictionary<uint, long> MarketPrices()
+    {
+        var ticks = DateTime.UtcNow.Ticks;
+        var last = Interlocked.Read(ref s_marketAt);
+        if (ticks - last < TimeSpan.TicksPerMinute || Interlocked.CompareExchange(ref s_marketAt, ticks, last) != last)
+            return s_market;
+
+        var prices = new Dictionary<uint, long>();
+        foreach (var lot in AuctionManager.Instance.AuctionLots.Values)
+        {
+            var template = lot.Item?.Template;
+            if (template == null || lot.DirectMoney <= 0)
+                continue;
+
+            var unit = Math.Max(1L, lot.DirectMoney / Math.Max(1, lot.Item.Count));
+            if (!prices.TryGetValue(template.Id, out var known) || unit < known)
+                prices[template.Id] = unit;
+        }
+
+        s_market = prices;
+        return prices;
+    }
 
     public void Reset()
     {
@@ -210,17 +239,24 @@ public class BotTrader(Bot bot)
         if (ownLots >= Config.AuctionMaxLotsPerBot || botLots >= Config.AuctionMaxBotLots)
             return false;
 
+        // What is kept for a recipe stays in the bag, and what the bot made to sell goes up first
+        var crafter = bot.Brain.Crafter;
         var questItems = BotOutfitter.QuestItems(character);
         var candidates = character.Inventory.Bag.Items
-            .Where(item => CanSell(item.Template, item.HasFlag(ItemFlag.SoulBound), questItems.Contains(item.TemplateId)))
+            .Where(item => CanSell(item.Template, item.HasFlag(ItemFlag.SoulBound), questItems.Contains(item.TemplateId))
+                           && !crafter.Reserved.Contains(item.TemplateId))
             .ToList();
         if (candidates.Count == 0)
             return false;
 
         var random = Random.Shared;
-        var chosen = candidates[random.Next(candidates.Count)];
+        var crafted = candidates.Where(item => crafter.ForSale.Contains(item.TemplateId)).ToList();
+        var chosen = crafted.Count > 0 ? crafted[random.Next(crafted.Count)] : candidates[random.Next(candidates.Count)];
         var template = chosen.Template;
-        var (start, buyout) = AskingPrice(FairValue(template.Refund, template.Price), chosen.Count, random);
+        var unitValue = FairValue(template.Refund, template.Price);
+        if (crafted.Count > 0 && MarketPrices().TryGetValue(template.Id, out var marketPrice))
+            unitValue = Math.Max(unitValue, marketPrice);
+        var (start, buyout) = AskingPrice(unitValue, chosen.Count, random);
         var duration = (AuctionDuration)random.Next(0, 4);
 
         // The listing fee is a percentage of the buyout, a bot that cannot pay it keeps the item
@@ -263,6 +299,8 @@ public class BotTrader(Bot bot)
         if (character.Money <= 0)
             return false;
         if (BuyGear(character, now))
+            return true;
+        if (BuyMaterials(character, now))
             return true;
 
         // Savings are not for things the bot does not need
@@ -354,6 +392,56 @@ public class BotTrader(Bot bot)
     }
 
     /// <summary>
+    /// Buys the cheapest lot of a material the bot lacks for the recipe it has in mind
+    /// </summary>
+    private bool BuyMaterials(Character character, DateTime now)
+    {
+        var crafter = bot.Brain.Crafter;
+        if (!Config.CraftBuyMaterials || crafter.Wanted.Count == 0)
+            return false;
+
+        var budget = Config.Budget
+            ? BotPopulationRules.ForWhims(character.Money, BotPopulationRules.Reserve(character.Level, Config.BudgetReservePerLevel))
+            : character.Money;
+        AuctionLot best = null;
+        var bestUnit = double.MaxValue;
+        foreach (var lot in AuctionManager.Instance.AuctionLots.Values)
+        {
+            var template = lot.Item?.Template;
+            if (template == null || lot.ClientId == character.Id || lot.DirectMoney <= 0 || lot.DirectMoney > budget
+                || lot.EndTime <= now.AddMinutes(1) || !crafter.Wanted.TryGetValue(template.Id, out var need))
+                continue;
+
+            // A whole stack is too much for a recipe that lacks a handful
+            var count = Math.Max(1, lot.Item.Count);
+            if (count > need * 3)
+                continue;
+            if (!BotCraftRules.FairMaterialPrice(lot.DirectMoney, count, FairValue(template.Refund, template.Price), Config.CraftMaterialMaxMarkupPercent))
+                continue;
+            if (!Config.AuctionBuyFromBots && BotManager.IsBotAccount(NameManager.Instance.GetCharacterAccount(lot.ClientId)))
+                continue;
+
+            var unit = lot.DirectMoney / (double)count;
+            if (unit < bestUnit)
+            {
+                best = lot;
+                bestUnit = unit;
+            }
+        }
+
+        if (best == null)
+            return false;
+
+        var bought = Math.Max(1, best.Item.Count);
+        var templateId = best.Item.Template.Id;
+        Bid(character, best, best.DirectMoney);
+        Interlocked.Increment(ref s_bought);
+        crafter.Bought(templateId, bought);
+        Logger.Info($"Bot {bot.Name} bought materials at the auction house, lot {best.Id} ({bought} x item {templateId}) from {best.ClientName} for {best.DirectMoney}");
+        return true;
+    }
+
+    /// <summary>
     /// Bids on a lot, a bid of the buyout price buys it. Goes straight to the auction manager: the packet for it
     /// carries a full copy of the lot, which only a client has.
     /// </summary>
@@ -377,7 +465,7 @@ public class BotTrader(Bot bot)
     private void CollectMail(Character character)
     {
         var mails = MailManager.Instance.GetCurrentMailList(character.Id).Values
-            .Where(mail => mail.Header.ReceiverId == character.Id)
+            .Where(mail => mail.Header.ReceiverId == character.Id && mail.MailType != MailType.Billing)
             .OrderBy(mail => mail.Id)
             .Take(MailsPerPass)
             .ToList();

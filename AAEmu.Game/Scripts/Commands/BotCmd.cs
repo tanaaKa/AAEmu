@@ -340,6 +340,10 @@ public class BotCmd : ICommand
         CommandManager.SendNormalText(this, messageOutput, $"Tactics: {BotTactics.Diagnostics}.");
         CommandManager.SendNormalText(this, messageOutput, $"Fights: {BotCombatRules.Diagnostics}.");
         CommandManager.SendNormalText(this, messageOutput, $"Population: {BotPopulationRules.Diagnostics}.");
+        CommandManager.SendNormalText(this, messageOutput, $"Arena: {BotArena.Diagnostics}.");
+        CommandManager.SendNormalText(this, messageOutput, $"Orders: {BotOrders.Diagnostics}.");
+        CommandManager.SendNormalText(this, messageOutput, $"Crafting: {BotCrafter.Diagnostics}.");
+        CommandManager.SendNormalText(this, messageOutput, $"Land: {BotLand.Diagnostics}.");
         CommandManager.SendNormalText(this, messageOutput, $"Consumables: {BotConsumables.Diagnostics}.");
         CommandManager.SendNormalText(this, messageOutput,
             $"Travel: {BotTraveller.Diagnostics}.");

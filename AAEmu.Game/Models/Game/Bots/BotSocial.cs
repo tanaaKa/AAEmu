@@ -73,7 +73,8 @@ public class BotSocial(Bot bot)
     {
         if (packet is not (SCAskToJoinTeamPacket or SCChatMessagePacket or SCDuelChallengedPacket or SCDuelEndedPacket or SCCanStartTradePacket
             or SCTradeLockUpdatePacket or SCTradeOkUpdatePacket or SCTradeMadePacket or SCTradeCanceledPacket
-            or SCExpeditionInvitationPacket or SCFamilyInvitationPacket or SCLootDicePacket))
+            or SCExpeditionInvitationPacket or SCFamilyInvitationPacket or SCLootDicePacket or SCInviteToInstantGamePacket
+            or SCTradeStartedPacket))
             return;
         if (_inbox.Count < MaxInbox)
             _inbox.Enqueue(packet);
@@ -91,6 +92,7 @@ public class BotSocial(Bot bot)
         _rollsDueAt = default;
         _caller = null;
         bot.Party.Reset();
+        bot.Orders.Reset();
         _duelOpponent = null;
         _tradePartner = null;
         Chatter.Reset();
@@ -156,6 +158,12 @@ public class BotSocial(Bot bot)
                     if (_rollsDueAt == default)
                         _rollsDueAt = DateTime.UtcNow + TimeSpan.FromSeconds(2);
                     break;
+                case SCTradeStartedPacket started:
+                    OfferInTrade(character, started);
+                    break;
+                case SCInviteToInstantGamePacket:
+                    bot.Arena.Invited(DateTime.UtcNow);
+                    break;
                 case SCFamilyInvitationPacket familyInvite:
                     bot.Expeditions.AnswerFamilyInvite(character, familyInvite);
                     break;
@@ -173,7 +181,7 @@ public class BotSocial(Bot bot)
     {
         var leader = _leader;
         var character = bot.Character;
-        if (leader == null || !_assist || character == null)
+        if (leader == null || !_assist || character == null || bot.Orders.Stance != BotStance.Assist)
             return null;
 
         return bot.Party.AssistTarget(character, leader);
@@ -216,6 +224,9 @@ public class BotSocial(Bot bot)
         var hadLeader = _leader != null;
         var wasBotGroup = _inBotGroup;
         _leader = leader;
+
+        // What one leader ordered does not hold for the next one, or for a bot on its own
+        bot.Orders.Reset();
         if (leader != null)
         {
             // Joined a party, or the party got a new leader
@@ -385,6 +396,28 @@ public class BotSocial(Bot bot)
         }
     }
 
+    /// <summary>
+    /// A trade the bot asked for itself has opened, so it puts up what its leader asked it to hand over
+    /// </summary>
+    private void OfferInTrade(Character character, SCTradeStartedPacket started)
+    {
+        try
+        {
+            var otherObjId = new PacketStream(started.Write(new PacketStream()).GetBytes()).ReadBc();
+            var partner = bot.Orders.TradeStarted(character, otherObjId);
+            if (partner == null)
+                return;
+
+            _tradePartner = partner;
+            _tradeDeadline = DateTime.UtcNow + s_tradeTimeout;
+            bot.Mover.PauseUntil(_tradeDeadline);
+        }
+        catch (Exception e)
+        {
+            Logger.Debug(e, $"Bot {bot.Name} could not read the start of a trade");
+        }
+    }
+
     private void EndTrade(Character character, bool made)
     {
         var partner = _tradePartner;
@@ -502,8 +535,9 @@ public class BotSocial(Bot bot)
         }
 
         // Only the party leader gives orders, otherwise any player could walk off with someone's bots
+        var argument = "";
         var leader = _leader;
-        var command = leader != null && leader.Id == senderId ? BotChatCommands.Parse(message) : BotChatCommand.None;
+        var command = leader != null && leader.Id == senderId ? BotChatCommands.Parse(message, out argument) : BotChatCommand.None;
         if (command == BotChatCommand.None)
         {
             // Not an order: a whisper is small talk, party and raid chat is left alone
@@ -561,6 +595,9 @@ public class BotSocial(Bot bot)
                 Say(leader, $"I am the {RoleName(bot.Party.Role(character))} now");
                 break;
             default:
+                if (bot.Orders.Handle(character, leader, command, argument, type == ChatType.Whisper, text => Say(leader, text)))
+                    break;
+
                 if (BotChatCommands.FormationOf(command) is { } formation)
                 {
                     bot.Party.Formation = formation;

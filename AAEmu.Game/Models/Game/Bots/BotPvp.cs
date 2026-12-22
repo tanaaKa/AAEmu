@@ -90,8 +90,11 @@ public class BotPvp(Bot bot)
     private static int s_firstLogged;
     private static long s_lastErrorTicks;
 
+    private static int s_assists;
     private uint _preyObjId;
     private uint _defendingObjId;
+    private uint _assistObjId;
+    private DateTime _nextAssistScan;
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
@@ -99,7 +102,7 @@ public class BotPvp(Bot bot)
     public static string Diagnostics =>
         $"{(Config.Pvp ? "on" : "off")}, {s_scans} searches, {s_attacks} fights started, {s_defended} fought back, " +
         $"{s_cannotDefend} could not fight back, {s_ruleRefused} players left alone, {s_serverRefused} refused by the server, " +
-        $"{s_kills} kills, {s_deaths} deaths";
+        $"{s_kills} kills, {s_deaths} deaths, {s_assists} times helped someone of its side";
 
     /// <summary>
     /// A number from 0 to 99 that says how keen a bot is on fighting players, lower is keener. Decided by its name,
@@ -214,6 +217,44 @@ public class BotPvp(Bot bot)
     }
 
     /// <summary>
+    /// Whether a bot comes to help against a player who is attacking someone of the bot's side
+    /// </summary>
+    /// <param name="enabled">The server lets bots help</param>
+    /// <param name="attacksAlly">The player hit someone of the bot's side a moment ago</param>
+    /// <param name="sameParty">Bot and attacker are in the same party or raid</param>
+    /// <param name="levelsAbove">How many levels the attacker is above the bot</param>
+    /// <param name="maxLevelsAbove">Highest number of levels for which the bot still helps</param>
+    /// <param name="healthPercent">The bot's health</param>
+    /// <param name="minHealthPercent">Lowest health with which the bot still helps</param>
+    public static bool ShouldAssist(bool enabled, bool attacksAlly, bool sameParty, int levelsAbove, int maxLevelsAbove,
+        int healthPercent, int minHealthPercent)
+    {
+        return enabled && attacksAlly && !sameParty && levelsAbove <= maxLevelsAbove && healthPercent >= minHealthPercent;
+    }
+
+    /// <summary>
+    /// Which of several attackers everyone goes for, the weakest one. Every helper picks the same.
+    /// </summary>
+    /// <returns>Object id of the pick, 0 when there is nobody</returns>
+    public static uint PickFocus(IEnumerable<(uint ObjId, int HealthPercent)> attackers)
+    {
+        uint best = 0;
+        var bestHealth = int.MaxValue;
+        foreach (var (objId, health) in attackers)
+        {
+            if (objId == 0)
+                continue;
+            if (health < bestHealth || (health == bestHealth && objId < best))
+            {
+                best = objId;
+                bestHealth = health;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
     /// True for a player the bot must never fight: someone in its own party or raid. A duel is the exception.
     /// </summary>
     public static bool IsProtected(Character character, Unit target)
@@ -228,6 +269,75 @@ public class BotPvp(Bot bot)
     {
         _preyObjId = 0;
         _defendingObjId = 0;
+        _assistObjId = 0;
+    }
+
+    /// <summary>
+    /// The hostile player who is attacking someone of the bot's side nearby and whom the helpers go for together
+    /// </summary>
+    /// <param name="character">The bot's character</param>
+    /// <param name="free">The bot is free to pick a fight of its own</param>
+    /// <returns>Null when nobody near needs help</returns>
+    public Character FindAllyAttacker(Character character, bool free)
+    {
+        try
+        {
+            if (!Config.PvpAssist || !free || character.IsInDuel)
+                return null;
+
+            // Looked for every two seconds, and the answer holds in between
+            var now = DateTime.UtcNow;
+            if (now < _nextAssistScan)
+            {
+                if (_assistObjId == 0)
+                    return null;
+
+                var known = WorldManager.Instance.GetCharacterByObjId(_assistObjId);
+                return IsAlive(character, known) && character.CanAttack(known) ? known : null;
+            }
+
+            _nextAssistScan = now + TimeSpan.FromSeconds(2);
+            _assistObjId = 0;
+
+            var around = WorldManager.GetAround<Character>(character, Config.PvpAssistRadius).Where(player => IsAlive(character, player)).ToList();
+            var allies = around.Where(player => character.GetRelationStateTo(player) == RelationState.Friendly).ToList();
+            if (allies.Count == 0)
+                return null;
+
+            var attackers = new List<(uint ObjId, int HealthPercent)>();
+            foreach (var enemy in around)
+            {
+                if (character.GetRelationStateTo(enemy) != RelationState.Hostile)
+                    continue;
+                if (BotManager.IsBot(enemy) && !Config.PvpBotsFightBots)
+                    continue;
+
+                var attacksAlly = allies.Any(ally => ally.IsActivelyHostile(enemy));
+                if (!ShouldAssist(true, attacksAlly, SameTeam(character, enemy), enemy.Level - character.Level,
+                        Config.PvpAssistMaxLevelsAbove, character.Hpp, Config.PvpMinHealthPercent))
+                    continue;
+                if (!character.CanAttack(enemy))
+                {
+                    Interlocked.Increment(ref s_serverRefused);
+                    continue;
+                }
+
+                attackers.Add((enemy.ObjId, enemy.Hpp));
+            }
+
+            var focus = PickFocus(attackers);
+            if (focus == 0)
+                return null;
+
+            _assistObjId = focus;
+            Interlocked.Increment(ref s_assists);
+            return around.First(player => player.ObjId == focus);
+        }
+        catch (Exception e)
+        {
+            LogError(e, "help");
+            return null;
+        }
     }
 
     /// <summary>

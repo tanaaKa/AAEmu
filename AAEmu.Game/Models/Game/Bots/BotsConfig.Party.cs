@@ -140,5 +140,27 @@
         /// A party of bots breaks up after at most this long, in minutes
         /// </summary>
         public int BotGroupMinutesMax { get; set; } = 45;
+
+        /// <summary>
+        /// A party leader can whisper a bot the orders bags, give, sell, equip and use, see <see cref="BotOrders"/>
+        /// </summary>
+        public bool Orders { get; set; } = true;
+
+        /// <summary>
+        /// A bot hands an item from its bag to its party leader in a trade when told to. When false it keeps its things.
+        /// </summary>
+        public bool OrderGive { get; set; } = true;
+
+        /// <summary>
+        /// A bot also hands over money when its party leader tells it to. Off by default, it would let any player
+        /// who invites a bot empty its purse.
+        /// </summary>
+        public bool OrderGiveMoney { get; set; } = false;
+
+        /// <summary>
+        /// A party leader can change how the bots behave with the words passive, defensive, aggressive, loot, noloot,
+        /// tight and loose
+        /// </summary>
+        public bool Strategies { get; set; } = true;
     }
 }

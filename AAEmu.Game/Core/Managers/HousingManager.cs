@@ -75,6 +75,22 @@ public class HousingManager(
     }
 
     /// <summary>
+    /// Gets a copy of the list of all houses
+    /// </summary>
+    public List<House> GetHouses()
+    {
+        try
+        {
+            return _houses.Values.ToList();
+        }
+        catch (InvalidOperationException)
+        {
+            // A house was added or removed while the list was copied
+            return [];
+        }
+    }
+
+    /// <summary>
     /// Gets all houses owned by Character
     /// </summary>
     /// <param name="values"></param>

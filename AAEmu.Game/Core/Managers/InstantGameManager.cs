@@ -66,6 +66,20 @@ public class InstantGameManager : Singleton<InstantGameManager>, IInstantGameMan
         character.SendPacket(new SCAppliedToInstantGamePacket(battlefieldId, corps));
     }
 
+    /// <summary>
+    /// The characters waiting in the queue of a battlefield
+    /// </summary>
+    public List<Character> GetApplicants(uint battlefieldId)
+    {
+        lock (_lock)
+        {
+            if (!_matchmakingQueue.TryGetValue(battlefieldId, out var applicants) || applicants == null)
+                return [];
+
+            return applicants.Select(applicant => applicant.CharObj).Where(character => character != null).ToList();
+        }
+    }
+
     public void WithdrawFromBattlefield(Character character)
     {
         // Removes player from matchmaking if they cancel the queue. 

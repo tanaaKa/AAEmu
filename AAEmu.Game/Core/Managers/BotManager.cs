@@ -538,6 +538,8 @@ public class BotManager : Singleton<BotManager>
                 BotExpeditions.Upkeep(now);
                 _tickWatch.At("groups");
                 BotGroups.Upkeep(now);
+                _tickWatch.At("arena queues");
+                BotArenaQueue.Upkeep(now);
             }
         }
         finally
@@ -845,7 +847,8 @@ public class BotManager : Singleton<BotManager>
         if (character == null || bot.IsLeaving)
             return false;
 
-        return bot.Social.Leader == null && bot.Brain.Target == null && !character.IsInBattle && !character.IsInDuel && !character.IsDead;
+        return bot.Social.Leader == null && bot.Brain.Target == null && !character.IsInBattle && !character.IsInDuel && !character.IsDead
+               && bot.Arena.IsFree;
     }
 
     /// <summary>Sessions that ended to make room for another bot since the server started, for the bot list</summary>

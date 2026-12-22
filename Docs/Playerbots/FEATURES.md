@@ -59,6 +59,9 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Take orders from the leader by whisper or party chat: follow, stay, attack, grind, leave, help (verified).
 - Accept or decline duels, and fight them (untested).
 - Accept a trade from a player standing next to them and take what they are given; say no out loud when busy (untested).
+- More orders from the leader by whisper (untested, `Orders`). `bags` lists what the bot carries and its money, `sell` sells its junk to a merchant nearby, `equip <item>` puts on an item from its bag, `use <skill>` casts a skill on the leader's target or on itself.
+- `give <item>` has the bot open a trade with its leader and put the item up (untested, `OrderGive`). `give money 2g 50s` does the same with money, only with `OrderGiveMoney` on (off by default).
+- Behaviours the leader switches by whisper or party chat (untested, `Strategies`). `passive` stops all fighting, `defensive` only fights what attacks the bot, `aggressive` is the usual helping. `loot` and `noloot` decide about corpses, `tight` keeps fights within 20 m of the leader and `loose` lifts that. `strategy` reports what is set. All of it ends when the bot leaves the party.
 
 ## Group play (untested)
 
@@ -89,11 +92,21 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Empty their mailbox of auction items and money.
 - Advertise some lots in trade chat.
 - Walk to a merchant, auctioneer or mailbox in town when it is time, and idle there with emotes (`Errands`, `TownIdle`).
+- Buy the materials they lack for a recipe from buyouts on the auction house, within `CraftMaterialMaxMarkupPercent` of the usual value (`CraftBuyMaterials`).
+- Put what they crafted for sale on the auction house before anything else, priced at the lowest buyout already there or the usual value, whichever is higher.
 
 ## World activities (untested)
 
 - **Trade pack runs**: pick up a pack, carry it on foot to a trader in another zone, sell it and collect the payment mail (`PackRuns`).
 - **Farming**: plant seeds on public farms, come back and harvest when they are grown; labor is kept above `LaborReserve` (`Farm`).
+- **Crafting**: every `CraftCheckMinutes` a bot looks through its bag for a recipe it has the materials and the vocation skill for, travels to the nearest workbench of the right kind within `CraftMaxDistance` and makes up to `CraftMaxBatch` batches (`Crafting`). The same recipes turn ore into ingots, logs into lumber and hides into leather.
+- **What gets crafted**: gear the bot would wear and potions or food it is short of come first, then recipes of its favourite vocation (fixed by its name), then whatever sells for `CraftMinProfitPercent` more than its materials at auction house prices (`CraftForSale`). Materials of the chosen recipe are kept out of junk selling and auction listings.
+- **Own land**: from level `LandMinLevel` a bot with enough money walks to a housing area within `LandSearchRadius`, finds a free place and puts down the cheapest design that needs no building materials (`Land`, `LandDesignId` to choose one). All bots together hold at most `LandMaxPlots` plots.
+- **Tax**: bots pay the tax bills for their land from their own money (`LandPayTax`). A bot that cannot pay loses the plot like a player would.
+- **Gardens, trees and livestock**: a bot with a farm plot plants there instead of on a public farm, up to `LandMaxPlants`, with saplings (`LandTrees`) and animals (`LandLivestock`) next to crops (`LandGarden`).
+- **Tending animals**: bots feed, shear, milk and butcher their animals with the husbandry skills the game offers on them, and are given the feed a skill uses up for the price of the item (`FarmGiveFeed`).
+- **Houses**: `LandHousePercent` of bots (fixed by name) put down a house design in place of a farm and raise it with building packs, `LandBuildPacksPerVisit` at a time, coming back every `LandCheckMinutes` until it stands (`LandHouses`, `LandHouseDesignId` to choose the design). The packs are handed to the bot for the price of the item or `LandPackPrice`.
+- **Decorating**: once the building stands a bot sets up to `LandMaxDecor` garden decorations on its land, one every `LandDecorMinutes` or so, each costing at most `LandDecorMaxPrice` (`LandDecorate`).
 - **Gliders**: every bot gets a glider and glides down from heights on long trips, and sometimes for fun near players (`Gliders`).
 - **Travel**: a map of towns and places built from the game data; long trips go from place to place instead of in a straight line (`Travel`).
 - **Level spread**: new bots can start at a range of levels, with skill trees, gear and a place that fits their level (`SpreadLevels`, `SeedMinLevel`, `SeedMaxLevel`; default is level 1).
@@ -105,6 +118,8 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - A mob fighting next to a dead bot more than `StrayMobDistance` meters from where it belongs is sent home (`SendStrayMobsHome`).
 - Ranged bots can step back from a melee enemy (`Kite`, off by default).
 - Defend themselves against players (`PvpDefend`). Attack enemy-faction players in conflict zones only with `Pvp` on (off by default).
+- Help someone of their own side nearby who is attacked by a hostile player (`PvpAssist`). Every bot that helps goes for the same attacker, the weakest one. Not against attackers more than `PvpAssistMaxLevelsAbove` levels above the bot, and not against other bots unless `PvpBotsFightBots` is on.
+- Arena (`Arena`). When a player waits in an arena queue, bots of a fitting level join it until the match is full, accept the invitation, fight whoever they may attack inside and come back when it ends. With `ArenaBotsAlone` they also fill matches among themselves.
 
 ## Expeditions and families (untested)
 
@@ -133,10 +148,11 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 ## Not built yet
 
 - Ships and fishing.
-- Crafting, including crafting a trade pack at a workbench (bots are handed the pack).
+- Crafting a trade pack at a workbench (bots are handed the pack).
+- Furniture inside a house (bots only decorate the garden).
 - Riding carriages and airships (bots walk).
-- Saving up for a named goal such as a mount or a glider upgrade, and gardens on their own land.
-- Bots offering items or money in a trade (they only receive).
+- Saving up for a named goal such as a mount or a glider upgrade.
+- A player's own other characters as bots.
 - Showing up in the who list (the emulator has no who list yet).
 - Boss rules for the game's own dungeons (`BossRules` is empty until someone fills in the NPC and skill ids).
 - Standing behind a boss or at a set place in the room.

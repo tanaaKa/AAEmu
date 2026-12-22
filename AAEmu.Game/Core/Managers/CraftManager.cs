@@ -122,4 +122,9 @@ public class CraftManager : Singleton<CraftManager>, ICraftManager
     {
         return _crafts[craftId];
     }
+
+    public List<Craft> GetCrafts()
+    {
+        return _crafts?.Values.ToList() ?? [];
+    }
 }

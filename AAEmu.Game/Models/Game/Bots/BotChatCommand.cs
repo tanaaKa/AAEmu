@@ -20,12 +20,26 @@ public enum BotChatCommand
     FormationLine,
     FormationWedge,
     FormationCircle,
-    FormationSpread
+    FormationSpread,
+    Bags,
+    Give,
+    Sell,
+    Equip,
+    Use,
+    Passive,
+    Defensive,
+    Aggressive,
+    Loot,
+    NoLoot,
+    Tight,
+    Loose,
+    Strategy
 }
 
 public static class BotChatCommands
 {
-    public const string HelpText = "I understand: follow, stay, attack, grind, leave, role, tank, heal, dps, close, line, wedge, circle, spread";
+    public const string HelpText = "I understand: follow, stay, attack, grind, leave, role, tank, heal, dps, close, line, wedge, circle, spread, " +
+                                   "passive, defensive, aggressive, loot, noloot, tight, loose, strategy, bags, give, sell, equip, use";
 
     /// <summary>The formation a command asks for, when it is one</summary>
     public static BotFormation? FormationOf(BotChatCommand command)
@@ -59,12 +73,23 @@ public static class BotChatCommands
     /// </summary>
     public static BotChatCommand Parse(string message)
     {
+        return Parse(message, out _);
+    }
+
+    /// <summary>
+    /// Reads a chat line as a command and hands back what came after the first word, such as the name of an item
+    /// </summary>
+    public static BotChatCommand Parse(string message, out string argument)
+    {
+        argument = "";
         if (string.IsNullOrWhiteSpace(message))
             return BotChatCommand.None;
 
         var trimmed = message.Trim();
         var end = trimmed.IndexOfAny([' ', '!', '.', ',', '?']);
         var word = (end < 0 ? trimmed : trimmed[..end]).ToLowerInvariant();
+        if (end >= 0)
+            argument = trimmed[(end + 1)..].Trim();
 
         return word switch
         {
@@ -83,6 +108,19 @@ public static class BotChatCommands
             "wedge" => BotChatCommand.FormationWedge,
             "circle" => BotChatCommand.FormationCircle,
             "spread" => BotChatCommand.FormationSpread,
+            "bags" or "bag" or "inventory" or "items" => BotChatCommand.Bags,
+            "give" => BotChatCommand.Give,
+            "sell" => BotChatCommand.Sell,
+            "equip" or "wear" => BotChatCommand.Equip,
+            "use" or "cast" => BotChatCommand.Use,
+            "passive" => BotChatCommand.Passive,
+            "defensive" or "defend" => BotChatCommand.Defensive,
+            "aggressive" => BotChatCommand.Aggressive,
+            "loot" => BotChatCommand.Loot,
+            "noloot" => BotChatCommand.NoLoot,
+            "tight" or "near" => BotChatCommand.Tight,
+            "loose" or "free" => BotChatCommand.Loose,
+            "strategy" or "strat" or "stance" => BotChatCommand.Strategy,
             _ => BotChatCommand.None
         };
     }

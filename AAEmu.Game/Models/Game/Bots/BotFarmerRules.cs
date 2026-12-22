@@ -203,6 +203,14 @@ public static class BotFarmerRules
     }
 
     /// <summary>
+    /// What a bot pays for feed it is given, in copper
+    /// </summary>
+    public static long FeedPrice(int unitPrice, int count)
+    {
+        return Math.Max(0L, unitPrice) * Math.Max(0, count);
+    }
+
+    /// <summary>
     /// Whether a bot may harvest a plant: its own, or one that belongs to nobody. Anything else is theft.
     /// </summary>
     /// <param name="ownedByCharacter">True when the plant belongs to a character</param>

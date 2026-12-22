@@ -144,5 +144,56 @@
         /// How often a bot says something after a fight with a player, in percent. Needs Chatter and ChatEvents.
         /// </summary>
         public int PvpChatPercent { get; set; } = 35;
+
+        /// <summary>
+        /// A bot helps a character of its own side nearby who is attacked by a player of a hostile faction.
+        /// All bots that help go for the same attacker. Separate from <see cref="Pvp"/>, helping is not starting a fight.
+        /// </summary>
+        public bool PvpAssist { get; set; } = true;
+
+        /// <summary>
+        /// How far around itself a bot notices such an attack, in meters
+        /// </summary>
+        public float PvpAssistRadius { get; set; } = 40f;
+
+        /// <summary>
+        /// A bot does not come to help against an attacker more than this many levels above it
+        /// </summary>
+        public int PvpAssistMaxLevelsAbove { get; set; } = 5;
+
+        /// <summary>
+        /// Bots join the arena queues, see <see cref="BotArena"/>
+        /// </summary>
+        public bool Arena { get; set; } = true;
+
+        /// <summary>
+        /// Bots also fill matches when no player is waiting in the queue. When false they only join a queue a player is in.
+        /// </summary>
+        public bool ArenaBotsAlone { get; set; }
+
+        /// <summary>
+        /// Most bots waiting in one arena queue at the same time
+        /// </summary>
+        public int ArenaMaxBots { get; set; } = 9;
+
+        /// <summary>
+        /// Lowest level of a bot that goes to the arena
+        /// </summary>
+        public int ArenaMinLevel { get; set; } = 10;
+
+        /// <summary>
+        /// A bot only joins the queue of a player within this many levels of its own, 0 for any level
+        /// </summary>
+        public int ArenaLevelGap { get; set; } = 10;
+
+        /// <summary>
+        /// A bot leaves the queue after waiting this many minutes without a match
+        /// </summary>
+        public int ArenaQueueMinutes { get; set; } = 5;
+
+        /// <summary>
+        /// A bot leaves a match that has gone on for this many minutes, so one that never starts or ends does not keep it
+        /// </summary>
+        public int ArenaMaxMinutes { get; set; } = 20;
     }
 }

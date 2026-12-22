@@ -83,6 +83,8 @@ public class BotBrain(Bot bot)
     private readonly BotRider _rider = new(bot);
     private readonly BotFlee _flee = new(bot);
     private readonly BotErrands _errands = new(bot);
+    private readonly BotCrafter _crafter = new(bot);
+    private readonly BotLand _land = new(bot);
     private readonly BotTraveller _packTraveller = new(bot);
 
     static BotBrain()
@@ -156,6 +158,44 @@ public class BotBrain(Bot bot)
     /// </summary>
     public Unit Target => _target;
 
+    /// <summary>What looks after the bot's bag, for orders from a party leader</summary>
+    public BotOutfitter Outfitter => _outfitter;
+
+    /// <summary>What makes things at workbenches, the trader asks it what to buy and what to sell</summary>
+    public BotCrafter Crafter => _crafter;
+
+    /// <summary>What keeps the bot's own land, the farmer asks it where to plant</summary>
+    public BotLand Land => _land;
+
+    /// <summary>
+    /// Casts the skill a party leader named, on the leader's target when there is one and on the bot itself otherwise
+    /// </summary>
+    /// <returns>What the bot answers</returns>
+    public string CastNamed(string name, Unit target)
+    {
+        lock (_lock)
+        {
+            var character = bot.Character;
+            if (character == null || string.IsNullOrWhiteSpace(name))
+                return "Use what? Name one of my skills";
+
+            RefreshKit(character);
+            var index = BotOrderRules.FindByName(_kit.Select(entry => SkillName(entry.Template.Id)).ToList(), name);
+            if (index < 0)
+                return $"I do not know a skill called {name.Trim()}";
+            if (character.SkillTask != null)
+                return "I am in the middle of a cast";
+
+            var template = _kit[index].Template;
+            var aim = target is { IsDead: false } ? target : character;
+            var result = new Skill(template, character).Use(character, new SkillCasterUnit(character.ObjId),
+                new SkillCastUnitTarget(aim.ObjId), SkillObject.GetByType(SkillObjectType.None), false, out _);
+            return result == SkillResult.Success
+                ? $"Used {SkillName(template.Id)}"
+                : $"I could not use {SkillName(template.Id)} ({result})";
+        }
+    }
+
     /// <summary>Quests this bot handed in since the server started</summary>
     public int QuestsCompleted => _quester.OwnCompleted;
 
@@ -181,6 +221,10 @@ public class BotBrain(Bot bot)
                 return _packRunner.Status;
             if (_errands.IsBusy)
                 return _errands.Status;
+            if (_crafter.IsBusy)
+                return "crafting";
+            if (_land.IsBusy)
+                return _land.Status;
             if (_resting)
                 return "resting";
             if (!Grind)
@@ -238,6 +282,7 @@ public class BotBrain(Bot bot)
         _safeHome = null;
         _deaths.Reset();
         _consumables.Reset();
+        bot.Arena.Reset();
         _gearShopper.Reset();
         _levelTraveller.Reset();
         _levelGoal = null;
@@ -255,6 +300,8 @@ public class BotBrain(Bot bot)
         _rider.Reset();
         _flee.Reset();
         _errands.Reset();
+        _crafter.Reset();
+        _land.Reset();
         _packTraveller.Reset();
         _packRunner.Reset();
         _pvp.Reset();
@@ -284,12 +331,14 @@ public class BotBrain(Bot bot)
 
             Step("social");
             bot.Social.Update(character);
+            bot.Arena.Update(character, now);
 
             Step("target check");
-            if (_target != null && (!IsValidTarget(character, _target) || !_pvp.MayKeep(character, _target)))
+            if (_target != null && (!IsValidTarget(character, _target) || !_pvp.MayKeep(character, _target)
+                                    || (!bot.Arena.InGame && !bot.Orders.MayFight(character))))
             {
                 // A target that died was most likely killed by the bot, its loot is picked up a moment later
-                if (_target.IsDead && Config.Loot && _target is not Character)
+                if (_target.IsDead && Config.Loot && bot.Orders.Loot && _target is not Character)
                 {
                     // In a player's party the players pick first
                     var inPlayerParty = bot.Social.Leader != null && !BotManager.IsBot(bot.Social.Leader);
@@ -481,6 +530,14 @@ public class BotBrain(Bot bot)
     /// </summary>
     private void Act(Character character, DateTime now)
     {
+        // In the arena the bot waits where it stands until an opponent is in sight
+        if (bot.Arena.InGame)
+        {
+            _home = null;
+            _questBusy = false;
+            return;
+        }
+
         if (!Grind)
         {
             if (_autonomous)
@@ -492,6 +549,8 @@ public class BotBrain(Bot bot)
                 _gatherer.Reset();
                 _farmer.Reset();
                 _errands.Reset();
+                _crafter.Reset();
+                _land.Reset();
             }
 
             _home = null;
@@ -506,7 +565,7 @@ public class BotBrain(Bot bot)
         // A pack on the back goes to its trader before anything else the bot does on its own
         Step("pack run");
         var wasOnRun = _packRunner.IsBusy;
-        if (_packRunner.Update(character, now, !_resting, _questBusy))
+        if (_packRunner.Update(character, now, !_resting && !_land.IsBusy, _questBusy))
         {
             _packTraveller.Update(character, now);
             return;
@@ -533,6 +592,21 @@ public class BotBrain(Bot bot)
         Step("farming");
         if (_farmer.Update(character, now, !_resting && !_gatherer.IsBusy))
             return;
+
+        // To a workbench with what the bag holds, mobs are left alone on the way
+        Step("crafting");
+        if (_crafter.Update(character, now))
+        {
+            _questBusy = true;
+            return;
+        }
+
+        Step("land");
+        if (_land.Update(character, now, !_resting && !_gatherer.IsBusy))
+        {
+            _questBusy = true;
+            return;
+        }
 
         // After dying over and over the bot hunts around a safe place and leaves its quests alone
         if (now < _lieLowUntil && _safeHome.HasValue)
@@ -651,6 +725,8 @@ public class BotBrain(Bot bot)
             _packRunner.OnDeath(character, now);
             _gatherer.Reset();
             _farmer.Reset();
+            _crafter.Reset();
+            _land.Reset();
             _rider.Dismount(character);
             ClearTarget(character);
             Logger.Info($"Bot {bot.Name} died, {_deaths.Died(character, now)}");
@@ -684,7 +760,7 @@ public class BotBrain(Bot bot)
         {
             // It keeps dying there, so for a while it neither runs back nor follows a quest that sends it back
             var safe = revivePoint;
-            if (verdict == BotDeathVerdict.Relocate && BotDeaths.StartingPlace(character) is { } start)
+            if (verdict == BotDeathVerdict.Relocate && !bot.Arena.InGame && BotDeaths.StartingPlace(character) is { } start)
             {
                 safe = start;
                 BotManager.Instance.Teleport(bot, start.X, start.Y, start.Z);
@@ -1332,6 +1408,14 @@ public class BotBrain(Bot bot)
     /// </summary>
     private Unit FindTarget(Character character)
     {
+        // In the arena there is nothing but the other side
+        if (bot.Arena.InGame)
+            return bot.Arena.FindEnemy(character);
+
+        // A leader can tell a bot not to fight, or not to fight far from the leader
+        if (!bot.Orders.MayFight(character))
+            return null;
+
         // In a party the leader's fight comes first
         var assist = bot.Social.GetAssistTarget();
         if (assist != null && IsValidTarget(character, assist))
@@ -1341,6 +1425,11 @@ public class BotBrain(Bot bot)
         var playerAttacker = _pvp.FindAttacker(character);
         if (playerAttacker != null)
             return playerAttacker;
+
+        // Then a player who is hitting someone of the bot's side nearby
+        var allyAttacker = _pvp.FindAllyAttacker(character, Grind || bot.Social.Leader != null);
+        if (allyAttacker != null)
+            return allyAttacker;
 
         var radius = Grind ? MathF.Max(DefendRadius, Config.GrindRadius) : DefendRadius;
         var nearby = WorldManager.GetAround<Npc>(character, radius);

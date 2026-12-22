@@ -261,9 +261,12 @@ public class BotOutfitter(Bot bot)
     private static List<(ulong ItemId, long Value)> JunkIn(Character character, List<Item> items)
     {
         var questItems = QuestItems(character);
+        var reserved = BotCrafter.ReservedBy(character);
         var candidates = new List<(ulong ItemId, long Value)>();
         foreach (var item in items)
         {
+            if (reserved != null && reserved.Contains(item.TemplateId))
+                continue;
             if (IsJunk(item.Template, questItems.Contains(item.TemplateId)))
                 candidates.Add((item.Id, (long)item.Template.Refund * item.Count));
         }
@@ -275,13 +278,14 @@ public class BotOutfitter(Bot bot)
     /// With a merchant in sight and the bag filling up, the cheapest things go to the merchant for money
     /// instead of being thrown out later. A player would walk up to the merchant; the server does not ask for that.
     /// </summary>
-    private void SellJunk(Character character)
+    /// <returns>How many stacks were sold, -1 when no merchant is near</returns>
+    private int SellJunk(Character character, bool all = false)
     {
         var bag = character.Inventory.Bag;
         var free = bag.FreeSlotCount;
-        var wanted = Config.BagMinFreeSlots * 3;
-        if (free >= Config.BagMinFreeSlots * 2)
-            return;
+        var wanted = all ? free + MaxSoldPerPass : Config.BagMinFreeSlots * 3;
+        if (!all && free >= Config.BagMinFreeSlots * 2)
+            return 0;
 
         Npc merchant = null;
         foreach (var npc in WorldManager.GetAround<Npc>(character, Config.MerchantRadius))
@@ -294,12 +298,12 @@ public class BotOutfitter(Bot bot)
         }
 
         if (merchant == null)
-            return;
+            return -1;
 
         var items = bag.Items.ToList();
         var junk = PickJunk(JunkIn(character, items), free, wanted, MaxSoldPerPass);
         if (junk.Count == 0)
-            return;
+            return 0;
 
         var sold = junk.Select(itemId => items.First(i => i.Id == itemId)).ToList();
         var before = character.Money;
@@ -321,6 +325,73 @@ public class BotOutfitter(Bot bot)
 
         Interlocked.Add(ref s_sold, sold.Count);
         Logger.Info($"Bot {bot.Name} sold {sold.Count} item stacks to merchant {merchant.TemplateId} for {character.Money - before} copper");
+        return sold.Count;
+    }
+
+    /// <summary>
+    /// Sells junk to a merchant nearby because the party leader said so, whatever room is left in the bag
+    /// </summary>
+    /// <returns>What the bot answers</returns>
+    public string SellNow(Character character)
+    {
+        var before = character.Money;
+        var sold = SellJunk(character, true);
+        return sold switch
+        {
+            < 0 => "There is no merchant near me",
+            0 => "I have nothing to sell",
+            _ => $"Sold {sold} stacks for {BotOrderRules.FormatMoney(character.Money - before)}"
+        };
+    }
+
+    /// <summary>
+    /// Puts on the item in the bag that the party leader named, better than what is worn or not
+    /// </summary>
+    /// <returns>What the bot answers</returns>
+    public string EquipNamed(Character character, string name, Func<Item, string> nameOf)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "Equip what? Name an item from my bags";
+
+        var inventory = character.Inventory;
+        var items = inventory.Bag.Items.ToList();
+        var index = BotOrderRules.FindByName(items.Select(nameOf).ToList(), name);
+        if (index < 0)
+            return $"I have nothing called {name.Trim()}";
+
+        var item = items[index];
+        var template = item.Template;
+        EquipmentItemSlot? slot = template switch
+        {
+            ArmorTemplate { WearableTemplate: not null } armor => ArmorSlot(armor.WearableTemplate.SlotTypeId),
+            WeaponTemplate { HoldableTemplate: not null } weapon => Items.Containers.EquipmentContainer
+                .GetAllowedGearSlots((EquipmentItemSlotType)weapon.HoldableTemplate.SlotTypeId).Cast<EquipmentItemSlot?>().FirstOrDefault(),
+            _ => null
+        };
+        if (slot == null)
+            return "I cannot wear that";
+        if (template.LevelRequirement > character.Level)
+            return $"I need level {template.LevelRequirement} for that";
+
+        var itemId = item.Id;
+        var wornId = inventory.Equipment.GetItemBySlot((int)slot.Value)?.Id ?? 0;
+        var fromSlot = (byte)item.Slot;
+        var toSlot = (byte)slot.Value;
+        bot.Send<CSSwapItemsPacket>(stream =>
+        {
+            stream.Write(itemId);
+            stream.Write(wornId);
+            stream.Write((byte)SlotType.Inventory);
+            stream.Write(fromSlot);
+            stream.Write((byte)SlotType.Equipment);
+            stream.Write(toSlot);
+        });
+
+        if (inventory.Equipment.GetItemBySlot(toSlot)?.Id != itemId)
+            return "The game would not let me put that on";
+
+        Interlocked.Increment(ref s_equipped);
+        return $"Wearing {nameOf(item)} now";
     }
 
     private void CleanBag(Character character)

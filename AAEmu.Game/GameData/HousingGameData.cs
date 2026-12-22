@@ -291,6 +291,16 @@ public class HousingGameData : Singleton<HousingGameData>, IGameDataLoader
         return _housingTemplates.GetValueOrDefault(designId);
     }
 
+    public List<HousingTemplate> GetTemplates()
+    {
+        return _housingTemplates.Values.ToList();
+    }
+
+    public List<HousingDecoration> GetDecorationDesigns()
+    {
+        return _housingDecorations.Values.ToList();
+    }
+
     /// <summary>
     /// Gets data for the item for a housing decoration
     /// </summary>
