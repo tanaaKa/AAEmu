@@ -78,6 +78,26 @@ public class BotDeaths(Bot bot)
     }
 
     /// <summary>A mob this far from the place it stands at or walks around does not belong where it is</summary>
+    /// <summary>
+    /// Sends a mob that fights far from where it belongs back home
+    /// </summary>
+    /// <returns>True when the mob was a stray</returns>
+    public static bool SendHomeIfStray(Units.Unit target)
+    {
+        if (!Config.SendStrayMobsHome || target is not Npc { IsDead: false, Ai: not null } npc)
+            return false;
+
+        var place = npc.Ai.IdlePosition;
+        if (place.X == 0f && place.Y == 0f)
+            return false;
+        if (!IsStray((npc.Transform.World.Position - place).Length(), Config.StrayMobDistance))
+            return false;
+
+        npc.ClearAllAggro();
+        Interlocked.Increment(ref s_straysSentHome);
+        return true;
+    }
+
     public static bool IsStray(float distanceFromItsPlace, float strayDistance)
     {
         return strayDistance > 0f && distanceFromItsPlace > strayDistance;

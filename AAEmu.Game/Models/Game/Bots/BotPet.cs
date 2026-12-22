@@ -188,6 +188,15 @@ public class BotPet(Bot bot)
                 return;
             }
 
+            if (character.ParentWorld?.GetBaseUnit(mate.ObjId) == null)
+            {
+                // The world lost the pet, the game refuses every step for it
+                Dismiss(character);
+                _nextTry = now + s_retryAfterFailure;
+                Interlocked.Increment(ref s_failures);
+                return;
+            }
+
             var own = character.Transform.World.Position;
             var at = mate.Transform.World.Position;
             if (MathUtil.CalculateDistance(own, at) > LostDistance)

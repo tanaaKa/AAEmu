@@ -326,13 +326,43 @@ public class BotBrain(Bot bot)
     /// <summary>
     /// Puts a bot that stands outside the map back at its starting place, where no step would ever be allowed again
     /// </summary>
+    /// <summary>
+    /// Takes the bot off a mount that is no longer in the world
+    /// </summary>
+    internal void DismountLostMount(Character character)
+    {
+        _rider.Dismount(character);
+    }
+
+    private const float SpreadRadius = 12f;
+    private const float HunterLeash = 80f;
+    private static readonly TimeSpan s_hunterCheckInterval = TimeSpan.FromSeconds(1);
+    private DateTime _nextHunterCheck;
+
+    /// <summary>
+    /// Takes the bot off the list of mobs that are far away, such a mob would otherwise jump to the bot after a revive or a teleport
+    /// </summary>
+    private void DropFarHunters(Character character, DateTime now)
+    {
+        if (now < _nextHunterCheck || character.IsInAggroListOf.IsEmpty)
+            return;
+        _nextHunterCheck = now + s_hunterCheckInterval;
+
+        var position = character.Transform.World.Position;
+        foreach (var hunter in character.IsInAggroListOf.Values)
+        {
+            if (hunter is Unit unit && (unit.Transform.World.Position - position).Length() > HunterLeash)
+                unit.ClearAggroOfUnit(character);
+        }
+    }
+
     private bool RescueFromOutside(Character character)
     {
         var position = character.Transform.World.Position;
         if (bot.Arena.InGame || BotMover.InsideWorld(character, position.X, position.Y))
             return false;
 
-        if (BotDeaths.StartingPlace(character) is not { } start || !BotManager.Instance.Teleport(bot, start.X, start.Y, start.Z))
+        if (BotDeaths.StartingPlace(character) is not { } start || !BotManager.Instance.TeleportNear(bot, start.X, start.Y, start.Z, SpreadRadius))
             return false;
 
         BotMover.CountRescue();
@@ -368,6 +398,8 @@ public class BotBrain(Bot bot)
             if (RescueFromOutside(character))
                 return;
 
+            DropFarHunters(character, now);
+
             Step("social");
             bot.Social.Update(character);
             bot.Arena.Update(character, now);
@@ -382,7 +414,8 @@ public class BotBrain(Bot bot)
             }
 
             Step("target check");
-            if (_target != null && (!IsValidTarget(character, _target) || !_pvp.MayKeep(character, _target)
+            if (_target != null && (!IsValidTarget(character, _target) || BotDeaths.SendHomeIfStray(_target)
+                                    || !_pvp.MayKeep(character, _target)
                                     || (!bot.Arena.InGame && !bot.Orders.MayFight(character))))
             {
                 // A target that died was most likely killed by the bot, its loot is picked up a moment later
@@ -834,7 +867,7 @@ public class BotBrain(Bot bot)
             if (verdict == BotDeathVerdict.Relocate && !bot.Arena.InGame && BotDeaths.StartingPlace(character) is { } start)
             {
                 safe = start;
-                BotManager.Instance.Teleport(bot, start.X, start.Y, start.Z);
+                BotManager.Instance.TeleportNear(bot, start.X, start.Y, start.Z, SpreadRadius);
             }
 
             _safeHome = safe;

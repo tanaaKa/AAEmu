@@ -268,6 +268,11 @@ public class AccountConfig
     /// Access-Level that should be used for the first created character on the server regardless of other settings
     /// </summary>
     public int AccessLevelFirstCharacter { get; set; } = 100;
+
+    /// <summary>
+    /// Characters with at least this access level get a [GM] tag in front of what they say in chat, 0 turns the tag off
+    /// </summary>
+    public int GmChatTagAccessLevel { get; set; } = 100;
 }
 
 public class CurrencyValuesConfig

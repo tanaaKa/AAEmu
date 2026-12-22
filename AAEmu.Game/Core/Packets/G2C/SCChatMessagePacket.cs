@@ -1,5 +1,6 @@
 ﻿using AAEmu.Commons.Network;
 using AAEmu.Game.Core.Network.Game;
+using AAEmu.Game.Models;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Chat;
 
@@ -31,6 +32,18 @@ public class SCChatMessagePacket : GamePacket
         _languageType = languageType;
     }
 
+    /// <summary>
+    /// Marks what a game master says, the name itself stays untouched so whispering back still works
+    /// </summary>
+    private string WithGmTag(string message)
+    {
+        var tagLevel = AppConfiguration.Instance?.Account?.GmChatTagAccessLevel ?? 0;
+        if (_character == null || tagLevel <= 0 || _character.AccessLevel < tagLevel || string.IsNullOrEmpty(message))
+            return message;
+
+        return "|cFFFF6A00[GM]|r " + message;
+    }
+
     public override PacketStream Write(PacketStream stream)
     {
         stream.Write((short)_type);
@@ -46,7 +59,7 @@ public class SCChatMessagePacket : GamePacket
             stream.Write(_character != null ? "GM " + _character.Name : "");
         else
             stream.Write(_character != null ? _character.Name : "");
-        stream.Write(_message);
+        stream.Write(WithGmTag(_message));
         stream.Write(_character != null ? _ability : 0);
         stream.Write(0); //option
         return stream;

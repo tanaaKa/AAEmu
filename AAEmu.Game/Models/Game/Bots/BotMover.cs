@@ -252,6 +252,13 @@ public class BotMover(Bot bot)
 
             // A riding bot moves its mount, which carries it along
             _mount = BotRider.MountOf(character);
+            if (_mount != null && character.ParentWorld?.GetBaseUnit(_mount.ObjId) == null)
+            {
+                // A mount the world no longer knows cannot be moved, the game refuses every step for it
+                bot.Brain.DismountLostMount(character);
+                _mount = null;
+                return;
+            }
 
             // A bot in the air is flown by its glider, whatever the mover was told meanwhile. Asked on every tick,
             // also on the ground: that is how the glider learns which way the bot is heading.

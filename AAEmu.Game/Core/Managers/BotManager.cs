@@ -546,12 +546,26 @@ public class BotManager : Singleton<BotManager>
             return false;
         }
 
+        // Mobs that still hunt the bot would follow it to the new place and never leave their fight
+        foreach (var hunter in character.IsInAggroListOf.Values)
+            (hunter as Unit)?.ClearAggroOfUnit(character);
+
         var rotation = character.Transform.World.Rotation;
         bot.Mover.ClearPath();
         character.Hide();
         character.SetPosition(x, y, z, rotation.X, rotation.Y, rotation.Z);
         character.Show();
         return true;
+    }
+
+    /// <summary>
+    /// Moves a bot to a random spot around a place, so that bots sent to one place do not stand inside each other
+    /// </summary>
+    public bool TeleportNear(Bot bot, float x, float y, float z, float radius)
+    {
+        var angle = Random.Shared.NextSingle() * MathF.Tau;
+        var distance = MathF.Sqrt(Random.Shared.NextSingle()) * radius;
+        return Teleport(bot, x + MathF.Cos(angle) * distance, y + MathF.Sin(angle) * distance, z);
     }
 
     private static bool CheckEnabled(out string error)
