@@ -99,6 +99,31 @@ public class BotChatter(Bot bot)
     }
 
     /// <summary>
+    /// Has the bot say something in faction chat about an arrest, a trial or a jail sentence
+    /// </summary>
+    /// <param name="defendant">Who the trial is about</param>
+    /// <param name="minutes">The jail time, 0 when there is none to speak of</param>
+    public void SayAboutTrial(Character character, BotTrialChat what, string defendant, int minutes, int minDelay, int maxDelay)
+    {
+        if (!Config.Chatter || !Config.TrialChat || !BotJusticeLines.Lines.TryGetValue(what, out var lines))
+            return;
+
+        var slots = Slots(character, defendant);
+        if (!string.IsNullOrWhiteSpace(defendant))
+            slots["name"] = defendant;
+        if (minutes > 0)
+            slots["minutes"] = minutes.ToString();
+
+        // Not checked against what was said lately: a faction chat full of "GUILTY" is what a trial sounds like
+        var text = BotChatLines.Pick(lines, slots, Random.Shared);
+        if (text == null)
+            return;
+
+        Schedule(DateTime.UtcNow + TimeSpan.FromSeconds(Random.Shared.Next(minDelay, maxDelay + 1)), ChatType.Ally, null, text);
+        Interlocked.Increment(ref s_saidWorld);
+    }
+
+    /// <summary>
     /// Has the bot say a line at a later moment, the way a person needs a few seconds to type
     /// </summary>
     public void Schedule(DateTime at, ChatType type, string target, string text)

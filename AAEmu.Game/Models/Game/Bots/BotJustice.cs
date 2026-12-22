@@ -1,4 +1,5 @@
-﻿using AAEmu.Game.Core.Managers;
+﻿using System.Collections.Concurrent;
+using AAEmu.Game.Core.Managers;
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.Models.Game.Char;
@@ -107,6 +108,8 @@ public class BotJustice(Bot bot)
     private static int s_verdicts;
     private static int s_reports;
     private static int s_jailed;
+    private static int s_chatLines;
+    private static readonly ConcurrentDictionary<(uint Trial, TrialStep Step), int> s_chimes = new();
 
     private DateTime _nextCheck;
     private DateTime _nextIdleCheck;
@@ -116,13 +119,17 @@ public class BotJustice(Bot bot)
     private TrialStep _actedAtStep = TrialStep.Invalid;
     private bool _replied;
     private readonly HashSet<uint> _seenEvidence = [];
+    private readonly HashSet<(uint Trial, TrialStep Step)> _heardOf = [];
+    private DateTime _nextJailLine;
+    private int _jailMinutes;
+    private bool _wasTried;
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
     /// <summary>For /bot info</summary>
     public static string Diagnostics =>
         $"{s_arrests} bots arrested ({s_trialsAsked} asked for a trial, {s_pleas} pleaded guilty), {s_jailed} jailed, "
-        + $"{s_juryDuties} jury seats taken, {s_verdicts} verdicts given, {s_reports} crimes reported";
+        + $"{s_juryDuties} jury seats taken, {s_verdicts} verdicts given, {s_reports} crimes reported, {s_chatLines} lines about trials in faction chat";
 
     public BotJusticeRole Role { get; private set; }
 
@@ -146,6 +153,57 @@ public class BotJustice(Bot bot)
         _replied = false;
         _actedAtStep = TrialStep.Invalid;
         _seenEvidence.Clear();
+        _heardOf.Clear();
+        _wasTried = false;
+    }
+
+    /// <summary>
+    /// A line about the bot's own arrest, sentence or release
+    /// </summary>
+    private void SayOwn(Character character, BotTrialChat what, int minDelay, int maxDelay)
+    {
+        if (Random.Shared.Next(100) >= Config.TrialChatOwnPercent)
+            return;
+
+        bot.Social.Chatter.SayAboutTrial(character, what, character.Name, _jailMinutes, minDelay, maxDelay);
+        Interlocked.Increment(ref s_chatLines);
+    }
+
+    /// <summary>
+    /// Faction chat goes off at every stage of a trial: a few of the bots that have nothing to do with it shout along
+    /// </summary>
+    private void ChimeIn(Character character, List<TrialData> trials)
+    {
+        if (!Config.TrialChat || Config.TrialChatPercent <= 0)
+            return;
+
+        var motherFaction = character.Faction?.MotherId ?? default;
+        foreach (var trial in trials)
+        {
+            if (trial.CourtRoom?.Faction != motherFaction || trial.DefendantId == character.Id)
+                continue;
+            if (!_heardOf.Add((trial.Id, trial.Step)))
+                continue;
+            if (_heardOf.Count > 200)
+                _heardOf.Clear();
+
+            var jailed = trial.Defendant?.Buffs.CheckBuffTag((uint)BuffConstants.TagPrisoner) ?? false;
+            var moment = BotJusticeLines.BystanderMoment(trial.Step, jailed);
+            if (moment == null)
+                continue;
+
+            var key = (trial.Id, trial.Step);
+            if (!BotJusticeLines.MayChime(Random.Shared.Next(100), Config.TrialChatPercent, s_chimes.GetValueOrDefault(key), Config.TrialChatMaxLines))
+                continue;
+
+            if (s_chimes.Count > 500)
+                s_chimes.Clear();
+            s_chimes.AddOrUpdate(key, 1, (_, said) => said + 1);
+
+            // Spread over most of a minute, the way a chat fills up
+            bot.Social.Chatter.SayAboutTrial(character, moment.Value, trial.DefendantName, trial.JailTime, 1, 45);
+            Interlocked.Increment(ref s_chatLines);
+        }
     }
 
     /// <summary>
@@ -178,6 +236,8 @@ public class BotJustice(Bot bot)
             if (IsBusy)
                 Release(character);
 
+            ChimeIn(character, trials);
+
             if (now >= _nextIdleCheck && !character.IsInBattle && !character.IsDead)
             {
                 _nextIdleCheck = now + s_idleInterval;
@@ -207,7 +267,12 @@ public class BotJustice(Bot bot)
             _actAt = now + TimeSpan.FromSeconds(Random.Shared.Next(6, 25));
             Interlocked.Increment(ref s_arrests);
             Logger.Info($"Bot {bot.Name} was arrested with {character.CrimePoint} crime points");
+            _jailMinutes = 0;
+            SayOwn(character, BotTrialChat.Arrested, 3, 12);
         }
+
+        _jailMinutes = trial.JailTime;
+        _wasTried = trial.Step > TrialStep.DefendantAwaitingTrial && trial.Step != TrialStep.PleadGuilty;
 
         if (trial.Step == TrialStep.DefendantAwaitingTrial)
         {
@@ -246,6 +311,13 @@ public class BotJustice(Bot bot)
             _before ??= character.Transform.World.Position;
             Role = BotJusticeRole.Jailed;
             Interlocked.Increment(ref s_jailed);
+            SayOwn(character, BotTrialChat.Jailed, 3, 15);
+            _nextJailLine = DateTime.UtcNow + TimeSpan.FromMinutes(Math.Max(1, Config.JailChatMinutes));
+        }
+        else if (Config.JailChatMinutes > 0 && DateTime.UtcNow >= _nextJailLine)
+        {
+            _nextJailLine = DateTime.UtcNow + TimeSpan.FromMinutes(Config.JailChatMinutes + Random.Shared.Next(0, 3));
+            SayOwn(character, BotTrialChat.JailTime, 1, 20);
         }
 
         var motherFaction = character.Faction?.MotherId ?? default;
@@ -308,6 +380,12 @@ public class BotJustice(Bot bot)
             stream.Write(sentence);
         });
         Interlocked.Increment(ref s_verdicts);
+        if (Random.Shared.Next(100) < Config.TrialChatOwnPercent / 2)
+        {
+            bot.Social.Chatter.SayAboutTrial(character, BotTrialChat.JurorVoted, trial.DefendantName, trial.JailTime, 2, 15);
+            Interlocked.Increment(ref s_chatLines);
+        }
+
         return true;
     }
 
@@ -328,6 +406,12 @@ public class BotJustice(Bot bot)
         character.DisabledSetPosition = false;
         if (back.HasValue)
             BotManager.Instance.Teleport(bot, back.Value.X, back.Value.Y, back.Value.Z);
+
+        if (role == BotJusticeRole.Jailed)
+            SayOwn(character, BotTrialChat.Released, 3, 15);
+        else if (role == BotJusticeRole.OnTrial && _wasTried)
+            SayOwn(character, BotTrialChat.Acquitted, 3, 15);
+        _wasTried = false;
 
         Logger.Info($"Bot {bot.Name} is free again after being {role}");
     }

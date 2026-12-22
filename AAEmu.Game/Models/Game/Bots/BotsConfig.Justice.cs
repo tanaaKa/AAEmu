@@ -58,6 +58,31 @@
         public bool ThievesRobPlayers { get; set; }
 
         /// <summary>
+        /// Bots talk about arrests, trials and jail time in faction chat
+        /// </summary>
+        public bool TrialChat { get; set; } = true;
+
+        /// <summary>
+        /// How many of every hundred bots of the faction shout something at each stage of a trial
+        /// </summary>
+        public int TrialChatPercent { get; set; } = 4;
+
+        /// <summary>
+        /// The most lines bots add to faction chat at one stage of one trial
+        /// </summary>
+        public int TrialChatMaxLines { get; set; } = 10;
+
+        /// <summary>
+        /// How many of every hundred times a bot says something about its own arrest, sentence or release
+        /// </summary>
+        public int TrialChatOwnPercent { get; set; } = 70;
+
+        /// <summary>
+        /// Minutes between two complaints of a bot that sits in jail, 0 for a quiet prisoner
+        /// </summary>
+        public int JailChatMinutes { get; set; } = 4;
+
+        /// <summary>
         /// Bots react when the zone they are in goes to war
         /// </summary>
         public bool WarZones { get; set; } = true;

@@ -79,6 +79,47 @@ public class BotJusticeRulesTests
     }
 
     [Test]
+    public async Task BystanderMoment_EndOfTrial_DependsOnWhetherTheDefendantWasJailed()
+    {
+        await Assert.That(BotJusticeLines.BystanderMoment(TrialStep.EndTrial, true)).IsEqualTo(BotTrialChat.Guilty);
+        await Assert.That(BotJusticeLines.BystanderMoment(TrialStep.EndTrial, false)).IsEqualTo(BotTrialChat.NotGuilty);
+    }
+
+    [Test]
+    public async Task BystanderMoment_StagesOfATrial_EachHasItsOwnLines()
+    {
+        await Assert.That(BotJusticeLines.BystanderMoment(TrialStep.AwaitingJurySummons, false)).IsEqualTo(BotTrialChat.TrialCalled);
+        await Assert.That(BotJusticeLines.BystanderMoment(TrialStep.ConfirmCriminalRecord, false)).IsEqualTo(BotTrialChat.TrialStarted);
+        await Assert.That(BotJusticeLines.BystanderMoment(TrialStep.JuryVerdict, false)).IsEqualTo(BotTrialChat.Voting);
+        await Assert.That(BotJusticeLines.BystanderMoment(TrialStep.PleadGuilty, true)).IsEqualTo(BotTrialChat.Pleaded);
+        await Assert.That(BotJusticeLines.BystanderMoment(TrialStep.DefendantAwaitingTrial, false)).IsNull();
+    }
+
+    [Test]
+    public async Task MayChime_StopsAtTheMostLinesForOneStage()
+    {
+        await Assert.That(BotJusticeLines.MayChime(2, 4, 0, 10)).IsTrue();
+        await Assert.That(BotJusticeLines.MayChime(2, 4, 10, 10)).IsFalse();
+        await Assert.That(BotJusticeLines.MayChime(50, 4, 0, 10)).IsFalse();
+    }
+
+    [Test]
+    public async Task Lines_EveryMomentHasLinesThatFillWithANameAndMinutes()
+    {
+        var slots = new Dictionary<string, string> { ["name"] = "Zelona", ["minutes"] = "40" };
+
+        foreach (var moment in Enum.GetValues<BotTrialChat>())
+        {
+            await Assert.That(BotJusticeLines.Lines.ContainsKey(moment)).IsTrue();
+            foreach (var line in BotJusticeLines.Lines[moment])
+            {
+                await Assert.That(BotChatLines.TryFill(line, slots, out var text)).IsTrue();
+                await Assert.That(text.Contains('{')).IsFalse();
+            }
+        }
+    }
+
+    [Test]
     public async Task Leaves_PeacefulBotInAWar_Leaves()
     {
         await Assert.That(BotWarZoneRules.Leaves(true, ZoneConflictType.War, false, 20, 45, "Zelona", 100)).IsTrue();
