@@ -57,6 +57,9 @@ public class BotRider(Bot bot)
         ? $"{s_rides} rides"
         : $"{s_rides} rides, {s_failures} failed calls, mount items known: {string.Join(", ", s_mountItems.Select(entry => $"{entry.Key} {entry.Value.Count}"))}";
 
+    /// <summary>Whether the bot is waiting for its mount to appear</summary>
+    public bool IsCalling => _summoning;
+
     public void Reset()
     {
         _summoning = false;
@@ -119,6 +122,10 @@ public class BotRider(Bot bot)
                 return;
             }
 
+            // The companion that is about to appear is the pet's, not a mount
+            if (bot.Brain.Pet.IsCalling)
+                return;
+
             if (_summoning)
             {
                 if (mate != null)
@@ -161,6 +168,15 @@ public class BotRider(Bot bot)
                         Logger.Warn($"Bot {bot.Name} called its mount and none came");
                 }
 
+                return;
+            }
+
+            if (bot.Brain.Pet.Owns(mate))
+            {
+                // Only one companion can be out, so the pet goes when the bot wants to ride
+                if (mayRide && now >= _nextTry && character.SkillTask == null
+                    && ShouldMount(Config.Mounts, character.Level, Config.MountMinLevel, remaining, Config.MountMinDistance))
+                    bot.Brain.Pet.Dismiss(character);
                 return;
             }
 

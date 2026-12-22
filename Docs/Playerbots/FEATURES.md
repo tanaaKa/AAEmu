@@ -45,6 +45,11 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Sell junk to a merchant in sight when the bag fills up (untested).
 - Throw out junk when the bag is full and no merchant is near (untested).
 - Never spawn without clothes (untested).
+- **Titles**: `TitleShowPercent` of bots that earned a title show one of them, always the same one. `TitleGivePercent` of bots without any title are handed a random one (`Titles`) (untested).
+- **Skill tree swaps**: now and then a bot standing near a skill manager NPC swaps its second or third tree for another, pays `TreeSwapPrice` and learns the new tree's skills. About `TreeSwapPercentPerDay` of bots do so on a day (`TreeSwaps`, `TreeSwapMinLevel`, `TreeSwapNpcRadius`) (untested).
+- **Regrading**: every `GearUpgradeMinutes` a bot buys a regrade scroll and uses it on a piece it wears, below grade `RegradeMaxGrade` and only where the item cannot break unless `RegradeRiskBreaking` is on (`Regrade`, `RegradeScrollPrice`) (untested).
+- **Lunagems**: in place of a regrade a bot may buy a lunagem costing at most `LunagemMaxPrice` and put it in a worn piece, up to `LunagemsPerItem` per piece (`Lunagems`) (untested).
+- **Battle pets**: `PetPercent` of bots from level `PetMinLevel` keep a battle pet. It is called with its item, walks along, attacks what the bot fights every `PetAttackSeconds`, and is sent away while the bot rides. A bot without a pet item is handed one (`Pets`, `GivePets`, `PetItemId`, `PetNameWords`, `PetDeadMinutes`) (untested).
 
 ## Questing and gathering
 
@@ -150,6 +155,8 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Ships and fishing.
 - Crafting a trade pack at a workbench (bots are handed the pack).
 - Furniture inside a house (bots only decorate the garden).
+- Feeding a battle pet, healing it and reviving it (a dead pet is called again after a while).
+- Songs with sound and sitting on furniture (a bot with a lute or flute shows the playing animation in town, `TownMusic`).
 - Riding carriages and airships (bots walk).
 - Saving up for a named goal such as a mount or a glider upgrade.
 - A player's own other characters as bots.

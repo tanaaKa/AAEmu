@@ -3,6 +3,8 @@ using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Packets.G2C;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Faction;
+using AAEmu.Game.Models.Game.Items;
+using AAEmu.Game.Models.Game.Skills;
 using AAEmu.Game.Models.StaticValues;
 
 using NLog;
@@ -79,6 +81,8 @@ public class BotErrands(Bot bot)
     private DateTime _nextCheck;
     private DateTime _arrivedAt;
     private DateTime _idleUntil;
+    private uint _musicBuff;
+    private static int s_songs;
     private DateTime _anywhereUntil;
     private DateTime _lastMailVisit;
 
@@ -222,6 +226,7 @@ public class BotErrands(Bot bot)
     /// </summary>
     public void Reset()
     {
+        StopMusic(bot.Character);
         Kind = BotErrandKind.None;
         State = BotErrandState.None;
         _anywhereUntil = default;
@@ -283,6 +288,8 @@ public class BotErrands(Bot bot)
                 case BotErrandState.Idling:
                     if (now < _idleUntil)
                         return true;
+
+                    StopMusic(character);
 
                     Kind = BotErrandKind.None;
                     State = BotErrandState.None;
@@ -449,6 +456,9 @@ public class BotErrands(Bot bot)
         _idleUntil = now + TimeSpan.FromSeconds(IdleSeconds(Config.TownIdleSecondsMin, Config.TownIdleSecondsMax, random));
         Interlocked.Increment(ref s_idles);
 
+        if (bot.NearPlayer && StartMusic(character, random.Next(100)))
+            return true;
+
         // An emote nobody is there to see is not sent
         if (idle == BotTownIdle.Emote && bot.NearPlayer)
         {
@@ -460,6 +470,51 @@ public class BotErrands(Bot bot)
 
         return true;
     }
+
+    /// <summary>
+    /// Which playing animation goes with an instrument
+    /// </summary>
+    /// <returns>0 for an item that is not played</returns>
+    public static uint MusicBuffOf(ItemCategory category)
+    {
+        return category switch
+        {
+            ItemCategory.Lute => (uint)BuffConstants.LutePlay,
+            ItemCategory.Flute => (uint)BuffConstants.FlutePlay,
+            _ => 0
+        };
+    }
+
+    /// <summary>
+    /// A bot with a lute or a flute plays it for as long as it hangs around
+    /// </summary>
+    private bool StartMusic(Character character, int roll)
+    {
+        if (!Config.TownMusic || roll >= Config.TownMusicPercent)
+            return false;
+
+        var instrument = character.Inventory.Equipment.GetItemBySlot((int)EquipmentItemSlot.Musical);
+        var buffId = instrument == null ? 0 : MusicBuffOf((ItemCategory)instrument.Template.CategoryId);
+        if (buffId == 0)
+            return false;
+
+        character.Buffs.AddBuff(buffId, character);
+        _musicBuff = buffId;
+        Interlocked.Increment(ref s_songs);
+        return true;
+    }
+
+    private void StopMusic(Character character)
+    {
+        if (_musicBuff == 0)
+            return;
+
+        character?.Buffs.RemoveBuff(_musicBuff);
+        _musicBuff = 0;
+    }
+
+    /// <summary>How often a bot played its instrument in town, for /bot info</summary>
+    public static int Songs => s_songs;
 
     /// <summary>
     /// The emotes bots may use: the ones from the settings, otherwise every emote the game data has an animation for

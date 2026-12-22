@@ -85,6 +85,8 @@ public class BotBrain(Bot bot)
     private readonly BotErrands _errands = new(bot);
     private readonly BotCrafter _crafter = new(bot);
     private readonly BotLand _land = new(bot);
+    private readonly BotPet _pet = new(bot);
+    private readonly BotGrowth _growth = new(bot);
     private readonly BotTraveller _packTraveller = new(bot);
 
     static BotBrain()
@@ -166,6 +168,7 @@ public class BotBrain(Bot bot)
 
     /// <summary>What keeps the bot's own land, the farmer asks it where to plant</summary>
     public BotLand Land => _land;
+    public BotPet Pet => _pet;
 
     /// <summary>
     /// Casts the skill a party leader named, on the leader's target when there is one and on the bot itself otherwise
@@ -302,6 +305,8 @@ public class BotBrain(Bot bot)
         _errands.Reset();
         _crafter.Reset();
         _land.Reset();
+        _pet.Reset();
+        _growth.Reset();
         _packTraveller.Reset();
         _packRunner.Reset();
         _pvp.Reset();
@@ -381,6 +386,9 @@ public class BotBrain(Bot bot)
                 UpdateResting(character);
                 Step("gear and bags");
                 _outfitter.Update(character, now);
+                Step("title, trees and upgrades");
+                if (_growth.Update(character, now))
+                    _skillsLearnedAtLevel = -1;
                 Step("auction house and mail");
                 // With errands on, the auction house and the mailbox are used standing at one
                 if (!Grind || _errands.MayTrade)
@@ -434,6 +442,11 @@ public class BotBrain(Bot bot)
                 if (!_packRunner.IsCarrying)
                     UpdateSprint(character, now);
             }
+
+            Step("pet");
+            var mayCallPet = Grind && !_resting && !_gatherer.IsBusy && !character.IsInDuel && !_glider.IsAirborne
+                && !_packRunner.IsBusy && !_rider.IsCalling && bot.Mover.RemainingDistance(character) < Config.MountMinDistance;
+            _pet.Update(character, now, _target, mayCallPet);
 
             // Also during a fight: a glider that is open has to be closed again
             Step("glider");
@@ -727,6 +740,7 @@ public class BotBrain(Bot bot)
             _farmer.Reset();
             _crafter.Reset();
             _land.Reset();
+            _pet.Dismiss(character);
             _rider.Dismount(character);
             ClearTarget(character);
             Logger.Info($"Bot {bot.Name} died, {_deaths.Died(character, now)}");

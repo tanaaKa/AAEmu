@@ -57,6 +57,8 @@ public class CharacterManager(
         return _templates[(byte)(16 * (byte)gender + (byte)race)];
     }
 
+    public List<uint> GetAppellationIds() => [.. _appellations.Keys];
+
     public AppellationTemplate GetAppellationsTemplate(uint id)
     {
         if (_appellations.TryGetValue(id, out var template))

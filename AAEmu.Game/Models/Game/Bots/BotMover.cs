@@ -565,7 +565,7 @@ public class BotMover(Bot bot)
         Send(character, moveType);
     }
 
-    private static UnitMoveType CreateMoveType(Character character, float x, float y, float z)
+    internal static UnitMoveType CreateMoveType(Character character, float x, float y, float z)
     {
         var moveType = (UnitMoveType)MoveType.GetType(MoveTypeEnum.Unit);
         moveType.X = x;
