@@ -347,6 +347,18 @@ public class BotMover(Bot bot)
             var stepDistance = viaWaypoint ? MathUtil.CalculateDistance(position, stepGoal) : distance;
             var step = BotSteering.Step(position, stepGoal, maxStep, viaWaypoint ? 0f : stopRange);
 
+            if (step.Travelled > 0f && !InsideWorld(character, step.X, step.Y))
+            {
+                // Past the edge of the map there is no ground to stand on, whatever sent the bot there
+                Interlocked.Increment(ref s_edgeStops);
+                _path = null;
+                _chaseTarget = null;
+                _followTarget = null;
+                Mode = BotMoveMode.None;
+                Halt(character);
+                return;
+            }
+
             if (step.Travelled > 0f)
             {
                 var floor = WorldManager.Instance.GetHeight(character.Transform.ZoneId, step.X, step.Y, position.Z);
@@ -437,6 +449,26 @@ public class BotMover(Bot bot)
         }
 
         return _path.Count > 0 ? _path.Peek() : null;
+    }
+
+    private static int s_edgeStops;
+
+    /// <summary>
+    /// How often a bot was stopped at the edge of the map, for /bot info
+    /// </summary>
+    public static int EdgeStops => s_edgeStops;
+
+    /// <summary>
+    /// Whether a place lies on the map of the world the character is in
+    /// </summary>
+    private static bool InsideWorld(Character character, float x, float y)
+    {
+        var template = character.ParentWorld?.Template;
+        if (template == null)
+            return true;
+
+        return x >= 0f && y >= 0f
+            && template.ValidRegion((int)(x / WorldManager.REGION_SIZE), (int)(y / WorldManager.REGION_SIZE));
     }
 
     /// <summary>

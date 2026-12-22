@@ -156,6 +156,38 @@ public class BotManager : Singleton<BotManager>
         }
     }
 
+    private static readonly TimeSpan s_dumpAfter = TimeSpan.FromSeconds(30);
+    private DateTime _nextStackDumpAt;
+
+    /// <summary>
+    /// Saves what every thread of the server is doing to a file in the log folder, when dotnet-stack is installed
+    /// </summary>
+    private static void DumpStacks()
+    {
+        try
+        {
+            var file = Path.Combine(AppContext.BaseDirectory, "Logs", $"BotStacks-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+
+            using var process = Process.Start(new ProcessStartInfo("dotnet-stack", $"report -p {Environment.ProcessId}")
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (process == null)
+                return;
+
+            File.WriteAllText(file, process.StandardOutput.ReadToEnd());
+            process.WaitForExit(60000);
+            Logger.Error($"Bot loops hang, the stacks of all threads were saved to {file}");
+        }
+        catch (Exception e)
+        {
+            Logger.Warn($"Could not save a stack dump of the hanging bot loops, is dotnet-stack installed? {e.Message}");
+        }
+    }
+
     /// <summary>
     /// Runs on a timer of its own, so it still reports when all three loops hang
     /// </summary>
@@ -167,8 +199,17 @@ public class BotManager : Singleton<BotManager>
             foreach (var watch in new[] { _tickWatch, _moveWatch, _brainWatch })
             {
                 var stuck = watch.Stuck(s_stuckAfter);
-                if (stuck != null && watch.ShouldReport(now))
+                if (stuck == null)
+                    continue;
+
+                if (watch.ShouldReport(now))
                     Logger.Error($"Bot {stuck}. Bots stand still until it returns. A stack dump of the server process shows why: dotnet-stack report -p {Environment.ProcessId}");
+
+                if (watch.Stuck(s_dumpAfter) != null && now >= _nextStackDumpAt)
+                {
+                    _nextStackDumpAt = now + TimeSpan.FromMinutes(30);
+                    Task.Run(DumpStacks);
+                }
             }
         }
         catch (Exception e)

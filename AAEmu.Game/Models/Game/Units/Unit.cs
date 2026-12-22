@@ -1728,9 +1728,9 @@ public class Unit : BaseUnit, IUnit
         if (player == null)
             return isNewAggro;
 
-        if (aggro.TotalAggro > 0 && !IsDead && Hp > 0 && !player.IsInAggroListOf.ContainsKey(this.ObjId))
+        if (aggro.TotalAggro > 0 && !IsDead && Hp > 0)
         {
-            player.IsInAggroListOf.Add(this.ObjId, this);
+            player.IsInAggroListOf.TryAdd(this.ObjId, this);
         }
         //player?.Quests.OnAggro(this);
         // инициируем событие
@@ -1749,7 +1749,7 @@ public class Unit : BaseUnit, IUnit
 
         if (unit is Character targetPlayer)
         {
-            targetPlayer.IsInAggroListOf.Remove(ObjId);
+            targetPlayer.IsInAggroListOf.TryRemove(ObjId, out _);
             // Also remove from assault lists if both are players
             if (this is Character thisPlayer)
             {

@@ -260,7 +260,7 @@ public partial class Character : Unit, ICharacter
     /// <summary>
     /// List of ObjIds you have aggro on
     /// </summary>
-    public Dictionary<uint, BaseUnit> IsInAggroListOf { get; set; } = [];
+    public System.Collections.Concurrent.ConcurrentDictionary<uint, BaseUnit> IsInAggroListOf { get; set; } = [];
     /// <summary>
     /// List of PlayerId's that have assaulted this player (either directly or indirectly)
     /// </summary>
