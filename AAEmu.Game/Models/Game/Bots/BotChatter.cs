@@ -373,6 +373,21 @@ public class BotChatter(Bot bot)
                 return;
         }
 
+        // A call for a group gets a bot that walks over, on top of whatever is said in the channel
+        if (topic == BotChatTopic.Group && Config.GroupFinder && TeamManager.Instance.GetActiveTeamByUnit(sender.Id) is not { Members.Length: >= 5, IsParty: true })
+        {
+            var faction = sender.Faction?.MotherId ?? 0;
+            var joiner = OnlineBots()
+                .Where(other => other.Character is { } candidate
+                                && candidate.Transform.InstanceId == sender.Transform.InstanceId
+                                && other.Social.CanAnswerGroupCall(candidate)
+                                && BotPartyRules.FitsGroup(sender.Level, candidate.Level, Config.GroupFinderLevelGap,
+                                    candidate.GetDistanceTo(sender), Config.GroupFinderRadius, (candidate.Faction?.MotherId ?? 0) == faction))
+                .OrderBy(other => other.Character.GetDistanceTo(sender))
+                .FirstOrDefault();
+            joiner?.Social.AnswerGroupCall(sender, now);
+        }
+
         // A question the game data has an answer to is always answered, that is what a helpful player would do
         if (Config.ChatAnswerQuestions && BotKnowledge.TryAnswer(sender, message, out var answer))
         {

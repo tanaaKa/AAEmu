@@ -23,6 +23,12 @@ public enum BotSkillUse
     /// </summary>
     Toggle,
 
+    /// <summary>Cast by a tank to pull a mob off somebody else in its party</summary>
+    Taunt,
+
+    /// <summary>Cast on a dead party member once the fight is over</summary>
+    Revive,
+
     /// <summary>Never used: escapes, taunts, pulls of other players' mobs, anything that needs a place on the ground</summary>
     Avoid
 }
@@ -92,7 +98,7 @@ public static class BotRotations
         new("Toughen", BotSkillUse.SelfBuff),
         new("Redoubt", BotSkillUse.SelfBuff),
         new("Revitalizing Cheer", BotSkillUse.SelfHeal),
-        new("Mocking Howl", BotSkillUse.Avoid),
+        new("Mocking Howl", BotSkillUse.Taunt),
         new("Imprison", BotSkillUse.Avoid),
         new("Invincibility", BotSkillUse.Avoid),
         new("Fortress", BotSkillUse.Avoid),
@@ -194,9 +200,19 @@ public static class BotRotations
         new("Aranzeb's Boon", BotSkillUse.SelfBuff, RecastSeconds: 1500),
         // On an enemy Mirror Light only slows, it does no damage
         new("Mirror Light", BotSkillUse.Avoid),
-        new("Revive", BotSkillUse.Avoid),
+        new("Revive", BotSkillUse.Revive),
         new("Infuse", BotSkillUse.Avoid)
     ];
+
+    // Skills that stun, trip or silence, used on an enemy that is casting
+    private static readonly HashSet<string> s_interrupts = new(
+        new[] { "Focal Concussion", "Bull Rush", "Shield Slam", "Stillness", "Overwhelm" }.Select(Normalize));
+
+    /// <summary>True for a skill that stops what its target is casting</summary>
+    public static bool IsInterrupt(string skillName)
+    {
+        return !string.IsNullOrWhiteSpace(skillName) && s_interrupts.Contains(Normalize(skillName));
+    }
 
     private static readonly Dictionary<string, BotSkillRule> s_byName =
         s_rules.ToDictionary(rule => Normalize(rule.Name), rule => rule);

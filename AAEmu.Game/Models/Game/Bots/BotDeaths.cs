@@ -13,10 +13,10 @@ public enum BotDeathVerdict
     /// <summary>Runs back to where it was, the way a player does after one death</summary>
     GoBack,
 
-    /// <summary>It keeps dying at that place: stays around the revive point for a while</summary>
+    /// <summary>It keeps dying at that place, so it stays around the revive point for a while</summary>
     LieLow,
 
-    /// <summary>It keeps dying next to the revive point itself: goes to where its race starts and stays there for a while</summary>
+    /// <summary>It keeps dying next to the revive point itself, so it goes to where its race starts and stays there for a while</summary>
     Relocate
 }
 

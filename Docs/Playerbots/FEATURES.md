@@ -51,6 +51,18 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Accept or decline duels, and fight them (untested).
 - Accept a trade from a player standing next to them and take what they are given; say no out loud when busy (untested).
 
+## Group play (untested)
+
+- **Roles** from the skill trees (`PartyRoles`). Vitalism makes a healer, defense a tank, anything else a damage dealer. The leader whispers `tank`, `heal` or `dps` to change one bot, and `role` to ask.
+- **Healing others** (`PartyHeal`). A bot with a heal that can be cast on others uses it on the party member with the least health, in and between fights. Healers start at `PartyHealBelowPercent`, other roles 20 lower.
+- **Reviving** (`PartyRevive`). A bot with the Revive skill casts it on a dead party member once the fight is over.
+- **Tanking** (`PartyTaunt`, `PartyWaitForTank`). A tank goes for a mob that is on somebody else in the party and taunts it. With a tank bot in the party the others leave an untouched mob alone.
+- **Formations** (`PartyFormation`, `PartyFormationSpacing`). Close, line, wedge, circle or spread around the leader, tanks first and healers last. The leader says the word in party chat to change it.
+- **Loot manners** (`PartyLootDelaySeconds`, `PartyRollGreed`). In a player's party a bot waits before it loots, so the players pick first. It answers every loot roll, rolling against a player only for gear better than what it wears. With a master looter set, only the master opens corpses.
+- **Group finder** (`GroupFinder`). A bot that hears a player call for a group within `GroupFinderRadius` walks over, says its role and asks for an invite. It goes back to what it did when none comes.
+- **Fight tactics** (`InterruptCasts`, `DodgeCasts`). A bot uses a stun, trip or silence on an enemy in a long cast. In a party everyone but the tank steps away from an enemy casting a skill that hits around itself. `BossRules` names, per NPC, the skills to run from and the skills to interrupt.
+- **Parties of bots** (`BotGroups`). Bots that hunt near each other, of one faction and close in level, form a party for 20 to 45 minutes. One leads and keeps hunting, the others follow and fight what it fights.
+
 ## Chat (untested)
 
 - Greet nearby players and remark on what they are doing.
@@ -103,7 +115,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 ## Admin tools
 
 - `/bot list`: every bot and what it is doing.
-- `/bot info`: counters (in several messages) for routes, quests, gathering, gear, skills, chat, auctions, mounts, gliders, flee, PvP, pack runs, travel, errands, farming, levels, expeditions, population and tick cost.
+- `/bot info`: counters (in several messages) for routes, quests, gathering, gear, skills, chat, auctions, mounts, gliders, flee, PvP, pack runs, deaths, parties, tactics, travel, errands, farming, levels, expeditions, population and tick cost.
 - `/bot info <name>`: everything about one bot.
 - `/bot login`, `logout`, `here`, `follow`, `goto`, `stop`, `attack`, `grind`.
 - About 200 settings in the `Bots` config section to turn each feature on or off and tune it.
@@ -116,3 +128,5 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - A money budget, and gardens on their own land.
 - Bots offering items or money in a trade (they only receive).
 - Showing up in the who list (the emulator has no who list yet).
+- Boss rules for the game's own dungeons (`BossRules` is empty until someone fills in the NPC and skill ids).
+- Standing behind a boss or at a set place in the room.

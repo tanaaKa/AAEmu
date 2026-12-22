@@ -66,6 +66,15 @@ public class BotMover(Bot bot)
     private bool _pathIsLeg;
     private JVector _destination;
     private Character _followTarget;
+    // Place in the formation around the followed character, in meters to its right and behind it
+    private float _followRight;
+    private float _followBack;
+    private JVector _followSeenAt;
+    private float _followDirX;
+    private float _followDirY = 1f;
+
+    /// <summary>How close to its place in a formation a bot stops, in meters</summary>
+    private const float SlotStopRange = 1f;
     private Unit _chaseTarget;
     private float _chaseRange;
     private bool _moving;
@@ -105,6 +114,21 @@ public class BotMover(Bot bot)
             _path = null;
             _followTarget = target;
             Mode = BotMoveMode.Follow;
+        }
+    }
+
+    /// <summary>
+    /// Sets where the bot walks while it follows, a place beside and behind the one it follows in place of its heels.
+    /// The direction the followed character last walked in counts as its front.
+    /// </summary>
+    /// <param name="right">Meters to the right</param>
+    /// <param name="back">Meters behind</param>
+    public void SetFollowSlot(float right, float back)
+    {
+        lock (_lock)
+        {
+            _followRight = right;
+            _followBack = back;
         }
     }
 
@@ -198,6 +222,8 @@ public class BotMover(Bot bot)
     public void Reset()
     {
         _followTarget = null;
+        _followRight = 0f;
+        _followBack = 0f;
         _path = null;
         _chaseTarget = null;
         Mode = BotMoveMode.None;
@@ -279,6 +305,30 @@ public class BotMover(Bot bot)
                 }
 
                 stopRange = Config.FollowDistance;
+                if (_followRight != 0f || _followBack != 0f)
+                {
+                    // Which way the leader faces is taken from the way it last walked
+                    var moved = _destination - _followSeenAt;
+                    var movedLength = MathF.Sqrt(moved.X * moved.X + moved.Y * moved.Y);
+                    if (movedLength > 50f)
+                    {
+                        _followSeenAt = _destination;
+                    }
+                    else if (movedLength > 0.5f)
+                    {
+                        _followDirX = moved.X / movedLength;
+                        _followDirY = moved.Y / movedLength;
+                        _followSeenAt = _destination;
+                    }
+
+                    _destination = new JVector(
+                        _destination.X - _followDirX * _followBack + _followDirY * _followRight,
+                        _destination.Y - _followDirY * _followBack - _followDirX * _followRight,
+                        _destination.Z);
+                    stopRange = SlotStopRange;
+                    targetDistance = MathUtil.CalculateDistance(position, _destination);
+                }
+
                 if (!_moving && targetDistance <= stopRange + FollowRestartMargin)
                     return;
             }

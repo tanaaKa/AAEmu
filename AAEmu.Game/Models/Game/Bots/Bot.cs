@@ -62,6 +62,9 @@ public class Bot(string name, uint characterId, uint accountId)
     /// <summary>Expedition and family invites and chat, see <see cref="BotExpeditions"/></summary>
     public BotExpeditions Expeditions => field ??= new BotExpeditions(this);
 
+    /// <summary>The bot's part in a party, see <see cref="BotParty"/></summary>
+    public BotParty Party => field ??= new BotParty(this);
+
     /// <summary>
     /// Creates a fresh session and connection for this bot's account
     /// </summary>

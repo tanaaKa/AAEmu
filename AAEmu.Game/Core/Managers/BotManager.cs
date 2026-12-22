@@ -521,6 +521,8 @@ public class BotManager : Singleton<BotManager>
                 RotateSessions(now);
                 _tickWatch.At("expeditions");
                 BotExpeditions.Upkeep(now);
+                _tickWatch.At("groups");
+                BotGroups.Upkeep(now);
             }
         }
         finally

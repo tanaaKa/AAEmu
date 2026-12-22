@@ -30,6 +30,22 @@ public class BotSocial(Bot bot)
     private readonly ConcurrentQueue<GamePacket> _inbox = new();
     private Character _leader;
     private bool _assist = true;
+    private bool _inBotGroup;
+    private DateTime _rollsDueAt;
+    // A player who called for a group and whom the bot walks to
+    private Character _caller;
+    private DateTime _callUntil;
+    private bool _callSaid;
+    private bool _grindBeforeCall;
+    private Jitter2.LinearMath.JVector _callGoal;
+    private bool _callFollowing;
+
+    /// <summary>From this distance on the bot follows the caller, further away it walks to where the caller was, in meters</summary>
+    private const float CallFollowReach = 50f;
+
+    /// <summary>How close to a calling player the bot stops and asks for an invite, in meters</summary>
+    private const float CallReach = 8f;
+    private bool _grindBeforeParty;
     private int _ticksUntilLeaderCheck;
     private Character _duelOpponent;
     private DateTime _duelFightAt;
@@ -57,7 +73,7 @@ public class BotSocial(Bot bot)
     {
         if (packet is not (SCAskToJoinTeamPacket or SCChatMessagePacket or SCDuelChallengedPacket or SCDuelEndedPacket or SCCanStartTradePacket
             or SCTradeLockUpdatePacket or SCTradeOkUpdatePacket or SCTradeMadePacket or SCTradeCanceledPacket
-            or SCExpeditionInvitationPacket or SCFamilyInvitationPacket))
+            or SCExpeditionInvitationPacket or SCFamilyInvitationPacket or SCLootDicePacket))
             return;
         if (_inbox.Count < MaxInbox)
             _inbox.Enqueue(packet);
@@ -71,6 +87,10 @@ public class BotSocial(Bot bot)
         _inbox.Clear();
         _leader = null;
         _assist = true;
+        _inBotGroup = false;
+        _rollsDueAt = default;
+        _caller = null;
+        bot.Party.Reset();
         _duelOpponent = null;
         _tradePartner = null;
         Chatter.Reset();
@@ -92,6 +112,14 @@ public class BotSocial(Bot bot)
 
         UpdateDuel(character);
         UpdateTrade(character);
+        UpdateGroupCall(character);
+
+        // A moment after the roll window opened, the way a player needs a second to look at the item
+        if (_rollsDueAt != default && DateTime.UtcNow >= _rollsDueAt)
+        {
+            _rollsDueAt = default;
+            BotTactics.AnswerRolls(bot, character);
+        }
 
         while (_inbox.TryDequeue(out var packet))
         {
@@ -124,6 +152,10 @@ public class BotSocial(Bot bot)
                 case SCExpeditionInvitationPacket expeditionInvite:
                     bot.Expeditions.AnswerExpeditionInvite(character, expeditionInvite);
                     break;
+                case SCLootDicePacket:
+                    if (_rollsDueAt == default)
+                        _rollsDueAt = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+                    break;
                 case SCFamilyInvitationPacket familyInvite:
                     bot.Expeditions.AnswerFamilyInvite(character, familyInvite);
                     break;
@@ -140,41 +172,79 @@ public class BotSocial(Bot bot)
     public Unit GetAssistTarget()
     {
         var leader = _leader;
-        if (leader == null || !_assist || !leader.IsInBattle)
+        var character = bot.Character;
+        if (leader == null || !_assist || character == null)
             return null;
 
-        return leader.CurrentTarget as Unit;
+        return bot.Party.AssistTarget(character, leader);
     }
 
     private void UpdateLeader(Character character)
     {
         Character leader = null;
+        var now = DateTime.UtcNow;
         var team = TeamManager.Instance.GetActiveTeamByUnit(character.Id);
         if (team != null && team.OwnerId != character.Id)
         {
             var owner = WorldManager.Instance.GetCharacterById(team.OwnerId);
-            if (owner is { IsOnline: true } && !BotManager.IsBot(owner))
-                leader = owner;
+            if (owner is { IsOnline: true })
+            {
+                // A bot is only followed while it leads a party of bots, not in a party made for founding an expedition
+                if (!BotManager.IsBot(owner) || BotManager.Instance.GetBot(owner.Name)?.Party.LeadsGroup(now) == true)
+                    leader = owner;
+            }
+
+            // The bot that led this party of bots is done leading, so everyone goes their own way again
+            if (leader == null && _inBotGroup)
+                LeaveTeam(character);
+        }
+        else if (team != null && bot.Party.LeadsGroupUntil != default && now >= bot.Party.LeadsGroupUntil)
+        {
+            bot.Party.LeadsGroupUntil = default;
+            LeaveTeam(character);
+        }
+
+        if (leader != null)
+        {
+            var (right, back) = bot.Party.Slot(character, leader);
+            bot.Mover.SetFollowSlot(right, back);
         }
 
         if (ReferenceEquals(leader, _leader))
             return;
 
+        var hadLeader = _leader != null;
+        var wasBotGroup = _inBotGroup;
         _leader = leader;
         if (leader != null)
         {
             // Joined a party, or the party got a new leader
+            if (!hadLeader)
+                _grindBeforeParty = _caller != null ? _grindBeforeCall : bot.Brain.Grind;
+            if (_caller != null)
+            {
+                BotTactics.CountGroupCallJoined();
+                _caller = null;
+            }
+
+            _inBotGroup = BotManager.IsBot(leader);
             _assist = true;
             bot.Brain.Grind = false;
             bot.Mover.Follow(leader);
             Logger.Info($"Bot {bot.Name} now follows party leader {leader.Name}");
-            Chatter.React(character, BotChatEvent.PartyJoined, leader.Name, 80);
+            if (!_inBotGroup)
+                Chatter.React(character, BotChatEvent.PartyJoined, leader.Name, 80);
         }
         else
         {
+            _inBotGroup = false;
+            bot.Mover.SetFollowSlot(0f, 0f);
             bot.Mover.Stop();
-            Logger.Info($"Bot {bot.Name} is no longer in a player's party");
-            Chatter.React(character, BotChatEvent.PartyLeft, null, 60);
+            // Back to what it did before it joined
+            bot.Brain.Grind = _grindBeforeParty;
+            Logger.Info($"Bot {bot.Name} is no longer in a party it follows");
+            if (!wasBotGroup)
+                Chatter.React(character, BotChatEvent.PartyLeft, null, 60);
         }
     }
 
@@ -476,6 +546,32 @@ public class BotSocial(Bot bot)
             case BotChatCommand.Help:
                 Say(leader, BotChatCommands.HelpText);
                 break;
+            case BotChatCommand.Role:
+                Say(leader, $"I am the {RoleName(bot.Party.Role(character))}");
+                break;
+            case BotChatCommand.RoleTank or BotChatCommand.RoleHealer or BotChatCommand.RoleDamage:
+                // In party chat every bot hears the order, only a whisper picks one of them
+                if (type != ChatType.Whisper)
+                {
+                    Say(leader, "Whisper that to the one of us you mean");
+                    break;
+                }
+
+                bot.Party.SetRole(BotChatCommands.RoleOf(command) ?? BotRole.Damage);
+                Say(leader, $"I am the {RoleName(bot.Party.Role(character))} now");
+                break;
+            default:
+                if (BotChatCommands.FormationOf(command) is { } formation)
+                {
+                    bot.Party.Formation = formation;
+                    _assist = true;
+                    bot.Brain.Grind = false;
+                    bot.Mover.Follow(leader);
+                    if (type == ChatType.Whisper)
+                        Say(leader, $"Formation: {formation.ToString().ToLowerInvariant()}");
+                }
+
+                break;
         }
     }
 
@@ -526,6 +622,79 @@ public class BotSocial(Bot bot)
             stream.Write((byte)0); // language
             stream.Write(0); // ability
         });
+    }
+
+    /// <summary>True when the bot is free to walk to a player who calls for a group</summary>
+    public bool CanAnswerGroupCall(Character character)
+    {
+        return _leader == null && _caller == null && bot.Brain.Grind && !character.IsDead && !character.IsInDuel
+               && !bot.Brain.PackRunner.IsBusy && TeamManager.Instance.GetActiveTeamByUnit(character.Id) == null;
+    }
+
+    /// <summary>
+    /// A player called for a group and this bot goes. It walks to the player and asks for an invite there.
+    /// </summary>
+    public void AnswerGroupCall(Character caller, DateTime now)
+    {
+        _caller = caller;
+        _callSaid = false;
+        _callUntil = now + TimeSpan.FromSeconds(Math.Max(30, Config.GroupFinderWaitSeconds) + 120);
+        _grindBeforeCall = bot.Brain.Grind;
+        bot.Brain.Grind = false;
+        _callFollowing = false;
+        _callGoal = caller.Transform.World.Position;
+        bot.Mover.Goto(_callGoal);
+        BotTactics.CountGroupCall();
+        Logger.Info($"Bot {bot.Name} goes to {caller.Name}, who called for a group");
+    }
+
+    private void UpdateGroupCall(Character character)
+    {
+        var caller = _caller;
+        if (caller == null)
+            return;
+
+        var now = DateTime.UtcNow;
+        var gone = !caller.IsOnline || caller.ObjId == 0 || caller.Transform.InstanceId != character.Transform.InstanceId;
+        if (gone || now >= _callUntil)
+        {
+            // No invite came, back to what it did before
+            _caller = null;
+            bot.Mover.Stop();
+            bot.Brain.Grind = _grindBeforeCall;
+            return;
+        }
+
+        // A follower that is far behind gets moved to its target at once, so the long way is walked as a plain trip
+        var distance = character.GetDistanceTo(caller);
+        var callerAt = caller.Transform.World.Position;
+        if (!_callFollowing && distance <= CallFollowReach)
+        {
+            _callFollowing = true;
+            bot.Mover.Follow(caller);
+        }
+        else if (!_callFollowing && (callerAt - _callGoal).Length() > 15f)
+        {
+            _callGoal = callerAt;
+            bot.Mover.Goto(_callGoal);
+        }
+
+        if (_callSaid || distance > CallReach)
+            return;
+
+        _callSaid = true;
+        _callUntil = now + TimeSpan.FromSeconds(Math.Max(30, Config.GroupFinderWaitSeconds));
+        Say(caller, $"I can join, invite me. I am the {RoleName(bot.Party.Role(character))}");
+    }
+
+    private static string RoleName(BotRole role)
+    {
+        return role switch
+        {
+            BotRole.Tank => "tank",
+            BotRole.Healer => "healer",
+            _ => "damage dealer"
+        };
     }
 
     private void LeaveTeam(Character character)

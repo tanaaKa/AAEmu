@@ -11,12 +11,47 @@ public enum BotChatCommand
     Attack,
     Grind,
     Leave,
-    Help
+    Help,
+    RoleTank,
+    RoleHealer,
+    RoleDamage,
+    Role,
+    FormationClose,
+    FormationLine,
+    FormationWedge,
+    FormationCircle,
+    FormationSpread
 }
 
 public static class BotChatCommands
 {
-    public const string HelpText = "I understand: follow, stay, attack, grind, leave";
+    public const string HelpText = "I understand: follow, stay, attack, grind, leave, role, tank, heal, dps, close, line, wedge, circle, spread";
+
+    /// <summary>The formation a command asks for, when it is one</summary>
+    public static BotFormation? FormationOf(BotChatCommand command)
+    {
+        return command switch
+        {
+            BotChatCommand.FormationClose => BotFormation.Close,
+            BotChatCommand.FormationLine => BotFormation.Line,
+            BotChatCommand.FormationWedge => BotFormation.Wedge,
+            BotChatCommand.FormationCircle => BotFormation.Circle,
+            BotChatCommand.FormationSpread => BotFormation.Spread,
+            _ => null
+        };
+    }
+
+    /// <summary>The role a command asks for, when it is one</summary>
+    public static BotRole? RoleOf(BotChatCommand command)
+    {
+        return command switch
+        {
+            BotChatCommand.RoleTank => BotRole.Tank,
+            BotChatCommand.RoleHealer => BotRole.Healer,
+            BotChatCommand.RoleDamage => BotRole.Damage,
+            _ => null
+        };
+    }
 
     /// <summary>
     /// Reads a chat line as a command. Only the first word counts and case does not matter,
@@ -39,6 +74,15 @@ public static class BotChatCommands
             "grind" or "hunt" => BotChatCommand.Grind,
             "leave" or "dismiss" or "bye" => BotChatCommand.Leave,
             "help" or "commands" => BotChatCommand.Help,
+            "tank" => BotChatCommand.RoleTank,
+            "heal" or "healer" => BotChatCommand.RoleHealer,
+            "dps" or "damage" => BotChatCommand.RoleDamage,
+            "role" or "roles" => BotChatCommand.Role,
+            "close" or "stack" => BotChatCommand.FormationClose,
+            "line" => BotChatCommand.FormationLine,
+            "wedge" => BotChatCommand.FormationWedge,
+            "circle" => BotChatCommand.FormationCircle,
+            "spread" => BotChatCommand.FormationSpread,
             _ => BotChatCommand.None
         };
     }
