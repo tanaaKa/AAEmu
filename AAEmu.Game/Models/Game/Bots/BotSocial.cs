@@ -8,6 +8,7 @@ using AAEmu.Game.Core.Packets.G2C;
 using AAEmu.Game.Models.Game;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Chat;
+using AAEmu.Game.Models.Game.Duels;
 using AAEmu.Game.Models.Game.Team;
 using AAEmu.Game.Models.Game.Units;
 
@@ -36,6 +37,11 @@ public class BotSocial(Bot bot)
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
     /// <summary>
+    /// What the bot says of its own accord and in answer to players
+    /// </summary>
+    public BotChatter Chatter => field ??= new BotChatter(bot);
+
+    /// <summary>
     /// The player leading the party this bot is in, null when it is on its own
     /// </summary>
     public Character Leader => _leader;
@@ -46,7 +52,7 @@ public class BotSocial(Bot bot)
     /// </summary>
     public void Receive(GamePacket packet)
     {
-        if (packet is not (SCAskToJoinTeamPacket or SCChatMessagePacket or SCDuelChallengedPacket))
+        if (packet is not (SCAskToJoinTeamPacket or SCChatMessagePacket or SCDuelChallengedPacket or SCDuelEndedPacket))
             return;
         if (_inbox.Count < MaxInbox)
             _inbox.Enqueue(packet);
@@ -61,6 +67,7 @@ public class BotSocial(Bot bot)
         _leader = null;
         _assist = true;
         _duelOpponent = null;
+        Chatter.Reset();
     }
 
     /// <summary>
@@ -88,11 +95,16 @@ public class BotSocial(Bot bot)
                 case SCDuelChallengedPacket challenge:
                     AnswerDuel(character, challenge);
                     break;
+                case SCDuelEndedPacket ended:
+                    DuelEnded(character, ended);
+                    break;
                 case SCChatMessagePacket chat:
                     HandleChat(character, chat);
                     break;
             }
         }
+
+        Chatter.Update(character, DateTime.UtcNow);
     }
 
     /// <summary>
@@ -129,11 +141,13 @@ public class BotSocial(Bot bot)
             bot.Brain.Grind = false;
             bot.Mover.Follow(leader);
             Logger.Info($"Bot {bot.Name} now follows party leader {leader.Name}");
+            Chatter.React(character, BotChatEvent.PartyJoined, leader.Name, 80);
         }
         else
         {
             bot.Mover.Stop();
             Logger.Info($"Bot {bot.Name} is no longer in a player's party");
+            Chatter.React(character, BotChatEvent.PartyLeft, null, 60);
         }
     }
 
@@ -181,6 +195,7 @@ public class BotSocial(Bot bot)
         });
 
         Logger.Info($"Bot {bot.Name} {(accept ? "accepted" : "turned down")} a duel with {challenger?.Name ?? challengerId.ToString()}");
+        Chatter.React(character, accept ? BotChatEvent.DuelAccepted : BotChatEvent.DuelDeclined, challenger?.Name, 75);
         if (!accept || !character.IsInDuel)
             return;
 
@@ -188,6 +203,44 @@ public class BotSocial(Bot bot)
         _duelOpponent = challenger;
         _duelFightAt = DateTime.UtcNow.AddSeconds(3.5);
         bot.Mover.Stop();
+    }
+
+    /// <summary>
+    /// How a duel ended for one of the two fighters. The server names the winner first and the loser second,
+    /// except for a draw.
+    /// </summary>
+    public static BotChatEvent DuelOutcome(uint ownId, uint firstId, uint secondId, DuelDetType result)
+    {
+        if (result == DuelDetType.Draw || (firstId != ownId && secondId != ownId))
+            return BotChatEvent.DuelDraw;
+
+        return firstId == ownId ? BotChatEvent.DuelWon : BotChatEvent.DuelLost;
+    }
+
+    /// <summary>
+    /// A duel is over: a word for the opponent, the way players say "gf" or gloat a little
+    /// </summary>
+    private void DuelEnded(Character character, SCDuelEndedPacket ended)
+    {
+        try
+        {
+            // Field order of SCDuelEndedPacket
+            var stream = new PacketStream(ended.Write(new PacketStream()).GetBytes());
+            var firstId = stream.ReadUInt32();
+            var secondId = stream.ReadUInt32();
+            stream.ReadBc();
+            stream.ReadBc();
+            var result = (DuelDetType)stream.ReadByte();
+
+            var outcome = DuelOutcome(character.Id, firstId, secondId, result);
+            var opponent = WorldManager.Instance.GetCharacterById(firstId == character.Id ? secondId : firstId);
+            Logger.Info($"Bot {bot.Name} finished a duel with {opponent?.Name ?? "someone"}: {outcome}");
+            Chatter.React(character, outcome, opponent?.Name, 90);
+        }
+        catch (Exception e)
+        {
+            Logger.Debug(e, $"Bot {bot.Name} could not read how a duel ended");
+        }
     }
 
     /// <summary>
@@ -231,16 +284,21 @@ public class BotSocial(Bot bot)
         if (!TryReadChat(chat, out var type, out var senderId, out var message))
             return;
         if (type is not (ChatType.Whisper or ChatType.Party or ChatType.Raid or ChatType.RaidLeader))
+        {
+            Chatter.Heard(character, type, senderId, message);
             return;
+        }
 
         // Only the party leader gives orders, otherwise any player could walk off with someone's bots
         var leader = _leader;
-        if (leader == null || leader.Id != senderId)
-            return;
-
-        var command = BotChatCommands.Parse(message);
+        var command = leader != null && leader.Id == senderId ? BotChatCommands.Parse(message) : BotChatCommand.None;
         if (command == BotChatCommand.None)
+        {
+            // Not an order: a whisper is small talk, party and raid chat is left alone
+            if (type == ChatType.Whisper)
+                Chatter.Heard(character, type, senderId, message);
             return;
+        }
 
         switch (command)
         {

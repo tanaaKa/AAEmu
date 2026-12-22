@@ -101,6 +101,12 @@ public class BotBrain(Bot bot)
     /// </summary>
     public Unit Target => _target;
 
+    /// <summary>Quests this bot handed in since the server started</summary>
+    public int QuestsCompleted => _quester.OwnCompleted;
+
+    /// <summary>The quest the bot is working on, 0 for none</summary>
+    public uint CurrentQuestId => _quester.CurrentQuestId;
+
     /// <summary>
     /// What the bot is doing, in a few words, for the bot list
     /// </summary>

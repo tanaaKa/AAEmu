@@ -140,6 +140,48 @@ namespace AAEmu.Game.Models.Game.Bots
         public bool ChatReplies { get; set; } = true;
 
         /// <summary>
+        /// Bots talk: out loud near players, in the faction and zone channels, and back to players who say something.
+        /// They stay quiet while no player is online.
+        /// </summary>
+        public bool Chatter { get; set; } = true;
+
+        /// <summary>
+        /// About how many seconds pass between two conversations the bots start in a channel, all bots together
+        /// </summary>
+        public int ChatWorldIntervalSeconds { get; set; } = 120;
+
+        /// <summary>
+        /// About how many seconds pass between two things a bot says out loud while a player is near it
+        /// </summary>
+        public int ChatLocalIntervalSeconds { get; set; } = 240;
+
+        /// <summary>
+        /// Chance in percent that a bot answers a player's greeting or question in a channel. Doubled for a player standing next to it.
+        /// </summary>
+        public int ChatReplyChancePercent { get; set; } = 40;
+
+        /// <summary>
+        /// Bots say something when a duel starts or ends, when they join or leave a party, and after a narrow escape
+        /// </summary>
+        public bool ChatEvents { get; set; } = true;
+
+        /// <summary>
+        /// Chance in percent that a bot gloats out loud after a kill while a player is near
+        /// </summary>
+        public int ChatTauntPercent { get; set; } = 8;
+
+        /// <summary>
+        /// Bots answer players who ask where an NPC or a mob is, what drops an item or who gives a quest,
+        /// from the server's own game data
+        /// </summary>
+        public bool ChatAnswerQuestions { get; set; } = true;
+
+        /// <summary>
+        /// Chance in percent that other bots answer when a bot starts a conversation
+        /// </summary>
+        public int ChatBanterPercent { get; set; } = 60;
+
+        /// <summary>
         /// Bots take a duel when challenged, unless they are fighting, hurt, or the challenger is far away.
         /// When false every challenge is turned down.
         /// </summary>

@@ -64,6 +64,12 @@ public class BotQuester(Bot bot)
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
+    /// <summary>Quests this bot handed in since the server started</summary>
+    public int OwnCompleted { get; private set; }
+
+    /// <summary>The quest the bot is working on, 0 for none</summary>
+    public uint CurrentQuestId => _questId;
+
     /// <summary>Quests handed in by all bots since the server started, for the status line</summary>
     public static int Completed => s_completed;
 
@@ -217,6 +223,7 @@ public class BotQuester(Bot bot)
             if (character.Quests.HasQuestCompleted(_questId))
             {
                 Interlocked.Increment(ref s_completed);
+                OwnCompleted++;
                 Logger.Info($"Bot {bot.Name} completed quest {_questId}");
             }
 

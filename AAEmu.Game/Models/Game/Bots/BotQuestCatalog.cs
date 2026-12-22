@@ -78,6 +78,24 @@ public static class BotQuestCatalog
     }
 
     /// <summary>
+    /// Template ids of every NPC that is placed in the world
+    /// </summary>
+    public static IReadOnlyCollection<uint> GetSpawnedNpcIds(WorldInstance world)
+    {
+        EnsureBuilt(world);
+        return s_spawns.Keys;
+    }
+
+    /// <summary>
+    /// Ids of every item that some NPC placed in the world can drop
+    /// </summary>
+    public static IReadOnlyCollection<uint> GetDroppedItemIds(WorldInstance world)
+    {
+        EnsureBuilt(world);
+        return s_droppers.Keys;
+    }
+
+    /// <summary>
     /// Template ids of the spawned NPCs that can drop an item
     /// </summary>
     public static HashSet<uint> GetDroppers(WorldInstance world, uint itemId)

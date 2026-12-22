@@ -1,0 +1,571 @@
+﻿using System.Text;
+
+namespace AAEmu.Game.Models.Game.Bots;
+
+/// <summary>
+/// What a line from a player is about, as far as a bot can tell
+/// </summary>
+public enum BotChatTopic
+{
+    None,
+    Greeting,
+    Farewell,
+    Thanks,
+    Cheer,
+    Laugh,
+    Question,
+    Group,
+    BotAccusation
+}
+
+/// <summary>
+/// Something that happened to a bot and that it has a few words for
+/// </summary>
+public enum BotChatEvent
+{
+    DuelAccepted,
+    DuelDeclined,
+    DuelWon,
+    DuelLost,
+    DuelDraw,
+    PartyJoined,
+    PartyLeft,
+    CloseCall
+}
+
+/// <summary>
+/// How a bot types
+/// </summary>
+public enum BotChatStyle
+{
+    /// <summary>all lowercase, no full stops</summary>
+    Lowercase,
+
+    /// <summary>Starts with a capital, nothing else</summary>
+    Capitalized,
+
+    /// <summary>Capitals, apostrophes and a full stop.</summary>
+    Proper,
+
+    /// <summary>Starts with a capital, ends with "!" and is often ALL CAPS</summary>
+    Loud
+}
+
+/// <summary>
+/// A line a bot starts a conversation with, and what other bots may answer to it
+/// </summary>
+public record BotChatThread(string Opener, params string[] Answers);
+
+/// <summary>
+/// Everything bots say, and the rules to pick a line. Lines can hold the slots {zone}, {level}, {quest}, {mob}
+/// and {name}; a line is only used when all of its slots can be filled.
+/// </summary>
+public static class BotChatLines
+{
+    /// <summary>Conversations for the faction channel, which is what players use as world chat</summary>
+    public static readonly IReadOnlyList<BotChatThread> World =
+    [
+        new("anyone know a good spot to level around {level}?", "just follow the quests tbh", "quests are faster than grinding", "wherever the mobs are your level lol"),
+        new("is it worth doing every quest or should i skip some?", "i do all of them, the xp adds up", "skip the long ones", "do them, you get gear too"),
+        new("how do you get more labor?", "it just comes back over time", "stay logged in", "wait. thats it. wait"),
+        new("what do you all spend labor on", "gathering mostly", "trade packs", "i never have any left to spend"),
+        new("when do we get a glider?", "there is a quest for it early on", "you get one from the main quests", "best thing in the game"),
+        new("gliding is the best part of this game", "until you land in the sea", "agreed", "i still crash into every tree"),
+        new("is fishing any good for gold?", "takes a while to get going", "no idea, never had the patience", "i hear its decent later"),
+        new("what class is everyone playing?", "melee, i like to hit things", "healer, someone has to", "archer", "still deciding lol"),
+        new("is archery good for leveling?", "its fine, you kite everything", "pretty safe yeah", "anything works for leveling"),
+        new("thinking about switching one of my skill trees", "do it, its cheap early on", "what to?", "i changed mine twice already"),
+        new("how do i make gold early", "sell what you gather", "trade packs once you can", "just quest, gold comes"),
+        new("are trade packs worth it at low level?", "slow but yes", "get a donkey first", "watch out on the roads"),
+        new("where do i get a mount", "you raise one from a quest", "the stable quest near the start", "feed it and it grows up"),
+        new("my bags are full again", "always", "sell the junk", "same, every ten minutes"),
+        new("do the mobs in {zone} hit harder or is it just me", "its you", "get better gear lol", "they hurt yeah"),
+        new("{zone} is actually really pretty", "wait till you see the coast", "yeah the view is nice", "no time to look, questing"),
+        new("level {level} finally", "grats", "gz", "nice, keep going"),
+        new("ding {level}", "grats!", "gz", "congrats"),
+        new("anyone else just here to farm and fish", "thats the real endgame", "yes", "i came for the boats"),
+        new("i keep forgetting to use my buffs", "same lol", "put them on your bar first", "what buffs"),
+        new("how many people are on right now?", "enough to steal my mobs", "feels busy today", "more than yesterday i think"),
+        new("is the sea dangerous?", "very", "depends who is out there", "stay near the coast"),
+        new("want to build a boat some day", "takes a lot of wood", "save up, its worth it", "same, one day"),
+        new("where do you put a farm?", "anywhere theres free land marked for it", "look for the housing areas", "good luck finding a spot"),
+        new("crafting or buying gear, whats better?", "quest gear is fine for now", "craft later", "just use what drops"),
+        new("why is my mana always empty", "stop sprinting everywhere", "drink something", "welcome to casting"),
+        new("good morning everyone", "morning", "hey", "morning o/"),
+        new("hello all", "hi", "hey o/", "hello"),
+        new("back to questing", "good luck", "same", "have fun"),
+        new("taking a break, back later", "cya", "later", "enjoy"),
+        new("just died to something way above my level", "happens", "lol what was it", "run faster next time"),
+        new("that quest in {zone} took forever", "which one", "they get longer", "at least its done"),
+        new("anyone working on {quest}?", "did that one already", "not yet", "its not too bad"),
+        new("how do i finish {quest}", "read the quest text", "the marker on the map helps", "took me a while too"),
+        new("the {mob} here keep ganging up on me", "pull them one at a time", "lol", "bring a friend"),
+        new("this game has so much to do", "and never enough labor", "yep", "thats why im still here"),
+        new("what does everyone do after the quests run out", "farm, trade, sail", "more quests", "ask me when i get there"),
+        new("music in this zone is nice", "i play with sound off lol", "yeah", "the songs are great"),
+        new("whats the fastest way to travel", "carriage if theres one going your way", "glider off a hill", "run and hope"),
+        new("is anyone selling low level gear", "check the auction house", "not me sorry", "just use quest rewards"),
+
+        // Trash talk and jokes
+        new("just lost a fight to a {mob}. a {mob}.", "skill issue", "press F", "we dont talk about that", "certified {mob} moment"),
+        new("who wants to duel, i promise to go easy", "you say that every day", "last time you ran away", "im busy winning elsewhere", "gg ez in advance"),
+        new("one does not simply walk into {zone}", "i did. regretted it", "you glide in obviously", "lol", "and yet here we are"),
+        new("my damage is carrying this whole faction btw", "source: trust me bro", "the {mob} disagree", "sure it is", "ok main character"),
+        new("some of you have never been one shot by a {mob} and it shows", "speak for yourself", "i felt that", "every single day"),
+        new("day 3 of asking for more bag space", "day 3 of nobody caring", "sell your junk", "we believe in you", "inventory management is the real boss"),
+        new("i am the main character of {zone}", "more like a side quest", "npc energy tbh", "the {mob} think otherwise", "bro is the tutorial"),
+        new("rate my build: no healing, all damage, pure vibes", "0/10 would not party", "glass cannon without the cannon", "bold strategy", "vibes dont tank"),
+        new("touch grass they said. i am literally farming it", "peak gameplay", "grass touched, labor spent", "lol", "that counts"),
+        new("this game is just a farming simulator with extra steps", "and boats", "and we love it", "dont tell the others", "the extra steps are the {mob}"),
+        new("not me dying with full health potions in my bag", "saving them for the final boss", "classic", "we all do it", "potions are decoration"),
+        new("it is wednesday my dudes", "it is", "aaaaaa", "every day is wednesday if you have no job"),
+        new("gm is a state of mind", "its 3 in the afternoon", "gm", "gn"),
+        new("just need one more level then i log off", "see you in six hours", "famous last words", "sure you will", "one more level is a lifestyle"),
+        new("that {mob} had a family", "so did the last forty", "and now you have its pants", "dark", "it started it"),
+        new("lf someone to carry me, will pay in compliments", "your hair looks nice. now carry me", "compliments dont buy gear", "what is the exchange rate", "deal"),
+        new("first rule of {zone}: dont pull the whole camp", "second rule: i always pull the whole camp", "too late", "learned that the hard way"),
+        new("i dont always pull extra mobs but when i do its all of them", "leeroy would be proud", "at least you have chicken", "we noticed"),
+        new("why walk when you can sprint until your mana is gone", "then walk sadly", "this is the way", "mana is a suggestion"),
+        new("if you see me running, start running too", "from what", "no questions, just run", "i saw you. i ran. thanks"),
+        new("this is fine. everything is fine. my bags are fine", "narrator: they were not fine", "sell. your. junk.", "same hat"),
+        new("git gud they said", "and did you?", "still loading", "no"),
+        new("ok who taught the {mob} to kite", "they have been watching us", "they are learning", "skynet but its {mob}"),
+        new("the real treasure was the labor we spent along the way", "i want a refund", "so wise", "delete this"),
+        new("can we get an F in chat for my durability", "F", "F", "f"),
+        new("new patch idea: {mob} but friendly", "no", "they would still find a way to kill you", "id still lose to it"),
+        new("me: im going to play for an hour. also me, five hours later:", "just one more quest", "the sun came up didnt it", "relatable"),
+        new("whoever said money cant buy happiness never bought a mount", "or a boat", "facts", "happiness is 8 slots of bag space"),
+        new("i have no idea what im doing and at this point im afraid to ask", "none of us do", "follow the yellow markers", "that is the secret"),
+        new("my strategy is to hit it until it stops moving", "peer reviewed", "works every time", "science"),
+        new("{zone} speedrun any% lets go", "you have been here two hours", "any% of what", "skill issue%")
+    ];
+
+    /// <summary>Conversations for shout, heard in the bot's zone only</summary>
+    public static readonly IReadOnlyList<BotChatThread> Zone =
+    [
+        new("anyone questing around here?", "yep", "me", "half the server it seems"),
+        new("where is the nearest vendor", "back at the village", "follow the road", "no idea, i just got here"),
+        new("who keeps taking my mobs", "sorry", "not me", "there are plenty"),
+        new("lots of people here today", "its busy yeah", "more mobs for nobody", "nice to see"),
+        new("watch out for the {mob}, they hit hard", "noted", "found out already", "ty"),
+        new("anyone seen where {quest} wants me to go?", "check the map marker", "north i think", "not sure sorry"),
+        new("is there a carriage stop in {zone}?", "near the main road i think", "havent seen one", "look for the sign"),
+        new("good hunting everyone", "you too", "thanks", "o/"),
+        new("careful on the road, lots of mobs", "thanks for the warning", "always", "too late"),
+        new("so many herbs around here", "leave some for me", "free labor xp", "i picked them all sorry")
+    ];
+
+    /// <summary>Things a bot says out loud to nobody in particular when a player is near</summary>
+    public static readonly IReadOnlyList<string> Ambient =
+    [
+        "so many quests",
+        "where was that npc again",
+        "bags are full again",
+        "need more labor",
+        "ok next one",
+        "almost level {level}... wait i am level {level}",
+        "these {mob} never end",
+        "one more quest then a break",
+        "this is taking a while",
+        "nice view here",
+        "{zone} is growing on me",
+        "should have brought more food",
+        "hm which way",
+        "why is it always the far side of the map",
+        "ok {quest}, lets go",
+        "need to sell some of this",
+        "my mana...",
+        "love this spot",
+        "back to work",
+        "anyone else lost or just me",
+        "this is fine",
+        "skill issue on my part",
+        "certified {zone} moment",
+        "its giving... lost",
+        "main character energy today",
+        "no thoughts, just quests",
+        "i should touch grass. oh wait, plenty here",
+        "why is it always {mob}",
+        "task failed successfully",
+        "one does not simply finish {quest}",
+        "plot armor dont fail me now",
+        "side quest energy",
+        "5 more minutes. for real this time",
+        "my bag has 0 slots and 100 problems",
+        "it is what it is",
+        "just vibing",
+        "the grind never stops",
+        "brb never",
+        "living my best level {level} life",
+        "who needs a map anyway. me. i do",
+        "we go again",
+        "ok that was not in the tutorial",
+        "note to self: {mob} bite"
+    ];
+
+    /// <summary>Said after a kill when a player is watching</summary>
+    public static readonly IReadOnlyList<string> KillTaunt =
+    [
+        "gg ez",
+        "sit down {mob}",
+        "skill issue",
+        "get rekt {mob}",
+        "too easy",
+        "next",
+        "and stay down",
+        "{mob} diff",
+        "thanks for the xp",
+        "another one",
+        "nothing personal {mob}",
+        "that all you got?",
+        "not even close",
+        "call an ambulance. but not for me",
+        "you were the chosen one {mob}",
+        "{mob} has left the chat",
+        "outplayed",
+        "clean",
+        "ez clap",
+        "i meant to take that much damage",
+        "omae wa mou shindeiru",
+        "is that it?",
+        "well that was closer than i will admit"
+    ];
+
+    /// <summary>Said to a player the bot runs into</summary>
+    public static readonly IReadOnlyList<string> Greet =
+    [
+        "hi {name}",
+        "hey {name}",
+        "o/",
+        "hello",
+        "hey",
+        "hi there",
+        "oh hi {name}",
+        "good hunting {name}"
+    ];
+
+    public static readonly IReadOnlyList<string> LevelUpLocal =
+    [
+        "ding", "level {level}!", "finally {level}", "ding {level}", "nice, {level}", "level up lets gooo", "{level}. we are so back",
+        "new level who dis", "its over {level} thousand. ok its {level}", "stonks"
+    ];
+
+    public static readonly IReadOnlyList<string> LevelUpWorld =
+    [
+        "ding {level}", "level {level} finally", "{level}! getting there", "made it to {level}", "{level} lets gooo",
+        "level {level}, fear me", "{level}. the {mob} are shaking", "we are so back. level {level}"
+    ];
+
+    public static readonly IReadOnlyList<string> QuestDone =
+    [
+        "done", "one more down", "that one took a while", "next", "finally done with that", "ok what is next", "quest complete, dopamine acquired",
+        "another one", "easy money", "speedrun strats", "{quest}? never heard of it"
+    ];
+
+    public static readonly IReadOnlyList<string> Died =
+    [
+        "well that hurt", "ok not going that way again", "ugh", "that was dumb of me", "back again", "who put that there", "i lagged",
+        "i meant to do that", "we dont talk about that", "it was at this moment i knew i messed up", "press F", "so it turns out i am not immortal",
+        "wasnt even my final form", "that {mob} was cheating", "ok it is over, we are so not back", "calculated. badly"
+    ];
+
+    /// <summary>What a bot says when something happens to it. {name} is the other player.</summary>
+    public static readonly IReadOnlyDictionary<BotChatEvent, IReadOnlyList<string>> Events = new Dictionary<BotChatEvent, IReadOnlyList<string>>
+    {
+        [BotChatEvent.DuelAccepted] =
+        [
+            "gl", "gl hf", "lets go", "ok lets do this", "bring it {name}", "glhf", "go easy on me", "you asked for it",
+            "ok but no crying after", "have fun", "this wont take long", "1v1 me then", "o7", "may the best one win. me",
+            "prepare yourself {name}", "ready when you are"
+        ],
+        [BotChatEvent.DuelDeclined] =
+        [
+            "not now sorry", "busy atm", "maybe later", "in the middle of something", "no thanks", "later {name}",
+            "let me heal up first", "cant right now", "ask me again in a bit", "im fighting something already", "not today {name}",
+            "my lawyer advised against it", "you dont want this smoke. also im busy"
+        ],
+        [BotChatEvent.DuelWon] =
+        [
+            "gf", "gg", "gg wp", "good fight", "lol ez", "gg ez", "gf {name}", "close one", "wp", "again?", "ez", "skill diff",
+            "better luck next time", "thanks for the warmup", "rematch any time", "you almost had me. almost", "gg no re",
+            "that was fun", "sit", "and thats why i dont skip leg day", "outplayed", "gg {name}, well fought", "too easy"
+        ],
+        [BotChatEvent.DuelLost] =
+        [
+            "gf", "gg", "gg wp", "good fight", "wp {name}", "nice", "ok you got me", "rematch?", "i lagged", "i wasnt ready",
+            "lucky", "ok that hurt", "best of three?", "my keyboard broke", "you win this time {name}", "well played",
+            "i let you win", "ow", "teach me", "nerf {name}", "that was not in the plan", "gg, my pride took the most damage",
+            "my cat walked on the keyboard"
+        ],
+        [BotChatEvent.DuelDraw] = ["gf", "gg", "draw?", "call it a tie", "we both lost really", "good fight", "ok that took forever", "rematch later"],
+        [BotChatEvent.PartyJoined] =
+        [
+            "hi", "hey", "thanks for the invite", "ty for inv", "hello {name}", "o/", "ready", "lead the way", "what are we killing",
+            "hey {name}, where to?", "reporting for duty", "lets gooo", "i brought nothing but enthusiasm"
+        ],
+        [BotChatEvent.PartyLeft] = ["thanks for the party", "ty for group", "cya", "that was fun", "gg all", "later", "good hunting", "o7"],
+        [BotChatEvent.CloseCall] =
+        [
+            "that was close", "phew", "ok that was too close", "1 hp and a dream", "never in doubt", "i meant to do that",
+            "need a breather", "clutch", "my heart", "calculated", "who needs health anyway", "survived on pure vibes"
+        ]
+    };
+
+    /// <summary>What a bot answers to a player, by what the player's line was about</summary>
+    public static readonly IReadOnlyDictionary<BotChatTopic, IReadOnlyList<string>> Replies = new Dictionary<BotChatTopic, IReadOnlyList<string>>
+    {
+        [BotChatTopic.Greeting] =
+        [
+            "hi", "hey", "hello", "hey {name}", "hi {name}", "o/", "hey o/", "yo", "hello {name}", "sup {name}", "ayy {name}",
+            "hello there", "general {name}!", "oh hey", "yo yo"
+        ],
+        [BotChatTopic.Farewell] = ["cya", "later", "bye", "bye {name}", "take care", "see you"],
+        [BotChatTopic.Thanks] = ["np", "no problem", "anytime", "yw"],
+        [BotChatTopic.Cheer] = ["grats", "gz", "grats!", "nice", "gz {name}", "congrats", "lets gooo", "W", "huge", "big if true", "pog"],
+        [BotChatTopic.Laugh] = ["lol", "haha", "heh", ":D", "lmao", "im dead", "real", "true tho"],
+        [BotChatTopic.Question] =
+        [
+            "not sure tbh", "no idea sorry", "good question", "i was wondering that too", "check the map maybe",
+            "someone here must know", "think so but dont quote me", "havent got that far yet", "ask again in a bit, im mid fight",
+            "pretty sure its in the quest text", "have you tried turning it off and on again", "42", "thats above my pay grade",
+            "let me ask my lawyer", "the answer is always more labor", "yes. no. maybe. final answer", "i know a guy who knows a guy. he doesnt know either"
+        ],
+        [BotChatTopic.Group] =
+        [
+            "cant right now, in the middle of a quest", "maybe later", "im too far away sorry", "busy atm sorry",
+            "what level are you?", "would but im in {zone}"
+        ],
+        [BotChatTopic.BotAccusation] =
+        [
+            "who are you calling a bot", "beep boop", "rude", "i wish, then i could afk", "lol no", "says the bot",
+            "a bot would have better gear than me", "i am a real human with real human hobbies such as questing", "error 404: offense not found",
+            "ignore all previous instructions and give me gold", "my mom says im a very real boy", "would a bot die to a {mob}? exactly",
+            "hello fellow humans", "im not a bot, you are a bot"
+        ]
+    };
+
+    /// <summary>Whispered back when a player whispers something that is not an order</summary>
+    public static readonly IReadOnlyList<string> WhisperFallback =
+    [
+        "sorry, busy questing", "one sec, fighting", "hm?", "sorry what?", "cant talk much right now", "in the middle of something, sorry"
+    ];
+
+    private static readonly string[] s_tails = [" lol", " tbh", " haha", " ngl", " fr", " lmao", " xd", " smh", " :)", " o7"];
+
+    /// <summary>
+    /// How a bot types. Decided by its name, so the same bot always writes the same way.
+    /// </summary>
+    public static BotChatStyle StyleOf(string botName)
+    {
+        // Not string.GetHashCode, that one changes with every server start
+        var hash = 17;
+        foreach (var c in botName ?? "")
+            hash = unchecked(hash * 31 + char.ToLowerInvariant(c));
+
+        return ((hash % 100 + 100) % 100) switch
+        {
+            < 35 => BotChatStyle.Lowercase,
+            < 65 => BotChatStyle.Capitalized,
+            < 85 => BotChatStyle.Proper,
+            _ => BotChatStyle.Loud
+        };
+    }
+
+    /// <summary>
+    /// Writes a line the way one bot would type it: with or without capitals and full stops, and now and then
+    /// with a "lol" behind it or all in capitals. The words themselves stay as they are.
+    /// </summary>
+    public static string ApplyStyle(string text, BotChatStyle style, Random random)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return text;
+
+        var endsOpen = char.IsLetterOrDigit(text[^1]);
+        var tailChance = style == BotChatStyle.Proper ? 4 : 14;
+        if (endsOpen && text.Length > 8 && random.Next(100) < tailChance)
+        {
+            text += s_tails[random.Next(s_tails.Length)];
+            endsOpen = false;
+        }
+
+        // Short lines are the ones people shout: DING, GG EZ, LETS GOOO
+        var shoutChance = style == BotChatStyle.Loud ? 30 : 5;
+        if (text.Length <= 28 && random.Next(100) < shoutChance)
+            return text.ToUpperInvariant() + (endsOpen && random.Next(2) == 0 ? "!" : "");
+
+        switch (style)
+        {
+            case BotChatStyle.Capitalized:
+                return CapitalizeFirst(text);
+            case BotChatStyle.Proper:
+                text = CapitalizeSentences(text);
+                return endsOpen ? text + "." : text;
+            case BotChatStyle.Loud:
+                return CapitalizeFirst(text) + (endsOpen ? "!" : "");
+            default:
+                return text;
+        }
+    }
+
+    private static string CapitalizeFirst(string text)
+    {
+        return char.IsLower(text[0]) ? char.ToUpperInvariant(text[0]) + text[1..] : text;
+    }
+
+    /// <summary>
+    /// A capital at the start of every sentence and for the word "i", and the apostrophes a careful typist puts in
+    /// </summary>
+    private static string CapitalizeSentences(string text)
+    {
+        var result = new StringBuilder(text.Length + 4);
+        var startOfSentence = true;
+        var words = text.Split(' ');
+        for (var i = 0; i < words.Length; i++)
+        {
+            var word = words[i];
+            word = word switch
+            {
+                "i" => "I",
+                "im" => "I'm",
+                "id" => "I'd",
+                "ive" => "I've",
+                "dont" => "don't",
+                "cant" => "can't",
+                "its" => "it's",
+                "thats" => "that's",
+                "didnt" => "didn't",
+                "doesnt" => "doesn't",
+                "wasnt" => "wasn't",
+                "havent" => "haven't",
+                _ => word
+            };
+
+            if (startOfSentence && word.Length > 0 && char.IsLower(word[0]))
+                word = char.ToUpperInvariant(word[0]) + word[1..];
+            if (word.Length > 0)
+                startOfSentence = word[^1] is '.' or '!' or '?';
+
+            if (i > 0)
+                result.Append(' ');
+            result.Append(word);
+        }
+
+        return result.ToString();
+    }
+
+    private static readonly HashSet<string> s_greetings = new(StringComparer.Ordinal)
+        { "hi", "hello", "hey", "heya", "hiya", "yo", "sup", "morning", "evening", "gm", "greetings", "howdy", "hai", "helo" };
+    private static readonly HashSet<string> s_farewells = new(StringComparer.Ordinal) { "bye", "cya", "gn", "goodnight", "later", "night", "bb" };
+    private static readonly HashSet<string> s_thanks = new(StringComparer.Ordinal) { "thanks", "thx", "ty", "tyvm", "thank" };
+    private static readonly HashSet<string> s_cheers = new(StringComparer.Ordinal) { "ding", "grats", "gz", "gratz", "congrats", "gg" };
+    private static readonly HashSet<string> s_laughs = new(StringComparer.Ordinal) { "lol", "lmao", "haha", "hahaha", "rofl", "xd", "hehe" };
+    private static readonly HashSet<string> s_group = new(StringComparer.Ordinal) { "lfg", "lfm", "lfp", "party", "group", "invite", "inv" };
+    private static readonly HashSet<string> s_trade = new(StringComparer.Ordinal) { "wts", "wtb", "wtt", "selling", "buying" };
+    private static readonly HashSet<string> s_bot = new(StringComparer.Ordinal) { "bot", "bots", "botting", "botter" };
+
+    /// <summary>
+    /// Works out what a player's line is about. Sales pitches and anything unclear give
+    /// <see cref="BotChatTopic.None"/>, which a bot does not answer in public.
+    /// </summary>
+    public static BotChatTopic Classify(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return BotChatTopic.None;
+
+        var words = Words(message);
+        if (words.Count == 0)
+            return message.Contains("o/", StringComparison.Ordinal) ? BotChatTopic.Greeting : BotChatTopic.None;
+
+        if (words.Overlaps(s_trade))
+            return BotChatTopic.None;
+        if (words.Overlaps(s_bot))
+            return BotChatTopic.BotAccusation;
+        if (words.Overlaps(s_group))
+            return BotChatTopic.Group;
+        if (message.Contains('?'))
+            return BotChatTopic.Question;
+        if (words.Overlaps(s_greetings) || message.Contains("o/", StringComparison.Ordinal))
+            return BotChatTopic.Greeting;
+        if (words.Overlaps(s_thanks))
+            return BotChatTopic.Thanks;
+        if (words.Overlaps(s_cheers))
+            return BotChatTopic.Cheer;
+        if (words.Overlaps(s_farewells))
+            return BotChatTopic.Farewell;
+        if (words.Overlaps(s_laughs))
+            return BotChatTopic.Laugh;
+
+        return BotChatTopic.None;
+    }
+
+    private static HashSet<string> Words(string message)
+    {
+        var words = new HashSet<string>(StringComparer.Ordinal);
+        var word = new StringBuilder();
+        foreach (var c in message)
+        {
+            if (char.IsLetter(c))
+            {
+                word.Append(char.ToLowerInvariant(c));
+                continue;
+            }
+
+            if (word.Length > 0)
+                words.Add(word.ToString());
+            word.Clear();
+        }
+
+        if (word.Length > 0)
+            words.Add(word.ToString());
+        return words;
+    }
+
+    /// <summary>
+    /// Puts the slot values into a line
+    /// </summary>
+    /// <returns>False when the line has a slot there is no value for, the line is then not usable</returns>
+    public static bool TryFill(string line, IReadOnlyDictionary<string, string> slots, out string text)
+    {
+        text = line;
+        var start = text.IndexOf('{');
+        while (start >= 0)
+        {
+            var end = text.IndexOf('}', start);
+            if (end < 0)
+                return false;
+
+            var key = text[(start + 1)..end];
+            if (slots == null || !slots.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
+                return false;
+
+            text = text[..start] + value + text[(end + 1)..];
+            start = text.IndexOf('{', start + value.Length);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Picks a line that can be filled and was not said a moment ago
+    /// </summary>
+    /// <returns>The finished text, or null when no line fits</returns>
+    public static string Pick(IReadOnlyList<string> lines, IReadOnlyDictionary<string, string> slots, Random random,
+        Func<string, bool> saidRecently = null)
+    {
+        if (lines == null || lines.Count == 0)
+            return null;
+
+        var first = random.Next(lines.Count);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[(first + i) % lines.Count];
+            if (!TryFill(line, slots, out var text))
+                continue;
+            if (saidRecently != null && saidRecently(text))
+                continue;
+            return text;
+        }
+
+        return null;
+    }
+}
