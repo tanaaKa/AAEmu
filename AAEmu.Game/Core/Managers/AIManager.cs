@@ -35,19 +35,24 @@ public class AIManager : Singleton<AIManager>, IAIManager
 
     public void Tick(TimeSpan delta)
     {
+        // Ticked outside the lock: an NPC that despawns in its tick takes its spawner's lock, and a spawner that is
+        // making an NPC holds that one while it waits for this lock in AddAi. Holding both ways round deadlocks.
+        List<NpcAi> npcAis;
         lock (_aiLock)
         {
-            foreach (var npcai in _npcAis.ToList())
+            npcAis = _npcAis.ToList();
+        }
+
+        foreach (var npcai in npcAis)
+        {
+            try
             {
-                try
-                {
-                    if (npcai.Owner != null)
-                        npcai.Tick(delta);
-                }
-                catch (Exception e)
-                {
-                    Logger.Error(e);
-                }
+                if (npcai.Owner != null)
+                    npcai.Tick(delta);
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e);
             }
         }
     }

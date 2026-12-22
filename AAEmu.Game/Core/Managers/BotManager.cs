@@ -1116,8 +1116,10 @@ public class BotManager : Singleton<BotManager>
         if (bot.IsLeaving || bot.Connection == null)
             return;
 
+        // Not on the caller's thread: this can be the server's main tick thread, which must never wait for the
+        // manager's lock while a bot is being created or logged in
         Logger.Info($"The server closed the connection of bot {bot.Name}");
-        Disconnect(bot);
+        Task.Run(() => Disconnect(bot));
     }
 
     /// <summary>

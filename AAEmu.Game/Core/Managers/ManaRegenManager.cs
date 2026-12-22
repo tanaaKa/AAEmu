@@ -34,21 +34,25 @@ public class ManaRegenManager(ITickManager tickManager) : Singleton<ManaRegenMan
 
     private void Tick(TimeSpan delta)
     {
+        // Applied outside the lock: ApplyBuff takes the character's buff lock, and a thread that is adding a buff
+        // holds that one while it waits for this lock in Register. Holding both ways round deadlocks the server.
+        List<ManaRegenTemplate> entries;
         lock (Lock)
         {
             if (Registrations.Count <= 0)
                 return;
 
-            foreach (var (_, entry) in Registrations)
+            entries = [.. Registrations.Values];
+        }
+
+        foreach (var entry in entries)
+        {
+            if (!entry.ApplyBuff(entry.Owner))
             {
-                if (!entry.ApplyBuff(entry.Owner))
-                {
-                    UnRegister(entry.Owner);
-                    entry.Owner.Buffs.RemoveBuff((uint)BuffConstants.Dash);
-                }
-                
-            } // for each player
-        } // lock
+                UnRegister(entry.Owner);
+                entry.Owner.Buffs.RemoveBuff((uint)BuffConstants.Dash);
+            }
+        } // for each player
     }
 
     private void UnRegister(Character player)
