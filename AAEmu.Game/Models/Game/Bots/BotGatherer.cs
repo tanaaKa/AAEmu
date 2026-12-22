@@ -1,7 +1,9 @@
 ﻿using AAEmu.Game.Core.Managers;
+using AAEmu.Game.Core.Managers.UnitManagers;
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.DoodadObj;
+using AAEmu.Game.Models.Game.DoodadObj.Funcs;
 using AAEmu.Game.Models.Game.Skills;
 using AAEmu.Game.Models.Game.Skills.Static;
 using AAEmu.Game.Utils;
@@ -81,12 +83,21 @@ public class BotGatherer(Bot bot)
 
     public static string Diagnostics => $"{s_scans} searches, {s_nodesSeen} found a node, {s_refused} casts refused; " +
         $"objects looked at: {s_doodadsSeen}, of the world: {s_wildSeen}, to gather: {s_gatherableSeen}; " +
-        $"{s_templatesSeen.Count} kinds of object, {s_gatherNoSkill} of them to gather but without a skill, most common uses: {TopFuncs()}";
+        $"{s_templatesSeen.Count} kinds of object, {s_gatherNoSkill} of them to gather but without a skill, most common uses: {TopFuncs()}; " +
+        $"vocations of the use skills: {TopVocations()}";
 
     // What the objects around bots can be used for, each kind of object counted once: shows why nothing is gathered
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, bool> s_templatesSeen = new();
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> s_funcsSeen = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, int> s_vocationsSeen = new();
     private static int s_gatherNoSkill;
+
+    private static string TopVocations()
+    {
+        var top = s_vocationsSeen.OrderByDescending(pair => pair.Value).Take(8)
+            .Select(pair => $"{(ActabilityType)pair.Key} {pair.Value}").ToList();
+        return top.Count == 0 ? "none" : string.Join(", ", top);
+    }
 
     private static string TopFuncs()
     {
@@ -111,8 +122,11 @@ public class BotGatherer(Bot bot)
         foreach (var func in funcs)
         {
             var type = func.FuncType ?? "unknown";
-            s_funcsSeen.AddOrUpdate(func.SkillId > 0 ? type + "+skill" : type, 1, (_, count) => count + 1);
-            gatherWithoutSkill |= func.SkillId == 0 && IsGatherFunc(type);
+            var skillId = UseSkillOf(func);
+            s_funcsSeen.AddOrUpdate(skillId > 0 ? type + "+skill" : type, 1, (_, count) => count + 1);
+            gatherWithoutSkill |= skillId == 0 && IsGatherFunc(type);
+            if (skillId > 0)
+                s_vocationsSeen.AddOrUpdate(SkillManager.Instance.GetSkillTemplate(skillId)?.ActabilityGroupId ?? -1, 1, (_, count) => count + 1);
         }
 
         if (gatherWithoutSkill)
@@ -128,6 +142,40 @@ public class BotGatherer(Bot bot)
     public static bool IsGatherFunc(string funcType)
     {
         return funcType != null && s_gatherFuncs.Contains(funcType);
+    }
+
+    /// <summary>
+    /// True for the vocations that take things from the wild, which are logging, gathering and mining
+    /// </summary>
+    public static bool IsGatherVocation(int actabilityGroupId)
+    {
+        return (ActabilityType)actabilityGroupId is ActabilityType.Logging or ActabilityType.Gathering or ActabilityType.Mining;
+    }
+
+    /// <summary>
+    /// Whether a use of a doodad is gathering. It is when the use is named as chopping, mining or picking,
+    /// or when the skill it takes belongs to a gathering vocation.
+    /// </summary>
+    public static bool IsGatherUse(string funcType, uint skillId, int skillVocation)
+    {
+        return skillId > 0 && (IsGatherFunc(funcType) || IsGatherVocation(skillVocation));
+    }
+
+    /// <summary>
+    /// The skill a player casts to use a doodad this way. This game version keeps it on the use itself for most
+    /// doodads, the row that lists the use then has no skill.
+    /// </summary>
+    public static uint UseSkillOf(DoodadFunc func)
+    {
+        if (func.SkillId > 0)
+            return func.SkillId;
+
+        return DoodadManager.Instance.GetFuncTemplate(func.FuncId, func.FuncType) switch
+        {
+            DoodadFuncFakeUse fake => fake.FakeSkillId,
+            DoodadFuncUse use => use.SkillId,
+            _ => 0
+        };
     }
 
     /// <summary>
@@ -267,8 +315,11 @@ public class BotGatherer(Bot bot)
 
         foreach (var func in funcs)
         {
-            if (func.SkillId > 0 && IsGatherFunc(func.FuncType))
-                return func.SkillId;
+            var skillId = UseSkillOf(func);
+            if (skillId == 0)
+                continue;
+            if (IsGatherUse(func.FuncType, skillId, SkillManager.Instance.GetSkillTemplate(skillId)?.ActabilityGroupId ?? 0))
+                return skillId;
         }
 
         return 0;

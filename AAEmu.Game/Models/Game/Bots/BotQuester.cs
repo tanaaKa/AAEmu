@@ -557,7 +557,7 @@ public class BotQuester(Bot bot)
                 || _usedDoodads.ContainsKey(doodad.ObjId))
                 continue;
 
-            var skillId = reporting ? 0 : doodad.CurrentFuncs?.FirstOrDefault(func => func.SkillId > 0)?.SkillId ?? 0;
+            var skillId = reporting ? 0 : doodad.CurrentFuncs?.Select(BotGatherer.UseSkillOf).FirstOrDefault(id => id > 0) ?? 0;
             if (!reporting && skillId == 0)
                 continue;
 

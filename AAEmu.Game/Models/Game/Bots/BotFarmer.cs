@@ -197,8 +197,14 @@ public class BotFarmer(Bot bot)
 
         foreach (var func in funcs)
         {
-            if (func.SkillId > 0 && BotGatherer.IsGatherFunc(func.FuncType))
-                return func.SkillId;
+            var skillId = BotGatherer.UseSkillOf(func);
+            if (skillId == 0)
+                continue;
+
+            // A crop is harvested with a farming skill, a tree with a logging or gathering one
+            var vocation = SkillManager.Instance.GetSkillTemplate(skillId)?.ActabilityGroupId ?? 0;
+            if (BotGatherer.IsGatherUse(func.FuncType, skillId, vocation) || (ActabilityType)vocation == ActabilityType.Farming)
+                return skillId;
         }
 
         return 0;
