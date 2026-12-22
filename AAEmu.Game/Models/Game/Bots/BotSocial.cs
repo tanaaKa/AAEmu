@@ -56,7 +56,8 @@ public class BotSocial(Bot bot)
     public void Receive(GamePacket packet)
     {
         if (packet is not (SCAskToJoinTeamPacket or SCChatMessagePacket or SCDuelChallengedPacket or SCDuelEndedPacket or SCCanStartTradePacket
-            or SCTradeLockUpdatePacket or SCTradeOkUpdatePacket or SCTradeMadePacket or SCTradeCanceledPacket))
+            or SCTradeLockUpdatePacket or SCTradeOkUpdatePacket or SCTradeMadePacket or SCTradeCanceledPacket
+            or SCExpeditionInvitationPacket or SCFamilyInvitationPacket))
             return;
         if (_inbox.Count < MaxInbox)
             _inbox.Enqueue(packet);
@@ -73,6 +74,7 @@ public class BotSocial(Bot bot)
         _duelOpponent = null;
         _tradePartner = null;
         Chatter.Reset();
+        bot.Expeditions.Reset();
     }
 
     /// <summary>
@@ -119,10 +121,17 @@ public class BotSocial(Bot bot)
                 case SCChatMessagePacket chat:
                     HandleChat(character, chat);
                     break;
+                case SCExpeditionInvitationPacket expeditionInvite:
+                    bot.Expeditions.AnswerExpeditionInvite(character, expeditionInvite);
+                    break;
+                case SCFamilyInvitationPacket familyInvite:
+                    bot.Expeditions.AnswerFamilyInvite(character, familyInvite);
+                    break;
             }
         }
 
         Chatter.Update(character, DateTime.UtcNow);
+        bot.Expeditions.Update(character, DateTime.UtcNow);
     }
 
     /// <summary>
@@ -410,6 +419,12 @@ public class BotSocial(Bot bot)
     {
         if (!TryReadChat(chat, out var type, out var senderId, out var message))
             return;
+        if (type is ChatType.Clan or ChatType.Family)
+        {
+            bot.Expeditions.Heard(character, type, senderId, message);
+            return;
+        }
+
         if (type is not (ChatType.Whisper or ChatType.Party or ChatType.Raid or ChatType.RaidLeader))
         {
             Chatter.Heard(character, type, senderId, message);

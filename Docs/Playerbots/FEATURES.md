@@ -67,6 +67,27 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Buy and bid on lots, players' lots first.
 - Empty their mailbox of auction items and money.
 - Advertise some lots in trade chat.
+- Walk to a merchant, auctioneer or mailbox in town when it is time, and idle there with emotes (`Errands`, `TownIdle`).
+
+## World activities (untested)
+
+- **Trade pack runs**: pick up a pack, carry it on foot to a trader in another zone, sell it and collect the payment mail (`PackRuns`).
+- **Farming**: plant seeds on public farms, come back and harvest when they are grown; labor is kept above `LaborReserve` (`Farm`).
+- **Gliders**: every bot gets a glider and glides down from heights on long trips, and sometimes for fun near players (`Gliders`).
+- **Travel**: a map of towns and places built from the game data; long trips go from place to place instead of in a straight line (`Travel`).
+- **Level spread**: new bots can start at a range of levels, with skill trees, gear and a place that fits their level (`SpreadLevels`, `SeedMinLevel`, `SeedMaxLevel`; default is level 1).
+
+## PvP and survival (untested)
+
+- Run from a fight they are losing: low health, too many attackers or a much higher enemy (`Flee`).
+- Ranged bots can step back from a melee enemy (`Kite`, off by default).
+- Defend themselves against players (`PvpDefend`). Attack enemy-faction players in conflict zones only with `Pvp` on (off by default).
+
+## Expeditions and families (untested)
+
+- Bots found expeditions through the real party-and-fee path, fill them, and promote officers (`Expeditions`, 3 per faction by default).
+- Accept expedition and family invites from players; greet, congratulate and chat in expedition and family chat when a player is a member.
+- Small bot families (`Families`).
 
 ## Population
 
@@ -74,18 +95,21 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - `/bot seed`: bots of every playable race at their starting places, each with its own face (untested).
 - Target population that the server fills by itself after a start (untested).
 - Online limit with rotating sessions, so different bots are on over a day (untested).
+- Load control: when the bot loops get busy, bots that no player can see move and think less often, down to `MinActivityPercent` (untested).
+- Watchdog: a bot loop stuck for 30 seconds is logged with where it stopped, and shows as `STUCK` in `/bot list`.
 
 ## Admin tools
 
-- `/bot list`: every bot, plus counters for routes, quests, gathering, gear, skills, sprints, chat, questions, auctions, mounts, population and tick cost.
+- `/bot list`: every bot, plus counters (in several messages) for routes, quests, gathering, gear, skills, chat, auctions, mounts, gliders, flee, PvP, pack runs, travel, errands, farming, levels, expeditions, population and tick cost.
 - `/bot info <name>`: everything about one bot.
 - `/bot login`, `logout`, `here`, `follow`, `goto`, `stop`, `attack`, `grind`.
-- About 70 settings in the `Bots` config section to turn each feature on or off and tune it.
+- About 200 settings in the `Bots` config section to turn each feature on or off and tune it.
 
 ## Not built yet
 
-- Gliders and ships.
-- Trade pack runs.
-- Crafting and farming.
+- Ships and fishing.
+- Crafting, including crafting a trade pack at a workbench (bots are handed the pack).
+- Riding carriages and airships (bots walk).
+- A money budget, and gardens on their own land.
 - Bots offering items or money in a trade (they only receive).
 - Showing up in the who list (the emulator has no who list yet).

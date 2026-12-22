@@ -1,0 +1,124 @@
+﻿namespace AAEmu.Game.Models.Game.Bots
+{
+    public partial class BotsConfig
+    {
+        /// <summary>
+        /// Bots plan longer trips over a map of the world's towns, quest hubs and transport stops instead of
+        /// walking in a straight line. When false a trip is one straight walk.
+        /// </summary>
+        public bool Travel { get; set; } = true;
+
+        /// <summary>
+        /// NPCs, mailboxes and stops this close together count as one place on the travel map, in meters.
+        /// Keep it below <see cref="MerchantRadius"/> so a bot standing in a place can reach its merchant.
+        /// </summary>
+        public float TravelClusterRadius { get; set; } = 30f;
+
+        /// <summary>
+        /// Two places up to this far apart are connected by walking, in meters. Longer trips go from place to place.
+        /// </summary>
+        public float TravelWalkLinkDistance { get; set; } = 1200f;
+
+        /// <summary>
+        /// When the travel map knows no way, a bot still walks straight to a goal that is no further than this, in meters
+        /// </summary>
+        public float TravelMaxDirectDistance { get; set; } = 2500f;
+
+        /// <summary>
+        /// How a bot takes a carriage or an airship. Bots cannot board one, so with false (the default) a bot
+        /// walks along the route of a carriage and does not use airships. With true it walks to the stop, waits
+        /// there for as long as the ride would take and is then moved to the other stop.
+        /// </summary>
+        public bool TravelTransferTeleport { get; set; }
+
+        /// <summary>
+        /// How long a bot counts on waiting for a carriage or an airship to come, in seconds.
+        /// Only used with <see cref="TravelTransferTeleport"/>.
+        /// </summary>
+        public int TravelTransferWaitSeconds { get; set; } = 60;
+
+        /// <summary>
+        /// Bots use recall to get to their return point when that is the quickest way. The spell itself is not
+        /// cast: the bot stands for the cast time and is then moved there. Off by default.
+        /// </summary>
+        public bool TravelRecall { get; set; }
+
+        /// <summary>
+        /// How long a bot stands still for a recall, in seconds
+        /// </summary>
+        public int TravelRecallCastSeconds { get; set; } = 10;
+
+        /// <summary>
+        /// How long a bot waits between two recalls, in minutes
+        /// </summary>
+        public int TravelRecallCooldownMinutes { get; set; } = 30;
+
+        /// <summary>
+        /// A travelling bot that got no closer to its next point for this long gives the trip up, in seconds
+        /// </summary>
+        public int TravelStuckSeconds { get; set; } = 90;
+
+        /// <summary>
+        /// Bots walk to a merchant to sell, to an auctioneer to trade and to a mailbox for their mail,
+        /// instead of doing all of it from wherever they stand
+        /// </summary>
+        public bool Errands { get; set; } = true;
+
+        /// <summary>
+        /// How far a bot goes for an errand, in meters. With nothing closer than this it does without.
+        /// </summary>
+        public float ErrandMaxDistance { get; set; } = 1500f;
+
+        /// <summary>
+        /// When no merchant, auctioneer or mailbox is in reach: with false (the default) the bot trades and reads
+        /// mail from where it stands, as it did before errands. With true it does not until it comes near one.
+        /// </summary>
+        public bool ErrandsStrict { get; set; }
+
+        /// <summary>
+        /// Longest time a bot stands at a merchant, an auctioneer or a mailbox to get its business done, in seconds
+        /// </summary>
+        public int ErrandStaySeconds { get; set; } = 45;
+
+        /// <summary>
+        /// After an errand that could not be done a bot leaves that kind of errand alone for this long, in minutes
+        /// </summary>
+        public int ErrandRetryMinutes { get; set; } = 10;
+
+        /// <summary>
+        /// A bot that knows of no new mail still looks into a mailbox this often, in minutes.
+        /// Auction sales arrive as mail.
+        /// </summary>
+        public int ErrandMailMinutes { get; set; } = 30;
+
+        /// <summary>
+        /// After an errand a bot may hang around in town for a moment before it goes back to work
+        /// </summary>
+        public bool TownIdle { get; set; } = true;
+
+        /// <summary>
+        /// How often a bot hangs around after an errand, in percent
+        /// </summary>
+        public int TownIdlePercent { get; set; } = 50;
+
+        /// <summary>
+        /// Shortest time a bot hangs around in town, in seconds
+        /// </summary>
+        public int TownIdleSecondsMin { get; set; } = 5;
+
+        /// <summary>
+        /// Longest time a bot hangs around in town, in seconds
+        /// </summary>
+        public int TownIdleSecondsMax { get; set; } = 25;
+
+        /// <summary>
+        /// How often a bot that hangs around uses an emote instead of just standing, in percent
+        /// </summary>
+        public int TownIdleEmotePercent { get; set; } = 50;
+
+        /// <summary>
+        /// The emotes bots use in town, by their id in express_texts. Empty for any emote that has an animation.
+        /// </summary>
+        public List<uint> TownIdleEmoteIds { get; set; } = [];
+    }
+}

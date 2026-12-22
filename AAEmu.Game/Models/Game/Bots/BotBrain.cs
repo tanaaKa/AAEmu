@@ -76,9 +76,34 @@ public class BotBrain(Bot bot)
     private readonly List<(Unit Corpse, DateTime At)> _lootQueue = [];
     private readonly BotQuester _quester = new(bot);
     private readonly BotGatherer _gatherer = new(bot);
+    private readonly BotFarmer _farmer = new(bot);
     private readonly BotOutfitter _outfitter = new(bot);
     private readonly BotTrader _trader = new(bot);
     private readonly BotRider _rider = new(bot);
+    private readonly BotFlee _flee = new(bot);
+    private readonly BotErrands _errands = new(bot);
+    private readonly BotTraveller _packTraveller = new(bot);
+
+    static BotBrain()
+    {
+        // Long walks with a pack go along the world map of places, not in a straight line
+        BotPackRunner.TravelTo = (walker, goal) => walker.Brain.TravelWithPack(goal);
+    }
+
+    private void TravelWithPack(JVector goal)
+    {
+        if (!Config.Travel || !_packTraveller.TravelTo(goal))
+            bot.Mover.Goto(goal);
+    }
+    private readonly BotPackRunner _packRunner = new(bot);
+
+    /// <summary>The bot's pack run, see <see cref="BotPackRunner"/></summary>
+    public BotPackRunner PackRunner => _packRunner;
+    private readonly BotPvp _pvp = new(bot);
+    private readonly BotGlider _glider = new(bot);
+
+    /// <summary>Gliding, see <see cref="BotGlider"/>. The mover asks it for the steps of a flight.</summary>
+    public BotGlider Glider => _glider;
     private readonly List<(Skills.Templates.SkillTemplate Template, BotSkillUse Use, int Priority, int RecastSeconds)> _kit = [];
     private int _kitSkillCount = -1;
     private Unit _target;
@@ -118,8 +143,16 @@ public class BotBrain(Bot bot)
         {
             if (_target != null)
                 return "fighting";
+            if (_flee.IsFleeing)
+                return "fleeing";
             if (_gatherer.IsBusy)
                 return "gathering";
+            if (_farmer.IsBusy)
+                return _farmer.Status;
+            if (_packRunner.IsBusy)
+                return _packRunner.Status;
+            if (_errands.IsBusy)
+                return _errands.Status;
             if (_resting)
                 return "resting";
             if (!Grind)
@@ -177,8 +210,15 @@ public class BotBrain(Bot bot)
         _questBusy = false;
         _quester.Reset();
         _gatherer.Reset();
+        _farmer.Reset();
         _trader.Reset();
         _rider.Reset();
+        _flee.Reset();
+        _errands.Reset();
+        _packTraveller.Reset();
+        _packRunner.Reset();
+        _pvp.Reset();
+        _glider.Reset();
         Grind = false;
     }
 
@@ -204,15 +244,30 @@ public class BotBrain(Bot bot)
 
             bot.Social.Update(character);
 
-            if (_target != null && !IsValidTarget(character, _target))
+            if (_target != null && (!IsValidTarget(character, _target) || !_pvp.MayKeep(character, _target)))
             {
                 // A target that died was most likely killed by the bot, its loot is picked up a moment later
-                if (_target.IsDead && Config.Loot)
+                if (_target.IsDead && Config.Loot && _target is not Character)
                     _lootQueue.Add((_target, now + s_lootDelay));
+                _pvp.FightEnded(character, _target);
                 ClearTarget(character);
             }
 
             Loot(now);
+
+            // Running from a lost fight comes before everything else
+            if (_flee.TryFlee(character, now, _target, _home))
+            {
+                if (_target != null)
+                {
+                    _pvp.FightEnded(character, _target);
+                    ClearTarget(character);
+                }
+
+                _gatherer.Reset();
+                UpdateSprint(character, now);
+                return;
+            }
 
             if (_target == null && now >= _nextScan)
             {
@@ -220,11 +275,13 @@ public class BotBrain(Bot bot)
                 LearnSkills(character);
                 UpdateResting(character);
                 _outfitter.Update(character, now);
-                _trader.Update(character, now);
+                // With errands on, the auction house and the mailbox are used standing at one
+                if (!Grind || _errands.MayTrade)
+                    _trader.Update(character, now);
 
                 // Between two fights is when a player picks the herb next to the corpse. A bot that found a node
                 // holds off on the next fight, otherwise it would never get to gather where mobs are plenty.
-                if (Grind && !_resting && !_questBusy && !_gatherer.IsBusy)
+                if (Grind && !_resting && !_questBusy && !_gatherer.IsBusy && !_packRunner.IsBusy)
                     _gatherer.Update(character, now, true);
 
                 var found = FindTarget(character);
@@ -242,10 +299,15 @@ public class BotBrain(Bot bot)
             else
             {
                 Act(character, now);
-                var mayRide = !_resting && !_gatherer.IsBusy && !character.IsInDuel && !character.IsInBattle;
+                var mayRide = !_resting && !_gatherer.IsBusy && !character.IsInDuel && !character.IsInBattle && !_glider.IsAirborne
+                    && (!_packRunner.IsCarrying || Config.PackRideWhileCarrying);
                 _rider.Update(character, now, bot.Mover.RemainingDistance(character), mayRide);
-                UpdateSprint(character, now);
+                if (!_packRunner.IsCarrying)
+                    UpdateSprint(character, now);
             }
+
+            // Also during a fight: a glider that is open has to be closed again
+            _glider.Update(character, now, _target == null && !_resting && !_gatherer.IsBusy && !character.IsInDuel && !character.IsInBattle && !character.IsRiding && !_packRunner.IsBusy);
         }
     }
 
@@ -261,16 +323,18 @@ public class BotBrain(Bot bot)
         var remaining = bot.Mover.RemainingDistance(character);
         var manaPercent = character.MaxMp > 0 ? character.Mp * 100L / character.MaxMp : 0;
 
+        // A flight is short and the bot may be low on mana, neither stops a bot that runs for its life
+        var fleeing = _flee.IsFleeing;
         if (character.Buffs.CheckBuff((uint)BuffConstants.Dash))
         {
-            if (remaining < SprintStopDistance || manaPercent < Config.SprintStopManaPercent || _gatherer.IsBusy || character.IsRiding)
+            if (!fleeing && (remaining < SprintStopDistance || manaPercent < Config.SprintStopManaPercent || _gatherer.IsBusy || character.IsRiding))
                 StopSprint(character);
             return;
         }
 
-        if (remaining < Config.SprintMinDistance || manaPercent < Config.SprintStartManaPercent || character.IsRiding)
+        if (character.IsRiding || (!fleeing && (remaining < Config.SprintMinDistance || manaPercent < Config.SprintStartManaPercent)))
             return;
-        if (_resting || _gatherer.IsBusy || now < _nextSprintTry || character.SkillTask != null)
+        if ((!fleeing && _resting) || _gatherer.IsBusy || now < _nextSprintTry || character.SkillTask != null)
             return;
 
         var template = SprintSkill();
@@ -345,6 +409,8 @@ public class BotBrain(Bot bot)
                 _questBusy = false;
                 _quester.Reset();
                 _gatherer.Reset();
+                _farmer.Reset();
+                _errands.Reset();
             }
 
             _home = null;
@@ -354,6 +420,34 @@ public class BotBrain(Bot bot)
         _autonomous = true;
 
         if (_gatherer.IsBusy && _gatherer.Update(character, now, false))
+            return;
+
+        // A pack on the back goes to its trader before anything else the bot does on its own
+        var wasOnRun = _packRunner.IsBusy;
+        if (_packRunner.Update(character, now, !_resting, _questBusy))
+        {
+            _packTraveller.Update(character, now);
+            return;
+        }
+
+        // The run is over: back to where it was hunting, the way it runs back after a death
+        if (wasOnRun)
+        {
+            _packTraveller.Cancel(false);
+            if (Config.Roam && _home.HasValue)
+                bot.Mover.Goto(_home.Value);
+        }
+
+        // To the merchant, the auctioneer or the mailbox when it is time
+        if (_errands.Update(character, now, _trader))
+        {
+            // On the way to town the bot leaves mobs alone, like on the way to a quest
+            _questBusy = true;
+            return;
+        }
+
+        // Planting and harvesting come before quests and hunting, a ripe crop does not wait
+        if (_farmer.Update(character, now, !_resting && !_gatherer.IsBusy))
             return;
 
         _questBusy = _quester.Update(character, now);
@@ -397,7 +491,11 @@ public class BotBrain(Bot bot)
         if (_diedAt == default)
         {
             _diedAt = now;
+            _flee.Reset();
+            _pvp.Died(character);
+            _packRunner.OnDeath(character, now);
             _gatherer.Reset();
+            _farmer.Reset();
             _rider.Dismount(character);
             ClearTarget(character);
             Logger.Info($"Bot {bot.Name} died");
@@ -515,7 +613,8 @@ public class BotBrain(Bot bot)
     private void Fight(Character character, Unit target, DateTime now)
     {
         var attackRange = GetAttackRange(character);
-        bot.Mover.Chase(target, BotSteering.ChaseRange(attackRange));
+        if (!_flee.TryKite(character, target, now))
+            bot.Mover.Chase(target, _flee.FightRange(character, attackRange));
 
         var distance = character.GetDistanceTo(target);
         var caster = new SkillCasterUnit(character.ObjId);
@@ -777,6 +876,11 @@ public class BotBrain(Bot bot)
         if (assist != null && IsValidTarget(character, assist))
             return assist;
 
+        // A player who is hitting the bot comes before any mob
+        var playerAttacker = _pvp.FindAttacker(character);
+        if (playerAttacker != null)
+            return playerAttacker;
+
         var radius = Grind ? MathF.Max(DefendRadius, Config.GrindRadius) : DefendRadius;
         var nearby = WorldManager.GetAround<Npc>(character, radius);
 
@@ -788,7 +892,7 @@ public class BotBrain(Bot bot)
         var questPreyDistance = float.MaxValue;
 
         // A bot that is gathering only defends itself
-        var hunting = Grind && !_resting && !_gatherer.IsBusy;
+        var hunting = Grind && !_resting && !_gatherer.IsBusy && !_packRunner.IsCarrying;
 
         foreach (var npc in nearby)
         {
@@ -825,7 +929,7 @@ public class BotBrain(Bot bot)
         }
 
         // What the quest asks for comes before whatever happens to be closest
-        return (Unit)attacker ?? questPrey ?? prey;
+        return (Unit)attacker ?? (Unit)_pvp.FindPrey(character, hunting) ?? questPrey ?? prey;
     }
 
     private static bool IsValidTarget(Character character, Unit target)
@@ -835,6 +939,9 @@ public class BotBrain(Bot bot)
         if (target.Transform.InstanceId != character.Transform.InstanceId)
             return false;
         if (character.GetDistanceTo(target) > Config.LeashDistance)
+            return false;
+
+        if (BotPvp.IsProtected(character, target))
             return false;
 
         return character.CanAttack(target);

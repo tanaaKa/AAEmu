@@ -155,7 +155,16 @@ public static class BotChatLines
         new("is there a carriage stop in {zone}?", "near the main road i think", "havent seen one", "look for the sign"),
         new("good hunting everyone", "you too", "thanks", "o/"),
         new("careful on the road, lots of mobs", "thanks for the warning", "always", "too late"),
-        new("so many herbs around here", "leave some for me", "free labor xp", "i picked them all sorry")
+        new("so many herbs around here", "leave some for me", "free labor xp", "i picked them all sorry"),
+        new("Questing. X for inv.", "x", "X", "inv pls"),
+        new("Anyone have room in party?", "full sorry", "what level are you", "we have one spot"),
+        new("Anyone accepting new players to their guild?", "pm me", "what do you play", "we are, whisper me"),
+        new("LFG {class} {level}.", "for what", "we need a healer not that", "inv"),
+        new("My dad never hugged me.", "bro", "same", "this is zone chat", "you ok?"),
+        new("Selling {item} {price}", "too much", "is that the going rate?", "put it on the auction house"),
+        new("Buying {item} {price}", "i have some, pm", "lowball", "check the auction house"),
+        new("This game is so lame. Going back to WOW.", "bye", "see you tomorrow", "can i have your gold", "you said that last week"),
+        new("Darkrunners are sub-human and should never been born...", "found the guy who lost a duel", "skill issue", "im a darkrunner and this is true", "lol")
     ];
 
     /// <summary>Things a bot says out loud to nobody in particular when a player is near</summary>
@@ -244,7 +253,19 @@ public static class BotChatLines
         "hey",
         "hi there",
         "oh hi {name}",
-        "good hunting {name}"
+        "good hunting {name}",
+        "Hello.",
+        "Greetings.",
+        "Hey {name}.",
+        "Be careful out there.",
+        "This game is hard...",
+        "What am I suppose to do now?",
+        "Are you farming here?",
+        "Do you need any help?",
+        "You good?",
+        "I'm testing my build. Duel me?",
+        "Come here often?",
+        "Ur cute."
     ];
 
     public static readonly IReadOnlyList<string> LevelUpLocal =
@@ -532,6 +553,36 @@ public static class BotChatLines
         if (word.Length > 0)
             words.Add(word.ToString());
         return words;
+    }
+
+    /// <summary>
+    /// What players call a skill tree, for lines such as "LFG sorcery 23"
+    /// </summary>
+    public static string TreeName(Skills.AbilityType tree) => tree switch
+    {
+        Skills.AbilityType.Fight => "battlerage",
+        Skills.AbilityType.Illusion => "witchcraft",
+        Skills.AbilityType.Adamant => "defense",
+        Skills.AbilityType.Will => "auramancy",
+        Skills.AbilityType.Death => "occultism",
+        Skills.AbilityType.Wild => "archery",
+        Skills.AbilityType.Magic => "sorcery",
+        Skills.AbilityType.Vocation => "shadowplay",
+        Skills.AbilityType.Romance => "songcraft",
+        Skills.AbilityType.Love => "vitalism",
+        _ => null
+    };
+
+    /// <summary>
+    /// A price the way players type it in chat: "2g", "35s", "80c", rounded to its largest coin
+    /// </summary>
+    public static string FormatPrice(long copper)
+    {
+        if (copper >= 10000)
+            return $"{copper / 10000}g";
+        if (copper >= 100)
+            return $"{copper / 100}s";
+        return $"{Math.Max(1, copper)}c";
     }
 
     /// <summary>

@@ -40,6 +40,9 @@ public class BotMover(Bot bot)
     /// <summary>Longest time one tick may cover, so a server hitch does not turn into a jump</summary>
     private const float MaxTickSeconds = 0.5f;
 
+    /// <summary>Longest time one step of a bot nobody is watching may cover, in seconds</summary>
+    private const float MaxCoarseSeconds = 3f;
+
     /// <summary>A waypoint counts as passed once the bot is this close to it, in meters</summary>
     private const float WaypointReachedRange = 1f;
 
@@ -205,7 +208,8 @@ public class BotMover(Bot bot)
     /// Advances the bot by one tick
     /// </summary>
     /// <param name="deltaSeconds">Time since the previous tick</param>
-    public void Update(float deltaSeconds)
+    /// <param name="coarse">Nobody is watching: one long step is allowed in place of many short ones</param>
+    public void Update(float deltaSeconds, bool coarse = false)
     {
         lock (_lock)
         {
@@ -219,6 +223,18 @@ public class BotMover(Bot bot)
 
             // A riding bot moves its mount, which carries it along
             _mount = BotRider.MountOf(character);
+
+            // A bot in the air is flown by its glider, whatever the mover was told meanwhile. Asked on every tick,
+            // also on the ground: that is how the glider learns which way the bot is heading.
+            var glideGoal = chase?.Transform.World.Position
+                ?? (Mode == BotMoveMode.Follow && _followTarget != null ? _followTarget.Transform.World.Position : _destination);
+            if (_mount == null && bot.Brain.Glider.TryStep(character, deltaSeconds, glideGoal, out var glide))
+            {
+                Send(character, BotGlider.ToMoveType(glide));
+                _moving = !glide.Landed;
+                _path = null;
+                return;
+            }
 
             if ((chase == null && Mode == BotMoveMode.None) || !CanMove(character, _mount) || DateTime.UtcNow < _pausedUntil)
             {
@@ -269,7 +285,7 @@ public class BotMover(Bot bot)
 
             var distance = MathUtil.CalculateDistance(position, _destination);
             var speed = _mount != null ? Config.MountSpeed * _mount.MoveSpeedMul : Config.RunSpeed * character.MoveSpeedMul;
-            var maxStep = speed * MathF.Min(deltaSeconds, MaxTickSeconds);
+            var maxStep = speed * MathF.Min(deltaSeconds, coarse ? MaxCoarseSeconds : MaxTickSeconds);
 
             // Far goals are walked along a route, waypoint by waypoint. Reaching a waypoint is not arriving.
             var waypoint = NextWaypoint(character, position, distance);

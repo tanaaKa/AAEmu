@@ -40,6 +40,11 @@ public class Bot(string name, uint characterId, uint accountId)
     public bool NearPlayer { get; set; } = true;
 
     /// <summary>
+    /// Time this bot has not been moved for because nobody is watching it, in seconds. It is made up in one larger step.
+    /// </summary>
+    public float MoveDebt { get; set; }
+
+    /// <summary>
     /// Walks the bot around, see <see cref="BotMover"/>
     /// </summary>
     public BotMover Mover => field ??= new BotMover(this);
@@ -53,6 +58,9 @@ public class Bot(string name, uint characterId, uint accountId)
     /// Party invites and chat commands, see <see cref="BotSocial"/>
     /// </summary>
     public BotSocial Social => field ??= new BotSocial(this);
+
+    /// <summary>Expedition and family invites and chat, see <see cref="BotExpeditions"/></summary>
+    public BotExpeditions Expeditions => field ??= new BotExpeditions(this);
 
     /// <summary>
     /// Creates a fresh session and connection for this bot's account

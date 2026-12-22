@@ -63,6 +63,7 @@ public class BotManager : Singleton<BotManager>
     private bool _autoLoginDone;
     private int _seedBacklog;
     private long _brainPass;
+    private long _movePass;
     private DateTime _nextRotation;
     private readonly ConcurrentDictionary<string, DateTime> _sessionEnds = new(StringComparer.OrdinalIgnoreCase);
 
@@ -247,7 +248,8 @@ public class BotManager : Singleton<BotManager>
     /// <param name="position">Where to stand, or null for the place new characters of that race start at</param>
     /// <param name="bot">The new bot</param>
     /// <param name="error">What went wrong, when the result is false</param>
-    public bool Create(string name, BotLook look, AbilityType ability, WorldSpawnPosition position, out Bot bot, out string error)
+    /// <param name="spreadLevel">Let the bot start above level 1, where characters of that level are, per the level settings</param>
+    public bool Create(string name, BotLook look, AbilityType ability, WorldSpawnPosition position, out Bot bot, out string error, bool spreadLevel = false)
     {
         bot = null;
         if (!CheckEnabled(out error))
@@ -308,6 +310,10 @@ public class BotManager : Singleton<BotManager>
                     character.Transform.ApplyWorldSpawnPosition(position);
                 character.AccessLevel = 0;
                 EnsureDressed(character);
+
+                // A bot the server makes on its own may start further along than level 1, where characters of that level are
+                if (spreadLevel && BotLeveler.Prepare(character, Random.Shared, out var levelPosition) && levelPosition != null)
+                    character.Transform.ApplyWorldSpawnPosition(levelPosition);
                 character.SaveDirectlyToDatabase();
 
                 bot = new Bot(character.Name, character.Id, accountId);
@@ -377,7 +383,10 @@ public class BotManager : Singleton<BotManager>
 
                 // Before it becomes visible, so nobody ever sees a bot without clothes
                 if (selected)
+                {
                     EnsureDressed(connection.ActiveChar);
+                    BotGlider.GiveGlider(connection.ActiveChar);
+                }
 
                 var entered = selected
                     && bot.Send<CSSpawnCharacterPacket>(WriteVisualOptions)
@@ -486,6 +495,7 @@ public class BotManager : Singleton<BotManager>
             KeepAlive(now);
             _tickWatch.At("looking for players near bots");
             UpdateNearPlayer();
+            UpdateActivity();
             _tickWatch.At("login queue");
             ProcessLoginQueue();
             if (_autoLoginDone)
@@ -494,6 +504,8 @@ public class BotManager : Singleton<BotManager>
                 SeedBacklog();
                 _tickWatch.At("session rotation");
                 RotateSessions(now);
+                _tickWatch.At("expeditions");
+                BotExpeditions.Upkeep(now);
             }
         }
         finally
@@ -523,6 +535,55 @@ public class BotManager : Singleton<BotManager>
     public static bool ThinksThisPass(bool nearPlayer, long pass, uint botId, int divider)
     {
         return nearPlayer || divider <= 1 || (pass + botId) % divider == 0;
+    }
+
+    /// <summary>
+    /// How fast bots nobody is watching run, as a share of their normal pace: 100 is normal, lower when the bot
+    /// loops are short of time
+    /// </summary>
+    public double ActivityPercent { get; private set; } = 100;
+
+    /// <summary>
+    /// The next activity figure: down quickly while the loops use more of their time than the high mark,
+    /// back up slowly once they are under the low mark
+    /// </summary>
+    /// <param name="current">Activity now, in percent</param>
+    /// <param name="load">Share of its time budget the busiest bot loop uses, 1 is all of it</param>
+    /// <param name="high">Load above which bots are slowed, in percent</param>
+    /// <param name="low">Load below which bots are sped up, in percent</param>
+    /// <param name="min">Lowest activity allowed, in percent</param>
+    public static double NextActivity(double current, double load, int high, int low, int min)
+    {
+        var floor = Math.Clamp(min, 1, 100);
+        var next = current;
+        if (load * 100 > high)
+            next = current * 0.85;
+        else if (load * 100 < low)
+            next = current + 3;
+        return Math.Clamp(next, floor, 100);
+    }
+
+    /// <summary>
+    /// A figure such as a stride or divider stretched for the current activity: twice as long at half the activity
+    /// </summary>
+    public static int Stretch(int normal, double activityPercent, int max)
+    {
+        if (normal <= 1)
+            return 1;
+        var stretched = (int)Math.Round(normal * 100.0 / Math.Max(1.0, activityPercent));
+        return Math.Clamp(stretched, normal, Math.Max(normal, max));
+    }
+
+    private void UpdateActivity()
+    {
+        if (!Config.LoadControl)
+        {
+            ActivityPercent = 100;
+            return;
+        }
+
+        var load = Math.Max(MoveTickMs / MoveTickMilliseconds, BrainTickMs / BrainTickMilliseconds);
+        ActivityPercent = NextActivity(ActivityPercent, load, Config.LoadHighPercent, Config.LoadLowPercent, Config.MinActivityPercent);
     }
 
     /// <summary>
@@ -856,7 +917,7 @@ public class BotManager : Singleton<BotManager>
 
             var botAbility = ability ?? s_combatAbilities[random.Next(s_combatAbilities.Length)];
             _tickWatch.At($"creating {name}");
-            if (!Create(name, look, botAbility, position, out var bot, out error))
+            if (!Create(name, look, botAbility, position, out var bot, out error, true))
                 break;
 
             created.Add(bot);
@@ -1014,16 +1075,30 @@ public class BotManager : Singleton<BotManager>
 
         var started = Stopwatch.GetTimestamp();
         var seconds = (float)delta.TotalSeconds;
+        var pass = _movePass++;
+        var stride = Stretch(Config.IdleMoveStride, ActivityPercent, Config.IdleMoveStrideMax);
         _moveWatch.Enter("start");
         foreach (var bot in _bots.Values)
         {
             if (!bot.IsOnline || bot.IsLeaving)
                 continue;
 
+            // A bot nobody can see takes one long step now and then: the same distance for a fraction of the work
+            var coarse = stride > 1 && !bot.NearPlayer;
+            if (coarse)
+            {
+                bot.MoveDebt += seconds;
+                if ((pass + bot.CharacterId) % stride != 0)
+                    continue;
+            }
+
+            var step = coarse ? bot.MoveDebt : seconds;
+            bot.MoveDebt = 0f;
+
             try
             {
                 _moveWatch.At(bot.Name);
-                bot.Mover.Update(seconds);
+                bot.Mover.Update(step, coarse);
             }
             catch (Exception e)
             {
@@ -1059,12 +1134,14 @@ public class BotManager : Singleton<BotManager>
         var started = Stopwatch.GetTimestamp();
         var pass = _brainPass++;
         var divider = Config.IdleThinkDivider;
+        var slowDivider = Stretch(divider, ActivityPercent, Config.IdleThinkDividerMax);
         _brainWatch.Enter("start");
         foreach (var bot in _bots.Values)
         {
             if (!bot.IsOnline || bot.IsLeaving)
                 continue;
-            if (!ThinksThisPass(bot.NearPlayer, pass, bot.CharacterId, divider))
+            // A bot in a fight keeps its normal pace however busy the server is, it would die otherwise
+            if (!ThinksThisPass(bot.NearPlayer, pass, bot.CharacterId, bot.Brain.Target != null ? divider : slowDivider))
                 continue;
 
             try

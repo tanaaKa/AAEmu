@@ -260,7 +260,12 @@ public class BotGatherer(Bot bot)
         }
 
         Interlocked.Increment(ref s_scans);
-        if (best == null || !EnsureLabor(character, bestSkill))
+        if (best == null)
+            return false;
+
+        // The server casts a gathering skill even at zero labor, so the reserve is kept here
+        var laborCost = SkillManager.Instance.GetSkillTemplate(bestSkill)?.ConsumeLaborPower ?? 0;
+        if (!BotFarmerRules.CanAffordLabor(character.LaborPower, laborCost, Config.LaborReserve, Config.FreeLabor) || !EnsureLabor(character, bestSkill))
             return false;
 
         Interlocked.Increment(ref s_nodesSeen);

@@ -72,7 +72,8 @@ public class BotChatLinesTests
     {
         var slots = new Dictionary<string, string>
         {
-            ["level"] = "1", ["zone"] = "z", ["quest"] = "q", ["mob"] = "m", ["name"] = "n"
+            ["level"] = "1", ["zone"] = "z", ["quest"] = "q", ["mob"] = "m", ["name"] = "n",
+            ["class"] = "c", ["item"] = "i", ["price"] = "p"
         };
         var all = BotChatLines.World.Concat(BotChatLines.Zone).SelectMany(thread => thread.Answers.Prepend(thread.Opener))
             .Concat(BotChatLines.Ambient).Concat(BotChatLines.Greet).Concat(BotChatLines.LevelUpLocal)
@@ -171,5 +172,26 @@ public class BotChatLinesTests
     private sealed class LowRandom : Random
     {
         public override int Next(int maxValue) => 0;
+    }
+
+    [Test]
+    [Arguments(5L, "5c")]
+    [Arguments(0L, "1c")]
+    [Arguments(3550L, "35s")]
+    [Arguments(20000L, "2g")]
+    public async Task FormatPrice_AnyAmount_UsesItsLargestCoin(long copper, string expected)
+    {
+        await Assert.That(BotChatLines.FormatPrice(copper)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task TryFill_LookingForGroupLine_NeedsTheClass()
+    {
+        var slots = new Dictionary<string, string> { ["level"] = "23" };
+        await Assert.That(BotChatLines.TryFill("LFG {class} {level}.", slots, out _)).IsFalse();
+
+        slots["class"] = BotChatLines.TreeName(AAEmu.Game.Models.Game.Skills.AbilityType.Magic);
+        await Assert.That(BotChatLines.TryFill("LFG {class} {level}.", slots, out var text)).IsTrue();
+        await Assert.That(text).IsEqualTo("LFG sorcery 23.");
     }
 }

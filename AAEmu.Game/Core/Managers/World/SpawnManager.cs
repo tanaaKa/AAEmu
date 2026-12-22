@@ -1234,6 +1234,17 @@ public class SpawnManager(WorldInstance parentWorld)
         return DoodadSpawners.Values.Where(ds => chestTemplateIds.Contains(ds.RespawnDoodadTemplateId) || chestTemplateIds.Contains(ds.UnitId)).ToList();
     }
 
+    /// <summary>
+    /// Gets a copy of the list of all Doodad Spawners.
+    /// </summary>
+    public List<DoodadSpawner> GetAllDoodadSpawners()
+    {
+        lock (_lockSpawner)
+        {
+            return DoodadSpawners.Values.ToList();
+        }
+    }
+
     public List<DoodadSpawner> GetDoodadSpawnersByUnitId(uint unitId)
     {
         lock (_lockSpawner)

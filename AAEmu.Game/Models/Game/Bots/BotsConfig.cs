@@ -13,7 +13,7 @@ namespace AAEmu.Game.Models
 
 namespace AAEmu.Game.Models.Game.Bots
 {
-    public class BotsConfig
+    public partial class BotsConfig
     {
         /// <summary>
         /// Master switch. When false no bot can be created or logged in

@@ -1,0 +1,117 @@
+﻿namespace AAEmu.Game.Models.Game.Bots
+{
+    public partial class BotsConfig
+    {
+        /// <summary>
+        /// A bot that is losing a fight badly runs away instead of dying, see <see cref="BotFlee"/>. Never in a duel.
+        /// </summary>
+        public bool Flee { get; set; } = true;
+
+        /// <summary>
+        /// A bot runs once its health is below this percentage and what it fights is in better shape than itself.
+        /// Halved for a bot in a player's party, which is expected to stand its ground.
+        /// </summary>
+        public int FleeHealthPercent { get; set; } = 25;
+
+        /// <summary>
+        /// With more attackers than this on it a bot runs as soon as it is hurt, without waiting for its health to get low.
+        /// Two more are allowed in a player's party.
+        /// </summary>
+        public int FleeMaxAttackers { get; set; } = 3;
+
+        /// <summary>
+        /// Against something this many levels above the bot, the bot runs 15 health percent earlier
+        /// </summary>
+        public int FleeLevelGap { get; set; } = 4;
+
+        /// <summary>
+        /// How far a bot runs in one go when it flees, in meters
+        /// </summary>
+        public float FleeDistance { get; set; } = 35f;
+
+        /// <summary>
+        /// A bot that is still being attacked after running for this many seconds turns around and fights
+        /// </summary>
+        public int FleeMaxSeconds { get; set; } = 20;
+
+        /// <summary>
+        /// A bot does not flee to a place that is more than this many meters above or below it, so it stays off cliffs
+        /// </summary>
+        public float FleeMaxClimb { get; set; } = 6f;
+
+        /// <summary>
+        /// Bots whose attack skills are mostly ranged fight from a distance and step back from an NPC that got next to them
+        /// </summary>
+        public bool Kite { get; set; } = false;
+
+        /// <summary>
+        /// A skill that reaches at least this far counts as ranged, in meters
+        /// </summary>
+        public float KiteMinSkillRange { get; set; } = 15f;
+
+        /// <summary>
+        /// Shortest time between two steps back, in seconds. Without a pause a bot would only run and never cast.
+        /// </summary>
+        public int KiteIntervalSeconds { get; set; } = 6;
+
+        /// <summary>
+        /// Bots attack players of a hostile faction on their own, see <see cref="BotPvp"/>. Off by default.
+        /// </summary>
+        public bool Pvp { get; set; }
+
+        /// <summary>
+        /// A bot that a player attacks fights back. Separate from <see cref="Pvp"/>, a bot defends itself even when it
+        /// never starts a fight with a player.
+        /// </summary>
+        public bool PvpDefend { get; set; } = true;
+
+        /// <summary>
+        /// Bots also start fights with bots of a hostile faction. When false they only hunt real players.
+        /// Needs <see cref="Pvp"/>.
+        /// </summary>
+        public bool PvpBotsFightBots { get; set; }
+
+        /// <summary>
+        /// How many of the bots start fights with players, in percent. Which ones is decided by the bot's name,
+        /// so a bot is either a killer or it is not.
+        /// </summary>
+        public int PvpAggressionPercent { get; set; } = 30;
+
+        /// <summary>
+        /// How far around itself a bot looks for players to attack, in meters
+        /// </summary>
+        public float PvpRadius { get; set; } = 40f;
+
+        /// <summary>
+        /// A bot does not start a fight with a player more than this many levels above it
+        /// </summary>
+        public int PvpMaxLevelsAbove { get; set; } = 3;
+
+        /// <summary>
+        /// A bot does not start a fight with a player more than this many levels below it
+        /// </summary>
+        public int PvpMaxLevelsBelow { get; set; } = 5;
+
+        /// <summary>
+        /// Bots also start fights while a zone is still building up to a conflict (tension up to crisis).
+        /// When false they only do so while the zone is in conflict or at war. Never during peace.
+        /// </summary>
+        public bool PvpInTensionZones { get; set; }
+
+        /// <summary>
+        /// Bots also attack players of a hostile faction who walk into a zone of the bot's own side, whatever
+        /// the conflict state of that zone. Needs <see cref="Pvp"/>.
+        /// </summary>
+        public bool PvpHomeZones { get; set; }
+
+        /// <summary>
+        /// A bot with less health than this percentage does not start a fight with a player
+        /// </summary>
+        public int PvpMinHealthPercent { get; set; } = 60;
+
+        /// <summary>
+        /// How often a bot says something after a fight with a player, in percent. Needs Chatter and ChatEvents.
+        /// </summary>
+        public int PvpChatPercent { get; set; } = 35;
+    }
+}

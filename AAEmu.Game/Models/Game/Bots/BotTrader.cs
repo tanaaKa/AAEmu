@@ -53,6 +53,20 @@ public class BotTrader(Bot bot)
         _nextMailAt = default;
     }
 
+    /// <summary>
+    /// Whether the bot's next turn at the auction house and its next look into the mailbox are due. Plans both
+    /// the way <see cref="Update"/> does on its first call and does neither, for <see cref="BotErrands"/>.
+    /// </summary>
+    public (bool Trade, bool Mail) Due(DateTime now)
+    {
+        if (_nextMailAt == default)
+            _nextMailAt = now + TimeSpan.FromSeconds(Random.Shared.Next(30, 300));
+        if (_nextTradeAt == default)
+            _nextTradeAt = NextTradeTime(now);
+
+        return (now >= _nextTradeAt, now >= _nextMailAt);
+    }
+
     #region Rules
 
     /// <summary>
@@ -117,7 +131,7 @@ public class BotTrader(Bot bot)
     public static bool CanSell(ItemTemplate template, bool soulBound, bool questItem)
     {
         // Its mount is not for sale
-        if (template == null || soulBound || questItem || template is SummonMateTemplate)
+        if (template == null || soulBound || questItem || template is SummonMateTemplate || BotGliderRules.IsGlider(template))
             return false;
         if (!template.Sellable || template.LootQuestId != 0)
             return false;

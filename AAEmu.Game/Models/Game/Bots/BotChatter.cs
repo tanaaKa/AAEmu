@@ -489,6 +489,33 @@ public class BotChatter(Bot bot)
             Logger.Debug(e, "Could not look up names for a chat line");
         }
 
+        try
+        {
+            var tree = BotChatLines.TreeName(character.Ability1);
+            if (tree != null)
+                slots["class"] = tree;
+
+            // Something from its own bags to offer or ask for
+            var questItems = BotOutfitter.QuestItems(character);
+            var wares = character.Inventory.Bag.Items
+                .Where(item => BotTrader.CanSell(item.Template, item.HasFlag(Items.ItemFlag.SoulBound), questItems.Contains(item.TemplateId)))
+                .ToList();
+            if (wares.Count > 0)
+            {
+                var ware = wares[Random.Shared.Next(wares.Count)].Template;
+                var wareName = LocalizationManager.Instance.Get("items", "name", ware.Id, ware.Name);
+                if (!string.IsNullOrWhiteSpace(wareName))
+                {
+                    slots["item"] = wareName;
+                    slots["price"] = BotChatLines.FormatPrice(BotTrader.FairValue(ware.Refund, ware.Price));
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            Logger.Debug(e, "Could not look up the class or wares for a chat line");
+        }
+
         if (!string.IsNullOrWhiteSpace(_lastMob))
             slots["mob"] = _lastMob;
         if (!string.IsNullOrWhiteSpace(addressee))

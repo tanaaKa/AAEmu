@@ -17,6 +17,14 @@ public class ExpressTextManager : Singleton<ExpressTextManager>, IExpressTextMan
         return _expressTexts.TryGetValue(emotionId, out var text) ? text : 0;
     }
 
+    /// <summary>
+    /// Ids of the emotions that have an animation
+    /// </summary>
+    public List<uint> GetAnimatedExpressIds()
+    {
+        return _expressTexts?.Where(text => text.Value != 0).Select(text => text.Key).ToList() ?? [];
+    }
+
     public void Load()
     {
         _expressTexts = [];

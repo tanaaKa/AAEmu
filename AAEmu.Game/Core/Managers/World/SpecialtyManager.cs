@@ -384,6 +384,26 @@ public class SpecialtyManager : Singleton<SpecialtyManager>, ISpecialtyManager
             _priceRatios[itemId].Add(zoneGroupId, AppConfiguration.Instance.Specialty.MaxSpecialtyRatio);
     }
 
+    /// <summary>
+    /// The NPCs that buy specialty packs, with the bundle of packs each of them takes
+    /// </summary>
+    public IReadOnlyCollection<SpecialtyNpc> GetSpecialtyNpcs()
+    {
+        return _specialtyNpc?.Values.ToList() ?? [];
+    }
+
+    /// <summary>
+    /// What a bundle pays for a pack
+    /// </summary>
+    /// <returns>Null when the bundle does not take that pack</returns>
+    public SpecialtyBundleItem GetSpecialtyBundleItem(uint itemId, uint specialtyBundleId)
+    {
+        if (_specialtyBundleItemsMapped == null || !_specialtyBundleItemsMapped.TryGetValue(itemId, out var bundles))
+            return null;
+
+        return bundles.GetValueOrDefault(specialtyBundleId);
+    }
+
     // Dummy for tests
     public static int GetValueOfOne()
     {

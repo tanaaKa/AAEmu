@@ -20,6 +20,11 @@ public class PublicFarmManager(ITaskManager taskManager, IWorldManager worldMana
 
     private Dictionary<uint, FarmGroupKind> _farmZones;
 
+    /// <summary>
+    /// Sub zones that are public farms, and what kind of farm each is
+    /// </summary>
+    public IReadOnlyDictionary<uint, FarmGroupKind> FarmZones => _farmZones;
+
     public void Initialize()
     {
         Logger.Info("Initialising Public Farm Manager...");

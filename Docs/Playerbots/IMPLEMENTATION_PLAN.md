@@ -312,6 +312,29 @@ Not done on purpose: the who list. `CSSearchListPacket` is not implemented in th
 | `BotOutfitter.SellJunk` | With a merchant NPC within `MerchantRadius` and the bag filling up, the cheapest sellable stacks go to the merchant (`CSSellItemsPacket`) before anything is destroyed |
 | `BotOutfitter.IsJunk`, `BotTrader.CanSell` | The mount item is never sold, listed or thrown out |
 
+### Phase 11, written 2026-12-21 (untested in game)
+
+Came out of a 1000-bot stress test and a read of cmangos playerbots.
+
+| Where | Job |
+| --- | --- |
+| `ManaRegenManager.Tick`, `AIManager.Tick` | Two lock-order deadlocks in the emulator itself, found from a stack dump: both now copy their list under the lock and work outside it |
+| `BotManager.LoopWatch`, `CheckLoops` | Watchdog: logs where a bot loop has been stuck |
+| `BotManager.NextActivity`, `Stretch`, `BotsConfig.Load.cs` | Load control: unwatched bots move in coarse steps and think less often as the loops fill up |
+| `BotLeveler`, `BotsConfig.Levels.cs` | New bots at a spread of levels with trees, gear and a fitting place |
+| `BotFarmer`, `BotFarmerRules` | Planting and harvesting on public farms, labor reserve |
+| `BotFlee`, `BotPvp` | Fleeing, kiting, defending against and (optionally) attacking players |
+| `BotGlider`, `BotGliderRules` | Glider handed out at login; glides are steps of the mover with the `Gliding` buff |
+| `BotPackRunner` | Trade pack runs through `CSSellBackpackGoodsPacket`; uses `BotTraveller` for the walk |
+| `BotTravelGraph`, `BotTraveller`, `BotTravelRules` | Map of places from spawn data, trips along it |
+| `BotErrands` | Trips to merchant, auctioneer and mailbox; town idling |
+| `BotExpeditions*` | Bot expeditions and families, invites, expedition and family chat |
+| `BotChatLines.TreeName`, `FormatPrice` | New greeting and zone lines with `{class}`, `{item}` and `{price}` |
+
+Small accessors added to existing managers: `PublicFarmManager.FarmZones`, `SpecialtyManager.GetSpecialtyNpcs` and `GetSpecialtyBundleItem`, `SpawnManager.GetAllDoodadSpawners`, `ExpressTextManager.GetAnimatedExpressIds`.
+
+Left for later: ships and fishing, crafting, boarding carriages and airships, a money budget.
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |

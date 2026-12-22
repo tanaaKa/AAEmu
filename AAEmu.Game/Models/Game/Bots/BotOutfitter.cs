@@ -187,7 +187,7 @@ public class BotOutfitter(Bot bot)
         if (template == null || !template.Sellable || template.LootQuestId != 0 || questItem)
             return false;
 
-        return template is not SummonMateTemplate;
+        return template is not SummonMateTemplate && !BotGliderRules.IsGlider(template);
     }
 
     private static List<(ulong ItemId, long Value)> JunkIn(Character character, List<Item> items)

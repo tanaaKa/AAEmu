@@ -296,14 +296,25 @@ public class BotCmd : ICommand
         CommandManager.SendNormalText(this, messageOutput,
             $"{bots.Count(b => b.IsOnline)} of {bots.Count} bots online, {manager.QueuedLogins} waiting to log in. " +
             $"Route searches: {BotPathfinder.Searches}, without a route: {BotPathfinder.Failures} " +
-            $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, error {BotPathfinder.Errors}). " +
+            $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, error {BotPathfinder.Errors}).");
+        CommandManager.SendNormalText(this, messageOutput,
             $"Quests: {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known, {BotQuester.MovedOn} moves to a new area. Nodes gathered: {BotGatherer.Gathered} ({BotGatherer.Diagnostics}). " +
-            $"Items put on: {BotOutfitter.Equipped}, stacks thrown out: {BotOutfitter.Destroyed}, sold to merchants: {BotOutfitter.Sold}. " +
+            $"Items put on: {BotOutfitter.Equipped}, stacks thrown out: {BotOutfitter.Destroyed}, sold to merchants: {BotOutfitter.Sold}.");
+        CommandManager.SendNormalText(this, messageOutput,
             $"Skill rules matched: {(BotBrain.RotationRulesMatched < 0 ? "not checked yet" : BotBrain.RotationRulesMatched.ToString())} of {BotRotations.Rules.Count}. " +
             $"Sprints: {BotBrain.Sprints} ({BotBrain.SprintSkillInfo}). Chat: {BotChatter.Diagnostics}. Questions: {BotKnowledge.Diagnostics}. " +
-            $"Auction house: {BotTrader.Diagnostics}. Mounts: {BotRider.Diagnostics}. " +
+            $"Auction house: {BotTrader.Diagnostics}. Mounts: {BotRider.Diagnostics}.");
+        CommandManager.SendNormalText(this, messageOutput,
+            $"Gliders: {BotGlider.Diagnostics}. Flee: {BotFlee.Diagnostics}. PvP: {BotPvp.Diagnostics}. " +
+            $"Pack runs: {BotPackRunner.Diagnostics}.");
+        CommandManager.SendNormalText(this, messageOutput,
+            $"Travel: {BotTraveller.Diagnostics}. Errands: {BotErrands.Diagnostics}. " +
+            $"Farming: {BotFarmer.Diagnostics}. " +
+            $"Levels: {BotLeveler.Diagnostics}. " +
+            $"Expeditions: {BotExpeditions.Diagnostics}.");
+        CommandManager.SendNormalText(this, messageOutput,
             $"Population: target {AAEmu.Game.Models.AppConfiguration.Instance.Bots.TargetPopulation}, {manager.SeedBacklogCount} still to make, online limit {AAEmu.Game.Models.AppConfiguration.Instance.Bots.OnlineTarget}, {manager.SessionsEnded} sessions ended. " +
-            $"Tick cost: movement {manager.MoveTickMs:F1} ms of 100, decisions {manager.BrainTickMs:F1} ms of 250" +
+            $"Tick cost: movement {manager.MoveTickMs:F1} ms of 100, decisions {manager.BrainTickMs:F1} ms of 250, pace of unwatched bots {manager.ActivityPercent:F0}%" +
             (manager.StuckLoops == null ? "" : $". STUCK: {manager.StuckLoops}"));
         foreach (var bot in bots)
         {
