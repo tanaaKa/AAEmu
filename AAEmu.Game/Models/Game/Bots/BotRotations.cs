@@ -17,6 +17,12 @@ public enum BotSkillUse
     /// <summary>Cast on the bot itself when its health is low</summary>
     SelfHeal,
 
+    /// <summary>
+    /// A skill that stays on until it is cast again, such as a song: switched on in a fight and off after it.
+    /// Not written in the table, a buff the game data marks as a toggle becomes this by itself.
+    /// </summary>
+    Toggle,
+
     /// <summary>Never used: escapes, taunts, pulls of other players' mobs, anything that needs a place on the ground</summary>
     Avoid
 }
@@ -213,6 +219,29 @@ public static class BotRotations
     /// <summary>
     /// True when a self heal is worth casting
     /// </summary>
+    /// <summary>
+    /// How a listed skill is really used, given what the game data says about it. A toggle is kept on and not recast,
+    /// whatever kind of buff the table calls it. Attacks that toggle are left out, the bot cannot aim something it holds.
+    /// </summary>
+    public static BotSkillUse EffectiveUse(BotSkillUse listed, bool isToggle)
+    {
+        if (!isToggle || listed == BotSkillUse.Avoid)
+            return listed;
+
+        return listed is BotSkillUse.SelfBuff or BotSkillUse.SelfHeal or BotSkillUse.Toggle ? BotSkillUse.Toggle : BotSkillUse.Avoid;
+    }
+
+    /// <summary>
+    /// Whether a toggle should be on: in a fight with mana to spare. Off again once mana runs low or the fight is over.
+    /// </summary>
+    public static bool WantsToggleOn(bool fighting, int manaPercent, bool isOn, int startManaPercent, int stopManaPercent)
+    {
+        if (!fighting)
+            return false;
+
+        return isOn ? manaPercent >= stopManaPercent : manaPercent >= startManaPercent;
+    }
+
     public static bool NeedsHeal(int healthPercent, int healBelowPercent)
     {
         return healthPercent < healBelowPercent;

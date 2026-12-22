@@ -556,9 +556,20 @@ public class BotBrain(Bot bot)
 
         RefreshKit(character);
         SkillCastTarget self = null;
+        var manaPercent = character.MaxMp > 0 ? (int)(character.Mp * 100L / character.MaxMp) : 0;
 
         foreach (var (template, use, _, recastSeconds) in _kit)
         {
+            if (use == BotSkillUse.Toggle)
+            {
+                var isOn = character.Buffs.CheckBuff(template.ToggleBuffId);
+                var wanted = BotRotations.WantsToggleOn(true, manaPercent, isOn, Config.ToggleStartManaPercent, Config.ToggleStopManaPercent);
+                if (isOn && !wanted)
+                    character.Buffs.RemoveBuff(template.ToggleBuffId);
+                if (isOn || !wanted)
+                    continue;
+            }
+
             switch (use)
             {
                 case BotSkillUse.Attack when !BotSteering.InSkillRange(distance, template.MinRange, template.MaxRange, attackRange):
@@ -608,18 +619,31 @@ public class BotBrain(Bot bot)
         {
             var template = skill.Template;
 
-            // Toggles and channels need the bot to keep doing something, which it does not know how to yet
-            if (template == null || template.Id <= 4 || template.ToggleBuffId != 0 || template.ChannelingTime != 0)
+            if (template == null || template.Id <= 4)
+                continue;
+
+            // A toggle has to be switched off again and a channel means standing still for its whole length.
+            // Both are only used when the table lists the skill, so the bot knows what it is for.
+            var isToggle = template.ToggleBuffId != 0;
+            var isChannel = template.ChannelingTime != 0;
+            if ((isToggle && !Config.UseToggles) || (isChannel && !Config.UseChannels))
                 continue;
 
             if (Config.UseRotations && BotRotations.TryFind(SkillName(template.Id), out var rule))
             {
-                if (rule.Use == BotSkillUse.Avoid)
+                var use = BotRotations.EffectiveUse(rule.Use, isToggle);
+                if (use == BotSkillUse.Avoid)
                     continue;
+
+                if (use == BotSkillUse.Toggle)
+                {
+                    if (CanAim(template, BotSkillUse.SelfBuff))
+                        _kit.Add((template, use, rule.Priority, 0));
+                    continue;
+                }
 
                 // The table says what a skill is for, the game data says how it is aimed. When the two disagree
                 // about an attack the data wins, and a skill that cannot be aimed either way is left out.
-                var use = rule.Use;
                 if (!CanAim(template, use))
                 {
                     use = use switch
@@ -657,7 +681,8 @@ public class BotBrain(Bot bot)
         {
             BotSkillUse.SelfHeal => 0,
             BotSkillUse.SelfBuff => 1,
-            _ => 2
+            BotSkillUse.Toggle => 2,
+            _ => 3
         };
     }
 
@@ -831,5 +856,32 @@ public class BotBrain(Bot bot)
         _target = null;
         character.StopAutoSkill(character);
         bot.Send<CSChangeTargetPacket>(stream => stream.WriteBc(0));
+        EndFightSkills(character);
+    }
+
+    /// <summary>
+    /// The fight is over: a channel that is still running is let go, the way a player moves on, and songs and
+    /// other toggles are switched off so they do not drain mana on the road
+    /// </summary>
+    private void EndFightSkills(Character character)
+    {
+        if (character.SkillTask is Tasks.Skills.EndChannelingTask channel)
+        {
+            var tlId = channel.Skill.TlId;
+            var objId = character.ObjId;
+            // Field order of CSStopCastingPacket
+            bot.Send<CSStopCastingPacket>(stream =>
+            {
+                stream.Write(tlId);
+                stream.Write((ushort)0); // plot
+                stream.WriteBc(objId);
+            });
+        }
+
+        foreach (var (template, use, _, _) in _kit)
+        {
+            if (use == BotSkillUse.Toggle && character.Buffs.CheckBuff(template.ToggleBuffId))
+                character.Buffs.RemoveBuff(template.ToggleBuffId);
+        }
     }
 }

@@ -10,6 +10,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - They persist in the database and level up over time.
 - They log back in automatically after a server restart.
 - Load at 50 bots was about 1.6 ms per movement pass and 1.0 ms per decision pass.
+- Bots with no player nearby think half as often, to save server time with a large population (untested).
 
 ## Movement
 
@@ -25,6 +26,8 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Auto attack, skill use, rest at low health, revive after death (verified).
 - Skill rotations per skill tree: heals when hurt, buffs, attacks in a set order (untested).
 - Learn new skills as they level (verified).
+- Songs and other toggle skills: on during a fight, off afterwards or when mana runs low (untested).
+- Channeled skills from the rotation table (untested).
 
 ## Progression and gear
 
@@ -82,6 +85,6 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 
 - Gliders and ships.
 - Trade pack runs.
-- Songs and channeled skills.
 - Crafting and farming.
-- Trading with players, and showing up in who and friend lists.
+- Trading with players.
+- Showing up in the who list (the emulator has no who list yet).

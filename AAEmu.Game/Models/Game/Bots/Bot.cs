@@ -34,6 +34,12 @@ public class Bot(string name, uint characterId, uint accountId)
     public bool IsLeaving { get; set; }
 
     /// <summary>
+    /// Whether a player is close enough to watch this bot. Looked up about once a second by the manager;
+    /// bots nobody watches think less often.
+    /// </summary>
+    public bool NearPlayer { get; set; } = true;
+
+    /// <summary>
     /// Walks the bot around, see <see cref="BotMover"/>
     /// </summary>
     public BotMover Mover => field ??= new BotMover(this);

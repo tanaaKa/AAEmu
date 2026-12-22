@@ -294,6 +294,16 @@ Guesses to check in a client:
 1. Whether the mount items are found by name (the `Bot mounts:` log line and `/bot list` show the counts), and whether the item skill calls the mount when cast by a bot.
 2. Whether a mounted bot looks right while moving: the bot on the mount, both moving together, no rubber-banding.
 
+### Phase 9 part 2, written 2026-12-21 (untested in game)
+
+| Where | Job |
+| --- | --- |
+| `BotRotations.EffectiveUse`, `WantsToggleOn` | A listed buff that the game data marks as a toggle (songs) is switched on in a fight with `ToggleStartManaPercent` mana or more, off below `ToggleStopManaPercent` and when the fight ends |
+| `BotBrain.RefreshKit`, `EndFightSkills` | Listed channeled skills are used; a channel still running when the target dies is stopped with `CSStopCastingPacket` |
+| `BotManager.UpdateNearPlayer`, `ThinksThisPass` | Bots with no player within `IdleDistance` think every `IdleThinkDivider` passes, spread evenly. Bots in a player's party always think at full rate. Movement is not slowed |
+
+Not done on purpose: the who list. `CSSearchListPacket` is not implemented in the emulator, so there is no list for bots to appear in.
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |

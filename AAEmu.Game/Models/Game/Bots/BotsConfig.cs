@@ -281,6 +281,37 @@ namespace AAEmu.Game.Models.Game.Bots
         public int SprintStopManaPercent { get; set; } = 40;
 
         /// <summary>
+        /// Bots switch on the songs and other toggle skills the rotation table lists while they fight, and off afterwards
+        /// </summary>
+        public bool UseToggles { get; set; } = true;
+
+        /// <summary>
+        /// A bot switches a toggle on only with at least this percentage of its mana
+        /// </summary>
+        public int ToggleStartManaPercent { get; set; } = 40;
+
+        /// <summary>
+        /// A bot switches its toggles off below this percentage of its mana
+        /// </summary>
+        public int ToggleStopManaPercent { get; set; } = 15;
+
+        /// <summary>
+        /// Bots use the channeled skills the rotation table lists. A bot stands still while it channels.
+        /// </summary>
+        public bool UseChannels { get; set; } = true;
+
+        /// <summary>
+        /// Bots with no player within IdleDistance think only every this many decision passes, which saves
+        /// server time with a large population. 1 has every bot think every pass.
+        /// </summary>
+        public int IdleThinkDivider { get; set; } = 2;
+
+        /// <summary>
+        /// A bot with a player within this many meters always thinks at the full rate
+        /// </summary>
+        public float IdleDistance { get; set; } = 250f;
+
+        /// <summary>
         /// A bot below this health percentage uses its self heals
         /// </summary>
         public int HealBelowPercent { get; set; } = 50;

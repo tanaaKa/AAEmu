@@ -95,4 +95,42 @@ public class BotTraderTests
         var picked = Enumerable.Range(0, 100).Select(i => BotRider.PickMountItem(candidates, $"Bot{i}")).Distinct().Count();
         await Assert.That(picked).IsEqualTo(4);
     }
+
+    [Test]
+    [Arguments(BotSkillUse.SelfBuff, true, BotSkillUse.Toggle)]
+    [Arguments(BotSkillUse.SelfHeal, true, BotSkillUse.Toggle)]
+    [Arguments(BotSkillUse.Attack, true, BotSkillUse.Avoid)]
+    [Arguments(BotSkillUse.Avoid, true, BotSkillUse.Avoid)]
+    [Arguments(BotSkillUse.SelfBuff, false, BotSkillUse.SelfBuff)]
+    [Arguments(BotSkillUse.Attack, false, BotSkillUse.Attack)]
+    public async Task EffectiveUse_ToggleInTheGameData_TurnsBuffsIntoToggles(BotSkillUse listed, bool isToggle, BotSkillUse expected)
+    {
+        await Assert.That(BotRotations.EffectiveUse(listed, isToggle)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(true, 50, false, true)]
+    [Arguments(true, 30, false, false)]
+    [Arguments(true, 30, true, true)]
+    [Arguments(true, 10, true, false)]
+    [Arguments(false, 90, true, false)]
+    public async Task WantsToggleOn_FightAndMana_DecideWhetherASongPlays(bool fighting, int manaPercent, bool isOn, bool expected)
+    {
+        await Assert.That(BotRotations.WantsToggleOn(fighting, manaPercent, isOn, 40, 15)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task ThinksThisPass_UnwatchedBots_TakeTurns()
+    {
+        await Assert.That(AAEmu.Game.Core.Managers.BotManager.ThinksThisPass(true, 1, 7, 2)).IsTrue();
+        await Assert.That(AAEmu.Game.Core.Managers.BotManager.ThinksThisPass(false, 1, 7, 1)).IsTrue();
+        await Assert.That(AAEmu.Game.Core.Managers.BotManager.ThinksThisPass(false, 1, 7, 2)).IsTrue();
+        await Assert.That(AAEmu.Game.Core.Managers.BotManager.ThinksThisPass(false, 2, 7, 2)).IsFalse();
+
+        // Over any stretch of passes each bot thinks its share, and the two bots on different passes
+        var first = Enumerable.Range(0, 10).Count(pass => AAEmu.Game.Core.Managers.BotManager.ThinksThisPass(false, pass, 7, 2));
+        var second = Enumerable.Range(0, 10).Count(pass => AAEmu.Game.Core.Managers.BotManager.ThinksThisPass(false, pass, 8, 2));
+        await Assert.That(first).IsEqualTo(5);
+        await Assert.That(second).IsEqualTo(5);
+    }
 }

@@ -62,6 +62,7 @@ public class BotManager : Singleton<BotManager>
     private bool _rosterLoaded;
     private bool _autoLoginDone;
     private int _seedBacklog;
+    private long _brainPass;
     private DateTime _nextRotation;
     private readonly ConcurrentDictionary<string, DateTime> _sessionEnds = new(StringComparer.OrdinalIgnoreCase);
 
@@ -399,6 +400,7 @@ public class BotManager : Singleton<BotManager>
 
         var now = DateTime.UtcNow;
         KeepAlive(now);
+        UpdateNearPlayer();
         ProcessLoginQueue();
         if (_autoLoginDone)
         {
@@ -419,6 +421,59 @@ public class BotManager : Singleton<BotManager>
         _autoLoginDone = true;
         EnsureRosterLoaded();
         StartPopulation();
+    }
+
+    /// <summary>
+    /// Whether a bot thinks on this decision pass. A watched bot always does, the others take turns so that each
+    /// thinks once every <paramref name="divider"/> passes and the work is spread evenly.
+    /// </summary>
+    public static bool ThinksThisPass(bool nearPlayer, long pass, uint botId, int divider)
+    {
+        return nearPlayer || divider <= 1 || (pass + botId) % divider == 0;
+    }
+
+    /// <summary>
+    /// Notes for every bot whether a player is near it
+    /// </summary>
+    private void UpdateNearPlayer()
+    {
+        var range = Config.IdleDistance;
+        var players = Config.IdleThinkDivider > 1
+            ? WorldManager.Instance.GetAllCharacters().Where(player => !IsBot(player)).ToList()
+            : null;
+
+        foreach (var bot in _bots.Values)
+        {
+            var character = bot.Character;
+            if (character == null)
+                continue;
+
+            if (players == null)
+            {
+                bot.NearPlayer = true;
+                continue;
+            }
+
+            var near = false;
+            var position = character.Transform.World.Position;
+            foreach (var player in players)
+            {
+                if (player.Transform.InstanceId != character.Transform.InstanceId)
+                    continue;
+
+                var other = player.Transform.World.Position;
+                var dx = other.X - position.X;
+                var dy = other.Y - position.Y;
+                if (dx * dx + dy * dy <= range * range)
+                {
+                    near = true;
+                    break;
+                }
+            }
+
+            // A bot in a player's party is watched from anywhere, its health bar is on that player's screen
+            bot.NearPlayer = near || bot.Social.Leader != null;
+        }
     }
 
     /// <summary>
@@ -904,9 +959,13 @@ public class BotManager : Singleton<BotManager>
             return;
 
         var started = Stopwatch.GetTimestamp();
+        var pass = _brainPass++;
+        var divider = Config.IdleThinkDivider;
         foreach (var bot in _bots.Values)
         {
             if (!bot.IsOnline || bot.IsLeaving)
+                continue;
+            if (!ThinksThisPass(bot.NearPlayer, pass, bot.CharacterId, divider))
                 continue;
 
             try
