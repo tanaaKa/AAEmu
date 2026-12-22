@@ -303,7 +303,8 @@ public class BotCmd : ICommand
             $"Sprints: {BotBrain.Sprints} ({BotBrain.SprintSkillInfo}). Chat: {BotChatter.Diagnostics}. Questions: {BotKnowledge.Diagnostics}. " +
             $"Auction house: {BotTrader.Diagnostics}. Mounts: {BotRider.Diagnostics}. " +
             $"Population: target {AAEmu.Game.Models.AppConfiguration.Instance.Bots.TargetPopulation}, {manager.SeedBacklogCount} still to make, online limit {AAEmu.Game.Models.AppConfiguration.Instance.Bots.OnlineTarget}, {manager.SessionsEnded} sessions ended. " +
-            $"Tick cost: movement {manager.MoveTickMs:F1} ms of 100, decisions {manager.BrainTickMs:F1} ms of 250");
+            $"Tick cost: movement {manager.MoveTickMs:F1} ms of 100, decisions {manager.BrainTickMs:F1} ms of 250" +
+            (manager.StuckLoops == null ? "" : $". STUCK: {manager.StuckLoops}"));
         foreach (var bot in bots)
         {
             var botCharacter = bot.Character;

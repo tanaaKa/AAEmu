@@ -77,6 +77,86 @@ public class BotManager : Singleton<BotManager>
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
+    /// <summary>
+    /// Notes what one of the three bot loops is busy with, so a loop that never comes back can be named
+    /// </summary>
+    private sealed class LoopWatch(string name)
+    {
+        private long _started;
+        private volatile string _at;
+        private DateTime _nextReport;
+
+        public void Enter(string at)
+        {
+            _at = at;
+            Interlocked.Exchange(ref _started, Stopwatch.GetTimestamp());
+        }
+
+        public void At(string at) => _at = at;
+
+        public void Leave() => Interlocked.Exchange(ref _started, 0);
+
+        /// <summary>Null while the loop is idle or has been busy for less than the limit</summary>
+        public string Stuck(TimeSpan limit)
+        {
+            var started = Interlocked.Read(ref _started);
+            if (started == 0)
+                return null;
+            var busy = Stopwatch.GetElapsedTime(started);
+            return busy < limit ? null : $"{name} busy for {busy.TotalSeconds:F0} s at: {_at}";
+        }
+
+        public bool ShouldReport(DateTime now)
+        {
+            if (now < _nextReport)
+                return false;
+            _nextReport = now + TimeSpan.FromMinutes(1);
+            return true;
+        }
+    }
+
+    private static readonly TimeSpan s_stuckAfter = TimeSpan.FromSeconds(5);
+    private readonly LoopWatch _tickWatch = new("upkeep loop");
+    private readonly LoopWatch _moveWatch = new("movement loop");
+    private readonly LoopWatch _brainWatch = new("decision loop");
+    private Timer _watchdog;
+
+    /// <summary>
+    /// Which bot loops have not come back for several seconds and where they are, or null when all three are running
+    /// </summary>
+    public string StuckLoops
+    {
+        get
+        {
+            var stuck = new[] { _tickWatch, _moveWatch, _brainWatch }
+                .Select(watch => watch.Stuck(s_stuckAfter))
+                .Where(text => text != null)
+                .ToList();
+            return stuck.Count == 0 ? null : string.Join("; ", stuck);
+        }
+    }
+
+    /// <summary>
+    /// Runs on a timer of its own, so it still reports when all three loops hang
+    /// </summary>
+    private void CheckLoops(object state)
+    {
+        try
+        {
+            var now = DateTime.UtcNow;
+            foreach (var watch in new[] { _tickWatch, _moveWatch, _brainWatch })
+            {
+                var stuck = watch.Stuck(s_stuckAfter);
+                if (stuck != null && watch.ShouldReport(now))
+                    Logger.Error($"Bot {stuck}. Bots stand still until it returns. A stack dump of the server process shows why: dotnet-stack report -p {Environment.ProcessId}");
+            }
+        }
+        catch (Exception e)
+        {
+            Logger.Error(e, "Bot loop check failed");
+        }
+    }
+
     public bool Enabled => Config.Enabled;
 
     /// <summary>
@@ -91,6 +171,7 @@ public class BotManager : Singleton<BotManager>
             _initialized = true;
         }
 
+        _watchdog = new Timer(CheckLoops, null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5));
         TickManager.Instance.OnTick.Subscribe(Tick, TimeSpan.FromSeconds(1), true);
         TickManager.Instance.OnTick.Subscribe(MoveTick, TimeSpan.FromMilliseconds(MoveTickMilliseconds), true);
         TickManager.Instance.OnTick.Subscribe(BrainTick, TimeSpan.FromMilliseconds(BrainTickMilliseconds), true);
@@ -399,13 +480,25 @@ public class BotManager : Singleton<BotManager>
             return;
 
         var now = DateTime.UtcNow;
-        KeepAlive(now);
-        UpdateNearPlayer();
-        ProcessLoginQueue();
-        if (_autoLoginDone)
+        _tickWatch.Enter("keep-alive");
+        try
         {
-            SeedBacklog();
-            RotateSessions(now);
+            KeepAlive(now);
+            _tickWatch.At("looking for players near bots");
+            UpdateNearPlayer();
+            _tickWatch.At("login queue");
+            ProcessLoginQueue();
+            if (_autoLoginDone)
+            {
+                _tickWatch.At("making new bots");
+                SeedBacklog();
+                _tickWatch.At("session rotation");
+                RotateSessions(now);
+            }
+        }
+        finally
+        {
+            _tickWatch.Leave();
         }
 
         if (_autoLoginDone || !WorldsReady())
@@ -635,6 +728,7 @@ public class BotManager : Singleton<BotManager>
             if (bot.Connection != null || !_bots.ContainsKey(bot.Name))
                 continue;
 
+            _tickWatch.At($"logging in {bot.Name}");
             if (!Login(bot, out var error))
             {
                 Logger.Warn($"Queued login of bot {bot.Name} failed: {error}");
@@ -761,6 +855,7 @@ public class BotManager : Singleton<BotManager>
             position.Y += MathF.Sin(angle) * distance;
 
             var botAbility = ability ?? s_combatAbilities[random.Next(s_combatAbilities.Length)];
+            _tickWatch.At($"creating {name}");
             if (!Create(name, look, botAbility, position, out var bot, out error))
                 break;
 
@@ -919,6 +1014,7 @@ public class BotManager : Singleton<BotManager>
 
         var started = Stopwatch.GetTimestamp();
         var seconds = (float)delta.TotalSeconds;
+        _moveWatch.Enter("start");
         foreach (var bot in _bots.Values)
         {
             if (!bot.IsOnline || bot.IsLeaving)
@@ -926,6 +1022,7 @@ public class BotManager : Singleton<BotManager>
 
             try
             {
+                _moveWatch.At(bot.Name);
                 bot.Mover.Update(seconds);
             }
             catch (Exception e)
@@ -935,6 +1032,7 @@ public class BotManager : Singleton<BotManager>
             }
         }
 
+        _moveWatch.Leave();
         MoveTickMs = Smooth(MoveTickMs, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
@@ -961,6 +1059,7 @@ public class BotManager : Singleton<BotManager>
         var started = Stopwatch.GetTimestamp();
         var pass = _brainPass++;
         var divider = Config.IdleThinkDivider;
+        _brainWatch.Enter("start");
         foreach (var bot in _bots.Values)
         {
             if (!bot.IsOnline || bot.IsLeaving)
@@ -970,6 +1069,7 @@ public class BotManager : Singleton<BotManager>
 
             try
             {
+                _brainWatch.At($"{bot.Name} ({bot.Brain.Activity})");
                 bot.Brain.Update();
             }
             catch (Exception e)
@@ -980,6 +1080,7 @@ public class BotManager : Singleton<BotManager>
             }
         }
 
+        _brainWatch.Leave();
         BrainTickMs = Smooth(BrainTickMs, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
