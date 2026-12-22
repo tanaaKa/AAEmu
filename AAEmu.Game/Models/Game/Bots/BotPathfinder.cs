@@ -39,6 +39,9 @@ public static class BotPathfinder
     /// <summary>Searches whose route wandered so far off that walking straight was better</summary>
     public static long Detours { get; private set; }
 
+    /// <summary>Legs of a long walk that were thrown away because they led back or sideways</summary>
+    public static long Backtracks { get; set; }
+
     /// <summary>Searches that ended in an exception</summary>
     public static long Errors { get; private set; }
 

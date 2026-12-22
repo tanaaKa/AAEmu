@@ -55,6 +55,9 @@ public class BotMover(Bot bot)
     /// <summary>Shortest time between two searches for the same moving destination</summary>
     private static readonly TimeSpan s_pathRefresh = TimeSpan.FromSeconds(1.5);
 
+    /// <summary>A leg of a long walk has to bring the bot at least this much nearer to its destination, in meters</summary>
+    private const float LegMinGain = 10f;
+
     /// <summary>After a search found nothing the bot walks straight for this long before it searches again</summary>
     private static readonly TimeSpan s_pathRetry = TimeSpan.FromSeconds(10);
 
@@ -405,6 +408,15 @@ public class BotMover(Bot bot)
             }
 
             _path = BotPathfinder.Find(character, searchGoal, !_pathIsLeg);
+
+            // Where the navigation data ends, the walkable spot nearest to the end of a leg lies behind the bot.
+            // Following such a leg and then walking on would take the bot back and forth over the same few meters.
+            if (_pathIsLeg && _path != null && !BotSteering.LegMakesProgress(position, _destination, _path, LegMinGain))
+            {
+                BotPathfinder.Backtracks++;
+                _path = null;
+            }
+
             _pathGoal = _destination;
             _pathSearchedAt = now;
             if (_path == null)

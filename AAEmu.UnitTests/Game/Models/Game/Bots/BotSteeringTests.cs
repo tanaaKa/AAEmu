@@ -97,6 +97,31 @@ public class BotSteeringTests
     }
 
     [Test]
+    public async Task LegMakesProgress_LegTowardsTheDestination_IsAccepted()
+    {
+        JVector[] path = [new(30, 10, 0), new(75, 5, 0)];
+
+        await Assert.That(BotSteering.LegMakesProgress(new JVector(0, 0, 0), new JVector(500, 0, 0), path, 10f)).IsTrue();
+    }
+
+    [Test]
+    public async Task LegMakesProgress_LegThatEndsBehindOrBesideTheBot_IsRejected()
+    {
+        JVector[] back = [new(-6, 2, 0)];
+        JVector[] aside = [new(3, 8, 0)];
+
+        await Assert.That(BotSteering.LegMakesProgress(new JVector(0, 0, 0), new JVector(500, 0, 0), back, 10f)).IsFalse();
+        await Assert.That(BotSteering.LegMakesProgress(new JVector(0, 0, 0), new JVector(500, 0, 0), aside, 10f)).IsFalse();
+    }
+
+    [Test]
+    public async Task LegMakesProgress_NoWaypoints_IsRejected()
+    {
+        await Assert.That(BotSteering.LegMakesProgress(new JVector(0, 0, 0), new JVector(500, 0, 0), [], 10f)).IsFalse();
+        await Assert.That(BotSteering.LegMakesProgress(new JVector(0, 0, 0), new JVector(500, 0, 0), null, 10f)).IsFalse();
+    }
+
+    [Test]
     public async Task IsReasonablePath_NoWaypoints_IsRejected()
     {
         await Assert.That(BotSteering.IsReasonablePath(new JVector(0, 0, 0), new JVector(100, 0, 0), [])).IsFalse();

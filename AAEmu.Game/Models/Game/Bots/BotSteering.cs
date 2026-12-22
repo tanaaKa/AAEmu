@@ -94,6 +94,25 @@ public static class BotSteering
     }
 
     /// <summary>
+    /// True when one leg of a long walk is worth following, which it is when it ends clearly nearer to the destination
+    /// than where the bot stands. A leg that ends beside or behind the bot would only be walked back from again.
+    /// </summary>
+    /// <param name="from">Where the bot stands</param>
+    /// <param name="destination">Where the whole walk ends</param>
+    /// <param name="path">The route of the leg</param>
+    /// <param name="minGain">How many meters nearer the leg has to bring the bot</param>
+    public static bool LegMakesProgress(JVector from, JVector destination, IReadOnlyCollection<JVector> path, float minGain)
+    {
+        if (path == null || path.Count == 0)
+            return false;
+
+        var end = path.Last();
+        var before = MathF.Sqrt(MathF.Pow(destination.X - from.X, 2) + MathF.Pow(destination.Y - from.Y, 2));
+        var after = MathF.Sqrt(MathF.Pow(destination.X - end.X, 2) + MathF.Pow(destination.Y - end.Y, 2));
+        return before - after >= minGain;
+    }
+
+    /// <summary>
     /// Smallest angle between two facings, both in 1/128ths of a full turn as the movement packet stores them
     /// </summary>
     /// <returns>0 to 64</returns>

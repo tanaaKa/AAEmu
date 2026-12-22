@@ -322,7 +322,7 @@ public class BotCmd : ICommand
         CommandManager.SendNormalText(this, messageOutput,
             $"{bots.Count(b => b.IsOnline)} of {bots.Count} bots online, {manager.QueuedLogins} waiting to log in. " +
             $"Route searches: {BotPathfinder.Searches}, without a route: {BotPathfinder.Failures} " +
-            $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, error {BotPathfinder.Errors}).");
+            $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, led back {BotPathfinder.Backtracks}, error {BotPathfinder.Errors}).");
         CommandManager.SendNormalText(this, messageOutput,
             $"Quests: {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known, {BotQuester.MovedOn} moves to a new area.");
         CommandManager.SendNormalText(this, messageOutput, $"Nodes gathered: {BotGatherer.Gathered} ({BotGatherer.Diagnostics}).");
