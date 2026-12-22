@@ -83,6 +83,11 @@ public class SkillCastUnitTarget : SkillCastTarget
 
 public class SkillCastPositionTarget : SkillCastTarget
 {
+    public SkillCastPositionTarget()
+    {
+        Type = SkillCastTargetType.Position;
+    }
+
     public float PosX { get; set; }
     public float PosY { get; set; }
     public float PosZ { get; set; }
@@ -116,6 +121,11 @@ public class SkillCastPositionTarget : SkillCastTarget
 
 public class SkillCastPosition2Target : SkillCastTarget
 {
+    public SkillCastPosition2Target()
+    {
+        Type = SkillCastTargetType.Position2;
+    }
+
     public float PosX { get; set; }
     public float PosY { get; set; }
     public float PosZ { get; set; }
@@ -162,6 +172,11 @@ public class SkillCastPosition2Target : SkillCastTarget
 
 public class SkillCastItemTarget : SkillCastTarget
 {
+    public SkillCastItemTarget()
+    {
+        Type = SkillCastTargetType.Item;
+    }
+
     public ulong Id { get; set; }
     public uint Type1 { get; set; }
     public byte Type2 { get; set; }
@@ -189,6 +204,11 @@ public class SkillCastItemTarget : SkillCastTarget
 
 public class SkillCastDoodadTarget : SkillCastTarget
 {
+    public SkillCastDoodadTarget()
+    {
+        Type = SkillCastTargetType.Doodad;
+    }
+
     public override void Read(PacketStream stream)
     {
         ObjId = stream.ReadBc();
@@ -204,6 +224,11 @@ public class SkillCastDoodadTarget : SkillCastTarget
 
 public class SkillCastPosition3Target : SkillCastTarget
 {
+    public SkillCastPosition3Target()
+    {
+        Type = SkillCastTargetType.Position3;
+    }
+
     public float PosX { get; set; }
     public float PosY { get; set; }
     public float PosZ { get; set; }
