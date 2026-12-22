@@ -494,5 +494,8 @@ public static class Program
     {
         var exceptionStr = e.ExceptionObject.ToString();
         Logger.Fatal(exceptionStr);
+
+        // The log targets write in the background, and the process ends before they get to this line
+        LogManager.Flush(TimeSpan.FromSeconds(5));
     }
 }
