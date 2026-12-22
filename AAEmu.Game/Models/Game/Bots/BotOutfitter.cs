@@ -1,0 +1,235 @@
+﻿using AAEmu.Game.Core.Managers;
+using AAEmu.Game.Core.Packets.C2G;
+using AAEmu.Game.Models.Game.Char;
+using AAEmu.Game.Models.Game.Items;
+using AAEmu.Game.Models.Game.Items.Templates;
+using AAEmu.Game.Models.Game.Quests.Templates;
+
+using NLog;
+
+namespace AAEmu.Game.Models.Game.Bots;
+
+/// <summary>
+/// Looks after what a bot carries: puts on better armor and weapons it picked up, and throws out the cheapest
+/// things when the bag is nearly full. A full bag would stop loot and quest rewards.
+/// Both go through the packets a client sends for dragging and destroying an item.
+/// </summary>
+public class BotOutfitter(Bot bot)
+{
+    private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
+
+    private static readonly TimeSpan s_interval = TimeSpan.FromSeconds(15);
+
+    /// <summary>Most items thrown out in one go, so a mistake in the rules cannot empty a bag at once</summary>
+    private const int MaxDestroyedPerPass = 10;
+
+    private DateTime _nextCheck;
+
+    private static BotsConfig Config => AppConfiguration.Instance.Bots;
+
+    /// <summary>Items put on by all bots since the server started, for the status line</summary>
+    public static int Equipped => s_equipped;
+
+    /// <summary>Item stacks thrown out by all bots since the server started, for the status line</summary>
+    public static int Destroyed => s_destroyed;
+
+    private static int s_equipped;
+    private static int s_destroyed;
+
+    /// <summary>
+    /// The equipment slot an armor piece goes in
+    /// </summary>
+    /// <param name="slotTypeId">Slot type of the armor's template</param>
+    /// <returns>Null for anything that is not one of the eight plain armor slots</returns>
+    public static EquipmentItemSlot? ArmorSlot(uint slotTypeId)
+    {
+        return (EquipmentItemSlotType)slotTypeId switch
+        {
+            EquipmentItemSlotType.Head => EquipmentItemSlot.Head,
+            EquipmentItemSlotType.Chest => EquipmentItemSlot.Chest,
+            EquipmentItemSlotType.Waist => EquipmentItemSlot.Waist,
+            EquipmentItemSlotType.Legs => EquipmentItemSlot.Legs,
+            EquipmentItemSlotType.Hands => EquipmentItemSlot.Hands,
+            EquipmentItemSlotType.Feet => EquipmentItemSlot.Feet,
+            EquipmentItemSlotType.Arms => EquipmentItemSlot.Arms,
+            EquipmentItemSlotType.Back => EquipmentItemSlot.Back,
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// True when an item of the same kind is better than the one worn: higher item level, or the same level in a higher grade
+    /// </summary>
+    public static bool IsUpgrade(int level, byte grade, int wornLevel, byte wornGrade)
+    {
+        return level > wornLevel || (level == wornLevel && grade > wornGrade);
+    }
+
+    /// <summary>
+    /// Which stacks to throw out to get a bag back to the wanted free space: the cheapest first
+    /// </summary>
+    /// <param name="stacks">The stacks that may be thrown out, with what a merchant would pay for each</param>
+    /// <param name="freeSlots">Free bag slots now</param>
+    /// <param name="wantedFreeSlots">Free bag slots to get to</param>
+    /// <param name="maxStacks">Most stacks to pick</param>
+    public static List<ulong> PickJunk(IEnumerable<(ulong ItemId, long Value)> stacks, int freeSlots, int wantedFreeSlots, int maxStacks)
+    {
+        var needed = Math.Min(wantedFreeSlots - freeSlots, maxStacks);
+        if (needed <= 0)
+            return [];
+
+        return stacks.OrderBy(stack => stack.Value).ThenBy(stack => stack.ItemId).Take(needed).Select(stack => stack.ItemId).ToList();
+    }
+
+    /// <summary>
+    /// Checks the bag every now and then. Called while the bot is not fighting.
+    /// </summary>
+    public void Update(Character character, DateTime now)
+    {
+        if (now < _nextCheck)
+            return;
+        _nextCheck = now + s_interval;
+
+        try
+        {
+            if (Config.ManageGear)
+                EquipUpgrades(character);
+            if (Config.CleanBags)
+                CleanBag(character);
+        }
+        catch (Exception e)
+        {
+            Logger.Warn(e, $"Bot {bot.Name} could not sort out its bag");
+        }
+    }
+
+    private void EquipUpgrades(Character character)
+    {
+        var inventory = character.Inventory;
+        foreach (var item in inventory.Bag.Items.ToList())
+        {
+            var template = item.Template;
+            if (template == null || template.LevelRequirement > character.Level)
+                continue;
+
+            EquipmentItemSlot? slot = null;
+            var worn = (Item)null;
+
+            if (template is ArmorTemplate armor && armor.WearableTemplate != null)
+            {
+                slot = ArmorSlot(armor.WearableTemplate.SlotTypeId);
+                if (slot == null)
+                    continue;
+
+                // Same armor type as what is worn there, a mage does not change into plate.
+                // An empty slot takes whatever fits.
+                worn = inventory.Equipment.GetItemBySlot((int)slot.Value);
+                if (worn != null && (worn.Template is not ArmorTemplate wornArmor
+                                     || wornArmor.WearableTemplate?.TypeId != armor.WearableTemplate.TypeId))
+                    continue;
+            }
+            else if (template is WeaponTemplate weapon && weapon.HoldableTemplate != null)
+            {
+                // Only the same kind of weapon as the one in hand, so skills and attack range stay what they were
+                worn = inventory.Equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand);
+                if (worn?.Template is not WeaponTemplate wornWeapon || wornWeapon.HoldableTemplate?.Id != weapon.HoldableTemplate.Id)
+                    continue;
+                slot = EquipmentItemSlot.Mainhand;
+            }
+
+            if (slot == null)
+                continue;
+            if (worn != null && !IsUpgrade(template.Level, item.Grade, worn.Template?.Level ?? 0, worn.Grade))
+                continue;
+
+            var itemId = item.Id;
+            var wornId = worn?.Id ?? 0;
+            var fromSlot = (byte)item.Slot;
+            var toSlot = (byte)slot.Value;
+            bot.Send<CSSwapItemsPacket>(stream =>
+            {
+                stream.Write(itemId);
+                stream.Write(wornId);
+                stream.Write((byte)SlotType.Inventory);
+                stream.Write(fromSlot);
+                stream.Write((byte)SlotType.Equipment);
+                stream.Write(toSlot);
+            });
+
+            if (inventory.Equipment.GetItemBySlot(toSlot)?.Id == itemId)
+            {
+                Interlocked.Increment(ref s_equipped);
+                Logger.Info($"Bot {bot.Name} put on {template.Name} ({template.Id}) in slot {slot.Value}");
+            }
+
+            // The bag changed under the loop, the rest waits for the next check
+            return;
+        }
+    }
+
+    private void CleanBag(Character character)
+    {
+        var bag = character.Inventory.Bag;
+        var free = bag.FreeSlotCount;
+        if (free >= Config.BagMinFreeSlots)
+            return;
+
+        var questItems = QuestItems(character);
+        var items = bag.Items.ToList();
+        var candidates = new List<(ulong ItemId, long Value)>();
+        foreach (var item in items)
+        {
+            var template = item.Template;
+
+            // Things a merchant will not buy are quest items, keys and the like
+            if (template == null || !template.Sellable || template.LootQuestId != 0 || questItems.Contains(template.Id))
+                continue;
+
+            candidates.Add((item.Id, (long)template.Refund * item.Count));
+        }
+
+        var junk = PickJunk(candidates, free, Config.BagMinFreeSlots * 2, MaxDestroyedPerPass);
+        foreach (var itemId in junk)
+        {
+            var item = items.First(i => i.Id == itemId);
+            var slot = (byte)item.Slot;
+            var count = item.Count;
+            bot.Send<CSDestroyItemPacket>(stream =>
+            {
+                stream.Write(itemId);
+                stream.Write((byte)SlotType.Inventory);
+                stream.Write(slot);
+                stream.Write(count);
+            });
+            Interlocked.Increment(ref s_destroyed);
+        }
+
+        if (junk.Count > 0)
+            Logger.Info($"Bot {bot.Name} threw out {junk.Count} item stacks, {bag.FreeSlotCount} bag slots free");
+    }
+
+    /// <summary>
+    /// Items the character's quests ask for or handed out
+    /// </summary>
+    private static HashSet<uint> QuestItems(Character character)
+    {
+        var result = new HashSet<uint>();
+        foreach (var quest in character.Quests.ActiveQuests.Values.ToList())
+        {
+            var template = QuestManager.Instance.GetTemplate(quest.TemplateId);
+            if (template == null)
+                continue;
+
+            foreach (var component in template.Components.Values)
+            {
+                foreach (var act in component.ActTemplates)
+                {
+                    if (act is IQuestActGenericItem { ItemId: > 0 } itemAct)
+                        result.Add(itemAct.ItemId);
+                }
+            }
+        }
+
+        return result;
+    }
+}

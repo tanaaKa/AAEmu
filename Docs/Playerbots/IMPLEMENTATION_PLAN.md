@@ -176,7 +176,7 @@ Guesses to check in a client:
 2. Search cost is unknown. Watch the movement tick cost in `/bot list` with 50 bots roaming.
 3. A high share of searches without a route means the navigation data is missing for that zone.
 
-### Phase 7 part 2, written 2026-12-21 (untested in game)
+### Phase 7 part 2, verified in game 2026-12-21
 
 Gathering and questing for bots that act on their own (`Grind` on). Order of what such a bot does when it is not fighting: finish the node it is gathering, then its quest, then roam its hunting ground. Between fights it may start on a wild node near it.
 
@@ -202,6 +202,38 @@ Guesses to check in a client:
 4. Quest NPCs of the enemy faction are only recognised on arrival.
 5. Reward choice is always the first option. Quest rewards are not equipped.
 6. A quest that cannot be finished costs a bot up to `QuestStallMinutes` before it is dropped.
+
+### Phase 7 part 3, written 2026-12-21 (untested in game)
+
+In-game result of part 2 (42 bots): 118 quests taken, 79 completed, 0 given up, 1858 quests usable. Two problems reported and fixed here, plus gear and bag upkeep as the next step.
+
+| Where | Change |
+| --- | --- |
+| `BotPathfinder.Find` | Every search failed (1479 of 1479). The check `ZoneBaiLoader.Count == 0` is true for the main world, which keeps navigation data per map cell. Check removed. Failures are now counted by reason: no data, none found, detour, error |
+| `BotMover.NextWaypoint` | A long walk is searched in legs of `PathLegLength` (80 m), because the A* cost grows fast with distance. A leg ends on the navigation point nearest to a point on the straight line |
+| `BotSocial` | Duels: reads `SCDuelChallengedPacket`, answers with `CSStartDuelPacket` (0 to accept, 507 to turn down), fights the challenger 3.5 s after accepting. Turns down when fighting, already in a duel, below `DuelMinHealthPercent`, or the challenger is over 30 m away |
+| `BotOutfitter` | Every 15 s out of combat: puts on a better item from the bag (`CSSwapItemsPacket`), then throws out the cheapest sellable stacks when fewer than `BagMinFreeSlots` are free (`CSDestroyItemPacket`, at most 10 per pass). Armor only of the type worn in that slot, weapons only of the kind in the main hand. Quest items and unsellable items are kept |
+
+Config under `Bots`: `PathLegLength` (80 m), `AcceptDuels` (true), `DuelMinHealthPercent` (50), `ManageGear` (true), `CleanBags` (true), `BagMinFreeSlots` (5).
+
+Guesses to check in a client:
+
+1. Route searches now really run. Their cost per search is unknown; watch the movement tick cost.
+2. "Nodes gathered" was 0 in the part 2 screenshot although gathering was reported working.
+3. Whether a bot's target is dropped cleanly when a duel ends.
+
+### Phase 7 part 4, written 2026-12-21 (untested in game)
+
+Skill rotations. The user asked for data from archeage.fandom.com; the site answers automated reads with HTTP 402, so nothing was taken from it. The table in `BotRotations` was first written from memory, then corrected on 2026-12-21 against the ten skill tree pages of wiki.aa-classic.com, which could be read. That wiki describes a later game version (it lists abyssal skills and skill variants), so names still have to be confirmed by the server's own count of matched names.
+
+| Where | Job |
+| --- | --- |
+| `BotRotations` | About 115 skills by English name with a use (attack, attack around self, self buff, self heal, never) and a priority |
+| `BotBrain.RefreshKit` | Matches the bot's learned skills to the table by `LocalizationManager.Get("skills", "name", id)`. The game data decides how a skill is aimed; a rule that cannot be aimed is dropped. Unlisted plain single-target attacks are still used, last |
+| `BotBrain.UseSkill` | Heal below `HealBelowPercent`, then buffs (at most every 25 s each), then attacks by priority. Skills are now also tried before the bot is in melee reach, so charges and ranged skills open the fight |
+| `/bot list` and log | `Bot rotations: N of M skill names found in the game data, not found: ...` once, at the first fight |
+
+Config under `Bots`: `UseRotations` (true), `HealBelowPercent` (50). Toggles and channeled skills are still not used.
 
 ## How it fits the existing server
 

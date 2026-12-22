@@ -60,6 +60,7 @@ public class BotMover(Bot bot)
     private JVector _pathGoal;
     private DateTime _pathSearchedAt;
     private DateTime _pathRetryAt;
+    private bool _pathIsLeg;
     private JVector _destination;
     private Character _followTarget;
     private Unit _chaseTarget;
@@ -270,13 +271,33 @@ public class BotMover(Bot bot)
             return null;
         }
 
+        while (_path is { Count: > 0 } && MathUtil.CalculateDistance(position, _path.Peek()) < WaypointReachedRange)
+            _path.Dequeue();
+
         var now = DateTime.UtcNow;
         var goalMoved = _path != null && MathUtil.CalculateDistance(_pathGoal, _destination) > PathGoalDrift;
-        var wantSearch = _path == null ? now >= _pathRetryAt : goalMoved && now - _pathSearchedAt > s_pathRefresh;
+        var legDone = _path is { Count: 0 } && _pathIsLeg;
+        var wantSearch = _path == null
+            ? now >= _pathRetryAt
+            : legDone || (goalMoved && now - _pathSearchedAt > s_pathRefresh);
 
         if (wantSearch && BotPathfinder.TryTakeBudget(Config.PathSearchesPerTick))
         {
-            _path = BotPathfinder.Find(character, _destination);
+            // A search gets slow fast with distance, so a long way is searched one leg at a time.
+            // The end of a leg is only a point in the right direction, the route ends on the walkable spot nearest to it.
+            var leg = MathF.Max(Config.PathLegLength, Config.PathMinDistance);
+            _pathIsLeg = distance > leg * 1.25f;
+            var searchGoal = _destination;
+            if (_pathIsLeg)
+            {
+                var part = leg / distance;
+                searchGoal = new JVector(
+                    position.X + (_destination.X - position.X) * part,
+                    position.Y + (_destination.Y - position.Y) * part,
+                    position.Z + (_destination.Z - position.Z) * part);
+            }
+
+            _path = BotPathfinder.Find(character, searchGoal, !_pathIsLeg);
             _pathGoal = _destination;
             _pathSearchedAt = now;
             if (_path == null)

@@ -256,6 +256,78 @@ public class BotQuestRulesTests
     }
 
     [Test]
+    [Arguments(true, false, false, 100, 5f, true)]
+    [Arguments(false, false, false, 100, 5f, false)]
+    [Arguments(true, true, false, 100, 5f, false)]
+    [Arguments(true, false, true, 100, 5f, false)]
+    [Arguments(true, false, false, 49, 5f, false)]
+    [Arguments(true, false, false, 100, 31f, false)]
+    public async Task ShouldAcceptDuel_BotState_TakesADuelOnlyWhenFreeHealthyAndNear(bool enabled, bool fighting, bool inDuel, int health, float distance, bool expected)
+    {
+        await Assert.That(BotSocial.ShouldAcceptDuel(enabled, fighting, inDuel, health, 50, distance)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(10, 1, 8, 3, true)]
+    [Arguments(8, 3, 8, 2, true)]
+    [Arguments(8, 2, 8, 2, false)]
+    [Arguments(7, 5, 8, 1, false)]
+    public async Task IsUpgrade_LevelAndGrade_HigherLevelWinsThenHigherGrade(int level, byte grade, int wornLevel, byte wornGrade, bool expected)
+    {
+        await Assert.That(BotOutfitter.IsUpgrade(level, grade, wornLevel, wornGrade)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task ArmorSlot_SlotType_MapsArmorAndNothingElse()
+    {
+        await Assert.That(BotOutfitter.ArmorSlot(1)).IsEqualTo(AAEmu.Game.Models.Game.Items.EquipmentItemSlot.Head);
+        await Assert.That(BotOutfitter.ArmorSlot(7)).IsEqualTo(AAEmu.Game.Models.Game.Items.EquipmentItemSlot.Feet);
+        await Assert.That(BotOutfitter.ArmorSlot(14)).IsNull();
+        await Assert.That(BotOutfitter.ArmorSlot(30)).IsNull();
+    }
+
+    [Test]
+    public async Task PickJunk_NearlyFullBag_ThrowsOutTheCheapestUntilThereIsRoom()
+    {
+        (ulong, long)[] stacks = [(1, 500), (2, 10), (3, 0), (4, 90)];
+
+        await Assert.That(BotOutfitter.PickJunk(stacks, 3, 5, 10)).IsEquivalentTo(new ulong[] { 3, 2 });
+        await Assert.That(BotOutfitter.PickJunk(stacks, 5, 5, 10)).IsEmpty();
+        await Assert.That(BotOutfitter.PickJunk(stacks, 0, 10, 1)).IsEquivalentTo(new ulong[] { 3 });
+    }
+
+    [Test]
+    [Arguments("Triple Slash", BotSkillUse.Attack)]
+    [Arguments("triple slash", BotSkillUse.Attack)]
+    [Arguments("Ollo’s Hammer", BotSkillUse.Attack)]
+    [Arguments("Whirlwind Slash", BotSkillUse.AttackNear)]
+    [Arguments("Thwart", BotSkillUse.SelfBuff)]
+    [Arguments("Antithesis", BotSkillUse.SelfHeal)]
+    [Arguments("Play Dead", BotSkillUse.Avoid)]
+    public async Task TryFind_KnownSkillName_GivesItsRuleWhateverTheSpelling(string name, BotSkillUse expected)
+    {
+        await Assert.That(BotRotations.TryFind(name, out var rule)).IsTrue();
+        await Assert.That(rule.Use).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("Some Skill From A Later Patch")]
+    [Arguments("")]
+    [Arguments(null)]
+    public async Task TryFind_UnknownSkillName_FindsNothing(string name)
+    {
+        await Assert.That(BotRotations.TryFind(name, out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task Rules_Table_HasNoSkillListedTwice()
+    {
+        var names = BotRotations.Rules.Select(rule => rule.Name.ToLowerInvariant()).ToList();
+
+        await Assert.That(names.Distinct().Count()).IsEqualTo(names.Count);
+    }
+
+    [Test]
     public async Task ApproachPoint_AlreadyCloseEnough_StaysWhereItIs()
     {
         var from = new JVector(1, 1, 5);

@@ -10,9 +10,6 @@ namespace AAEmu.Game.Scripts.Commands;
 
 public class BotCmd : ICommand
 {
-    /// <summary>Most bots one populate command may create, each one is a few database writes on the command's thread</summary>
-    private const int MaxPopulatePerCommand = 50;
-
     public string[] CommandNames { get; set; } = ["bot", "bots"];
 
     public void OnLoad()
@@ -193,9 +190,19 @@ public class BotCmd : ICommand
 
     private void Populate(BotManager manager, Character character, string countText, string abilityName, IMessageOutput messageOutput)
     {
-        if (!int.TryParse(countText, out var count) || count < 1 || count > MaxPopulatePerCommand)
+        // The only ceiling is the configured bot limit. Logins are queued, so a large number does not arrive all at once.
+        var maxBots = AAEmu.Game.Models.AppConfiguration.Instance.Bots.MaxBots;
+        var room = maxBots - manager.GetBots().Count;
+        if (!int.TryParse(countText, out var count) || count < 1)
         {
-            CommandManager.SendErrorText(this, messageOutput, $"Give a number of bots from 1 to {MaxPopulatePerCommand}");
+            CommandManager.SendErrorText(this, messageOutput, "Give a number of bots, 1 or more");
+            return;
+        }
+
+        if (count > room)
+        {
+            CommandManager.SendErrorText(this, messageOutput,
+                $"There is room for {Math.Max(room, 0)} more bots: {manager.GetBots().Count} exist and the server's Bots.MaxBots is {maxBots}");
             return;
         }
 
@@ -231,8 +238,11 @@ public class BotCmd : ICommand
 
         CommandManager.SendNormalText(this, messageOutput,
             $"{bots.Count(b => b.IsOnline)} of {bots.Count} bots online, {manager.QueuedLogins} waiting to log in. " +
-            $"Route searches: {BotPathfinder.Searches}, without a route: {BotPathfinder.Failures}. " +
+            $"Route searches: {BotPathfinder.Searches}, without a route: {BotPathfinder.Failures} " +
+            $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, error {BotPathfinder.Errors}). " +
             $"Quests: {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known. Nodes gathered: {BotGatherer.Gathered}. " +
+            $"Items put on: {BotOutfitter.Equipped}, stacks thrown out: {BotOutfitter.Destroyed}. " +
+            $"Skill rules matched: {(BotBrain.RotationRulesMatched < 0 ? "not checked yet" : BotBrain.RotationRulesMatched.ToString())} of {BotRotations.Rules.Count}. " +
             $"Tick cost: movement {manager.MoveTickMs:F1} ms of 100, decisions {manager.BrainTickMs:F1} ms of 250");
         foreach (var bot in bots)
         {

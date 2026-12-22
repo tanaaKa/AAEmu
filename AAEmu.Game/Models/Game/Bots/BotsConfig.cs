@@ -88,6 +88,12 @@ namespace AAEmu.Game.Models.Game.Bots
         public int PathSearchesPerTick { get; set; } = 2;
 
         /// <summary>
+        /// A long walk is searched in legs of this length in meters, one after the other.
+        /// Shorter legs cost less per search and give worse routes around large obstacles.
+        /// </summary>
+        public float PathLegLength { get; set; } = 80f;
+
+        /// <summary>
         /// How far around itself a grinding bot looks for NPCs to attack, in meters
         /// </summary>
         public float GrindRadius { get; set; } = 50f;
@@ -128,6 +134,17 @@ namespace AAEmu.Game.Models.Game.Bots
         public bool ChatReplies { get; set; } = true;
 
         /// <summary>
+        /// Bots take a duel when challenged, unless they are fighting, hurt, or the challenger is far away.
+        /// When false every challenge is turned down.
+        /// </summary>
+        public bool AcceptDuels { get; set; } = true;
+
+        /// <summary>
+        /// A bot below this health percentage turns a duel down
+        /// </summary>
+        public int DuelMinHealthPercent { get; set; } = 50;
+
+        /// <summary>
         /// Bots take the loot of what they kill
         /// </summary>
         public bool Loot { get; set; } = true;
@@ -136,6 +153,17 @@ namespace AAEmu.Game.Models.Game.Bots
         /// Bots spend their skill points when they level up
         /// </summary>
         public bool LearnSkills { get; set; } = true;
+
+        /// <summary>
+        /// Bots use their skills by the hand-written table in BotRotations: heals when hurt, buffs, attacks in a set order,
+        /// and some skills never. When false they use any plain single-target attack that is ready, as before.
+        /// </summary>
+        public bool UseRotations { get; set; } = true;
+
+        /// <summary>
+        /// A bot below this health percentage uses its self heals
+        /// </summary>
+        public int HealBelowPercent { get; set; } = 50;
 
         /// <summary>
         /// A grinding bot stops picking new fights when its health drops below this percentage
@@ -194,5 +222,21 @@ namespace AAEmu.Game.Models.Game.Bots
         /// Without this bots only gather with the labor their account regenerates.
         /// </summary>
         public bool FreeLabor { get; set; } = true;
+
+        /// <summary>
+        /// Bots put on armor and weapons from their bag that are better than what they wear.
+        /// Armor only of the type already worn in that slot, weapons only of the kind already in hand.
+        /// </summary>
+        public bool ManageGear { get; set; } = true;
+
+        /// <summary>
+        /// Bots throw out the cheapest sellable things in their bag when it is nearly full
+        /// </summary>
+        public bool CleanBags { get; set; } = true;
+
+        /// <summary>
+        /// A bag with fewer free slots than this is cleaned, up to twice this many free slots
+        /// </summary>
+        public int BagMinFreeSlots { get; set; } = 5;
     }
 }

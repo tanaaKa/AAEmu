@@ -5,6 +5,7 @@ using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Network.Game;
 using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.Core.Packets.G2C;
+using AAEmu.Game.Models.Game;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Chat;
 using AAEmu.Game.Models.Game.Team;
@@ -29,6 +30,8 @@ public class BotSocial(Bot bot)
     private Character _leader;
     private bool _assist = true;
     private int _ticksUntilLeaderCheck;
+    private Character _duelOpponent;
+    private DateTime _duelFightAt;
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
@@ -43,7 +46,7 @@ public class BotSocial(Bot bot)
     /// </summary>
     public void Receive(GamePacket packet)
     {
-        if (packet is not (SCAskToJoinTeamPacket or SCChatMessagePacket))
+        if (packet is not (SCAskToJoinTeamPacket or SCChatMessagePacket or SCDuelChallengedPacket))
             return;
         if (_inbox.Count < MaxInbox)
             _inbox.Enqueue(packet);
@@ -57,6 +60,7 @@ public class BotSocial(Bot bot)
         _inbox.Clear();
         _leader = null;
         _assist = true;
+        _duelOpponent = null;
     }
 
     /// <summary>
@@ -72,12 +76,17 @@ public class BotSocial(Bot bot)
             UpdateLeader(character);
         }
 
+        UpdateDuel(character);
+
         while (_inbox.TryDequeue(out var packet))
         {
             switch (packet)
             {
                 case SCAskToJoinTeamPacket:
                     AnswerInvite(character);
+                    break;
+                case SCDuelChallengedPacket challenge:
+                    AnswerDuel(character, challenge);
                     break;
                 case SCChatMessagePacket chat:
                     HandleChat(character, chat);
@@ -126,6 +135,79 @@ public class BotSocial(Bot bot)
             bot.Mover.Stop();
             Logger.Info($"Bot {bot.Name} is no longer in a player's party");
         }
+    }
+
+    /// <summary>
+    /// How far away a challenger may stand for a bot to take the duel, in meters
+    /// </summary>
+    public const float DuelRange = 30f;
+
+    /// <summary>
+    /// Whether a bot takes a duel. It turns down a challenge when it is busy fighting, hurt, or the challenger is not nearby.
+    /// </summary>
+    public static bool ShouldAcceptDuel(bool enabled, bool fighting, bool inDuel, int healthPercent, int minHealthPercent, float distance)
+    {
+        return enabled && !fighting && !inDuel && healthPercent >= minHealthPercent && distance <= DuelRange;
+    }
+
+    private void AnswerDuel(Character character, SCDuelChallengedPacket challenge)
+    {
+        uint challengerId;
+        try
+        {
+            // The packet keeps who challenged to itself, so it is written out and read back the way a client would
+            challengerId = new PacketStream(challenge.Write(new PacketStream()).GetBytes()).ReadUInt32();
+        }
+        catch (Exception e)
+        {
+            Logger.Debug(e, $"Bot {bot.Name} could not read a duel challenge");
+            return;
+        }
+
+        var challenger = WorldManager.Instance.GetCharacterById(challengerId);
+        var distance = challenger != null && challenger.Transform.InstanceId == character.Transform.InstanceId
+            ? character.GetDistanceTo(challenger)
+            : float.MaxValue;
+        var fighting = bot.Brain.Target != null || character.IsInBattle;
+        var accept = ShouldAcceptDuel(Config.AcceptDuels, fighting, character.IsInDuel || _duelOpponent != null,
+            character.Hpp, Config.DuelMinHealthPercent, distance);
+
+        // The answer a client gives: no error to accept, "target rejected duel" to turn it down
+        var answer = accept ? (short)0 : (short)ErrorMessageType.TargetRejectedDuel;
+        bot.Send<CSStartDuelPacket>(stream =>
+        {
+            stream.Write(challengerId);
+            stream.Write(answer);
+        });
+
+        Logger.Info($"Bot {bot.Name} {(accept ? "accepted" : "turned down")} a duel with {challenger?.Name ?? challengerId.ToString()}");
+        if (!accept || !character.IsInDuel)
+            return;
+
+        // The server counts down three seconds before the fight is on
+        _duelOpponent = challenger;
+        _duelFightAt = DateTime.UtcNow.AddSeconds(3.5);
+        bot.Mover.Stop();
+    }
+
+    /// <summary>
+    /// Fights the duel the bot accepted, and lets go of it when it is over
+    /// </summary>
+    private void UpdateDuel(Character character)
+    {
+        var opponent = _duelOpponent;
+        if (opponent == null)
+            return;
+
+        if (!character.IsInDuel || opponent.ObjId == 0)
+        {
+            // Won, lost, or the other side walked away. The brain drops the target by itself once it is no longer hostile.
+            _duelOpponent = null;
+            return;
+        }
+
+        if (DateTime.UtcNow >= _duelFightAt && !ReferenceEquals(bot.Brain.Target, opponent))
+            bot.Brain.Attack(opponent);
     }
 
     private void AnswerInvite(Character character)

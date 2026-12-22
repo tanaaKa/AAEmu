@@ -37,6 +37,14 @@ public class BotBrain(Bot bot)
     /// <summary>A skill the server refused is left alone for this long, so a skill the bot cannot use is not retried every tick</summary>
     private static readonly TimeSpan s_skillBackoff = TimeSpan.FromSeconds(4);
 
+    /// <summary>An enemy this close is hit by skills that strike around the bot, in meters</summary>
+    private const float NearAttackReach = 4f;
+
+    private static int s_coverageReported;
+
+    /// <summary>How many lines of the rotation table matched a skill name in the game data, -1 before the first fight</summary>
+    public static int RotationRulesMatched { get; private set; } = -1;
+
     /// <summary>Wait between a kill and picking up its loot, the loot is created just after the death</summary>
     private static readonly TimeSpan s_lootDelay = TimeSpan.FromSeconds(1.5);
 
@@ -45,9 +53,15 @@ public class BotBrain(Bot bot)
 
     private readonly object _lock = new();
     private readonly Dictionary<uint, DateTime> _skillBackoffUntil = [];
+
+    /// <summary>When each self buff may be cast again. Kept across fights, unlike the backoff of refused skills.</summary>
+    private readonly Dictionary<uint, DateTime> _buffReadyAt = [];
     private readonly List<(Unit Corpse, DateTime At)> _lootQueue = [];
     private readonly BotQuester _quester = new(bot);
     private readonly BotGatherer _gatherer = new(bot);
+    private readonly BotOutfitter _outfitter = new(bot);
+    private readonly List<(Skills.Templates.SkillTemplate Template, BotSkillUse Use, int Priority, int RecastSeconds)> _kit = [];
+    private int _kitSkillCount = -1;
     private Unit _target;
     private DateTime _nextScan;
     private DateTime _diedAt;
@@ -131,6 +145,8 @@ public class BotBrain(Bot bot)
         _diedAt = default;
         _resting = false;
         _skillsLearnedAtLevel = -1;
+        _kitSkillCount = -1;
+        _buffReadyAt.Clear();
         _home = null;
         _autonomous = false;
         _questBusy = false;
@@ -176,6 +192,7 @@ public class BotBrain(Bot bot)
                 _nextScan = now + s_scanInterval;
                 LearnSkills(character);
                 UpdateResting(character);
+                _outfitter.Update(character, now);
 
                 // Between two fights is when a player picks the herb next to the corpse. A bot that found a node
                 // holds off on the next fight, otherwise it would never get to gather where mobs are plenty.
@@ -381,12 +398,16 @@ public class BotBrain(Bot bot)
         bot.Mover.Chase(target, BotSteering.ChaseRange(attackRange));
 
         var distance = character.GetDistanceTo(target);
-        if (distance > attackRange)
-            return;
-
         var caster = new SkillCasterUnit(character.ObjId);
         var castTarget = new SkillCastUnitTarget(target.ObjId);
         var skillObject = SkillObject.GetByType(SkillObjectType.None);
+
+        if (distance > attackRange)
+        {
+            // Not in reach for a swing yet, but a ranged skill or a charge may already be
+            UseSkill(character, caster, castTarget, skillObject, distance, attackRange, now);
+            return;
+        }
 
         if (!character.IsAutoAttack && character.AutoAttackTask == null)
         {
@@ -404,7 +425,8 @@ public class BotBrain(Bot bot)
     }
 
     /// <summary>
-    /// Uses the first learned attack skill that is ready and in range
+    /// Uses the best skill that is ready: a heal when hurt, buffs as they come up, then attacks in the order
+    /// <see cref="BotRotations"/> gives for the bot's skill trees
     /// </summary>
     private void UseSkill(Character character, SkillCaster caster, SkillCastTarget castTarget, SkillObject skillObject,
         float distance, float attackRange, DateTime now)
@@ -412,29 +434,157 @@ public class BotBrain(Bot bot)
         if (character.SkillTask != null || character.GlobalCooldown >= now)
             return;
 
-        foreach (var learned in character.Skills.Skills.Values.ToList())
+        RefreshKit(character);
+        SkillCastTarget self = null;
+
+        foreach (var (template, use, _, recastSeconds) in _kit)
         {
-            var template = learned.Template;
-            if (template == null || !IsSimpleAttackSkill(template))
-                continue;
-            if (!BotSteering.InSkillRange(distance, template.MinRange, template.MaxRange, attackRange))
-                continue;
+            switch (use)
+            {
+                case BotSkillUse.Attack when !BotSteering.InSkillRange(distance, template.MinRange, template.MaxRange, attackRange):
+                case BotSkillUse.AttackNear when distance > NearAttackReach:
+                case BotSkillUse.SelfHeal when !BotRotations.NeedsHeal(character.Hpp, Config.HealBelowPercent):
+                    continue;
+            }
+
             if (template.CooldownTime > 0 && character.Cooldowns.CheckCooldown(template.Id))
                 continue;
             if (_skillBackoffUntil.TryGetValue(template.Id, out var until) && until > now)
                 continue;
+            if (use == BotSkillUse.SelfBuff && _buffReadyAt.TryGetValue(template.Id, out var readyAt) && readyAt > now)
+                continue;
 
+            var onEnemy = use == BotSkillUse.Attack;
+            self ??= new SkillCastUnitTarget(character.ObjId);
             var skill = new Skill(template, character);
-            var result = skill.Use(character, caster, castTarget, skillObject, false, out _);
+            var result = skill.Use(character, caster, onEnemy ? castTarget : self, skillObject, false, out _);
             if (result == SkillResult.Success)
+            {
+                // A buff without a cooldown of its own would otherwise be cast again and again
+                if (use == BotSkillUse.SelfBuff)
+                    _buffReadyAt[template.Id] = now + TimeSpan.FromSeconds(recastSeconds);
                 return;
+            }
 
             _skillBackoffUntil[template.Id] = now + s_skillBackoff;
         }
     }
 
     /// <summary>
-    /// Only skills aimed at one enemy are used for now. Ground targets, toggles and channels need more than a target id.
+    /// Works out which of the learned skills the bot uses and in what order. Done again whenever it learns a skill.
+    /// </summary>
+    private void RefreshKit(Character character)
+    {
+        var learned = character.Skills.Skills;
+        if (learned.Count == _kitSkillCount)
+            return;
+
+        _kitSkillCount = learned.Count;
+        _kit.Clear();
+        if (Config.UseRotations)
+            ReportRotationCoverage();
+
+        foreach (var skill in learned.Values.ToList())
+        {
+            var template = skill.Template;
+
+            // Toggles and channels need the bot to keep doing something, which it does not know how to yet
+            if (template == null || template.Id <= 4 || template.ToggleBuffId != 0 || template.ChannelingTime != 0)
+                continue;
+
+            if (Config.UseRotations && BotRotations.TryFind(SkillName(template.Id), out var rule))
+            {
+                if (rule.Use == BotSkillUse.Avoid)
+                    continue;
+
+                // The table says what a skill is for, the game data says how it is aimed. When the two disagree
+                // about an attack the data wins, and a skill that cannot be aimed either way is left out.
+                var use = rule.Use;
+                if (!CanAim(template, use))
+                {
+                    use = use switch
+                    {
+                        BotSkillUse.Attack => BotSkillUse.AttackNear,
+                        BotSkillUse.AttackNear => BotSkillUse.Attack,
+                        _ => BotSkillUse.Avoid
+                    };
+                    if (use == BotSkillUse.Avoid || !CanAim(template, use))
+                        continue;
+                }
+
+                _kit.Add((template, use, rule.Priority, rule.RecastSeconds));
+            }
+            else if (IsSimpleAttackSkill(template))
+            {
+                _kit.Add((template, BotSkillUse.Attack, BotRotations.UnlistedPriority, 0));
+            }
+        }
+
+        // Heals and buffs are looked at before attacks, each group in its own order
+        _kit.Sort((a, b) =>
+        {
+            var byUse = UseOrder(a.Use).CompareTo(UseOrder(b.Use));
+            if (byUse != 0)
+                return byUse;
+            var byPriority = a.Priority.CompareTo(b.Priority);
+            return byPriority != 0 ? byPriority : a.Template.Id.CompareTo(b.Template.Id);
+        });
+    }
+
+    private static int UseOrder(BotSkillUse use)
+    {
+        return use switch
+        {
+            BotSkillUse.SelfHeal => 0,
+            BotSkillUse.SelfBuff => 1,
+            _ => 2
+        };
+    }
+
+    private static string SkillName(uint skillId)
+    {
+        return LocalizationManager.Instance.Get("skills", "name", skillId);
+    }
+
+    /// <summary>
+    /// Whether the game data lets a skill be cast the way a rule wants it used
+    /// </summary>
+    private static bool CanAim(Skills.Templates.SkillTemplate template, BotSkillUse use)
+    {
+        return use switch
+        {
+            BotSkillUse.Attack => template.TargetSelection == SkillTargetSelection.Target
+                                  && template.TargetType is SkillTargetType.Hostile or SkillTargetType.AnyUnit or SkillTargetType.Others,
+            BotSkillUse.AttackNear => template.TargetSelection == SkillTargetSelection.Source || template.TargetType == SkillTargetType.Self,
+            BotSkillUse.SelfBuff or BotSkillUse.SelfHeal => template.TargetType is SkillTargetType.Self or SkillTargetType.Friendly
+                or SkillTargetType.Party or SkillTargetType.Raid or SkillTargetType.AnyUnit,
+            _ => false
+        };
+    }
+
+    /// <summary>
+    /// Logs once how much of the rotation table this server's skill data knows by name
+    /// </summary>
+    private static void ReportRotationCoverage()
+    {
+        if (Interlocked.Exchange(ref s_coverageReported, 1) != 0)
+            return;
+
+        var matched = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var template in SkillManager.Instance.GetSkillTemplates())
+        {
+            if (BotRotations.TryFind(SkillName(template.Id), out var rule))
+                matched.Add(rule.Name);
+        }
+
+        RotationRulesMatched = matched.Count;
+        var missing = BotRotations.Rules.Where(rule => !matched.Contains(rule.Name)).Select(rule => rule.Name).ToList();
+        Logger.Info($"Bot rotations: {matched.Count} of {BotRotations.Rules.Count} skill names found in the game data"
+                    + (missing.Count > 0 ? $", not found: {string.Join(", ", missing)}" : ""));
+    }
+
+    /// <summary>
+    /// Only skills aimed at one enemy are used without a rule. Ground targets, toggles and channels need more than a target id.
     /// </summary>
     private static bool IsSimpleAttackSkill(Skills.Templates.SkillTemplate template)
     {

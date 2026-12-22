@@ -28,7 +28,19 @@ public static class BotPathfinder
     /// <summary>
     /// Number of searches that gave no usable route
     /// </summary>
-    public static long Failures { get; private set; }
+    public static long Failures => NoData + NoRoute + Detours + Errors;
+
+    /// <summary>Searches that could not start: navigation data is switched off or not loaded for the world</summary>
+    public static long NoData { get; private set; }
+
+    /// <summary>Searches where the navigation data had no route to offer</summary>
+    public static long NoRoute { get; private set; }
+
+    /// <summary>Searches whose route wandered so far off that walking straight was better</summary>
+    public static long Detours { get; private set; }
+
+    /// <summary>Searches that ended in an exception</summary>
+    public static long Errors { get; private set; }
 
     /// <summary>
     /// A search is slow compared to a movement step, so only a few bots may search in the same tick.
@@ -54,17 +66,23 @@ public static class BotPathfinder
     /// <summary>
     /// Searches a route from where the character stands to a goal
     /// </summary>
-    /// <returns>Waypoints in walking order ending at the goal, or null when there is no navigation data or no sensible route</returns>
-    public static Queue<JVector> Find(Character character, JVector goal)
+    /// <param name="character">Who walks</param>
+    /// <param name="goal">Where to</param>
+    /// <param name="endAtGoal">True to end the route on the goal itself, false to end it on the navigation point nearest to it.
+    /// False is for a goal that is only a point on the way and may lie inside a wall.</param>
+    /// <returns>Waypoints in walking order, or null when there is no navigation data or no sensible route</returns>
+    public static Queue<JVector> Find(Character character, JVector goal, bool endAtGoal = true)
     {
         Searches++;
         try
         {
             var world = character.ParentWorld;
             var template = world?.Template;
-            if (template?.GeoData == null || template.ZoneBaiLoader.Count == 0 || !AppConfiguration.Instance.World.GeoDataMode)
+            // The main world keeps its navigation data per map cell and has no per-zone loaders,
+            // so an empty ZoneBaiLoader says nothing here. The search itself finds out whether a place is covered.
+            if (template?.GeoData == null || !AppConfiguration.Instance.World.GeoDataMode)
             {
-                Failures++;
+                NoData++;
                 return null;
             }
 
@@ -79,11 +97,12 @@ public static class BotPathfinder
             var raw = pathNode.FindPath(world, start, goal);
             if (raw == null || raw.Count == 0)
             {
-                Failures++;
+                NoRoute++;
                 return null;
             }
 
-            raw.Add(goal);
+            if (endAtGoal)
+                raw.Add(goal);
             var reduced = template.GeoData.ReducePath(raw, 10);
             var path = template.Floor != null ? template.Floor.ApplyPathWaypointZ(reduced) : reduced;
 
@@ -91,7 +110,7 @@ public static class BotPathfinder
             // A route that wanders far more than the straight line is such a leftover, walking straight looks better.
             if (!BotSteering.IsReasonablePath(start, goal, path))
             {
-                Failures++;
+                Detours++;
                 return null;
             }
 
@@ -99,8 +118,9 @@ public static class BotPathfinder
         }
         catch (Exception e)
         {
-            Failures++;
-            Logger.Debug(e, $"Route search failed for {character.Name}");
+            // The first few are worth a line in the log, after that the counter in the bot list is enough
+            if (Errors++ < 5)
+                Logger.Warn(e, $"Route search failed for {character.Name}");
             return null;
         }
     }
