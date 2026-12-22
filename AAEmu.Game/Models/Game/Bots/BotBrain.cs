@@ -106,6 +106,13 @@ public class BotBrain(Bot bot)
     private readonly BotGlider _glider = new(bot);
     private readonly BotDeaths _deaths = new(bot);
     private readonly BotConsumables _consumables = new(bot);
+    private readonly BotGearShopper _gearShopper = new(bot);
+    private readonly BotTraveller _levelTraveller = new(bot);
+    // Level of the mobs the bot has been fighting where it is, which tells it when it has outgrown the place
+    private float _areaLevel;
+    private int _areaSamples;
+    private JVector? _levelGoal;
+    private DateTime _nextLevelMoveAt;
     private readonly List<Buff> _goodBuffs = [];
     private readonly List<Buff> _badBuffs = [];
     private readonly List<Buff> _hiddenBuffs = [];
@@ -231,6 +238,12 @@ public class BotBrain(Bot bot)
         _safeHome = null;
         _deaths.Reset();
         _consumables.Reset();
+        _gearShopper.Reset();
+        _levelTraveller.Reset();
+        _levelGoal = null;
+        _areaLevel = 0f;
+        _areaSamples = 0;
+        _nextLevelMoveAt = default;
         _secondAttacker = null;
         _targetAdds = 0;
         _autonomous = false;
@@ -363,7 +376,7 @@ public class BotBrain(Bot bot)
 
                 // A bot that is eating or walking up to a merchant does nothing else meanwhile
                 Step("consumables");
-                if (!_consumables.Update(character, now, false))
+                if (!_consumables.Update(character, now, false) && !_gearShopper.Update(character, now))
                     Act(character, now);
                 Step("mount and sprint");
                 var mayRide = !_resting && !_gatherer.IsBusy && !character.IsInDuel && !character.IsInBattle && !_glider.IsAirborne
@@ -531,6 +544,14 @@ public class BotBrain(Bot bot)
             return;
         }
 
+        Step("level move");
+        if (MoveWithLevel(character, now))
+        {
+            // On the road the bot leaves mobs alone, like on the way to a quest
+            _questBusy = true;
+            return;
+        }
+
         Step("quests");
         _questBusy = _quester.Update(character, now);
         if (_quester.HuntGround.HasValue)
@@ -540,6 +561,57 @@ public class BotBrain(Bot bot)
             return;
 
         Roam(character, now);
+    }
+
+    /// <summary>
+    /// A bot that is well above the mobs it has been fighting travels to the nearest place with quests for its level
+    /// </summary>
+    /// <returns>True while the bot is on its way</returns>
+    private bool MoveWithLevel(Character character, DateTime now)
+    {
+        if (!Config.LevelMove)
+            return false;
+
+        if (_levelGoal.HasValue)
+        {
+            if (_levelTraveller.Update(character, now))
+                return true;
+
+            if (_levelTraveller.Arrived)
+            {
+                _home = _levelGoal;
+                _quester.Reset();
+                BotPopulationRules.CountLevelArrival();
+                Logger.Info($"Bot {bot.Name} arrived at a place of its level");
+            }
+
+            // The new place is judged from scratch, and so is the old one after a trip that failed
+            _levelGoal = null;
+            _areaLevel = 0f;
+            _areaSamples = 0;
+            return false;
+        }
+
+        if (now < _nextLevelMoveAt)
+            return false;
+        _nextLevelMoveAt = now + TimeSpan.FromMinutes(2);
+
+        if (!BotPopulationRules.Outleveled(character.Level, _areaLevel, _areaSamples, Config.LevelMoveKills, Config.LevelMoveGap))
+            return false;
+
+        // The whole world's quest givers are looked through, so a bot with nowhere to go does not ask again soon
+        var goal = BotLeveler.FindPlaceNear(character, (int)MathF.Ceiling(_areaLevel), out var where);
+        if (goal == null || !_levelTraveller.TravelTo(character, goal.Value, now))
+        {
+            _nextLevelMoveAt = now + TimeSpan.FromMinutes(30);
+            BotPopulationRules.CountLevelNowhere();
+            return false;
+        }
+
+        _levelGoal = goal;
+        BotPopulationRules.CountLevelMove();
+        Logger.Info($"Bot {bot.Name} at level {character.Level} has outgrown the level {_areaLevel:0.#} mobs around it and travels to {where}");
+        return true;
     }
 
     /// <summary>
@@ -1371,6 +1443,12 @@ public class BotBrain(Bot bot)
     private void SetTarget(Character character, Unit target)
     {
         _target = target;
+        if (target is Npc { IsDead: false } mob)
+        {
+            _areaLevel = BotPopulationRules.AreaLevel(_areaLevel, _areaSamples, mob.Level);
+            _areaSamples++;
+        }
+
         _targetAdds = 0;
         _skillBackoffUntil.Clear();
         bot.Send<CSChangeTargetPacket>(stream => stream.WriteBc(target.ObjId));

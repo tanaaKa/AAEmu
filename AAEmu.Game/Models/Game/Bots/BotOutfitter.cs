@@ -99,6 +99,46 @@ public class BotOutfitter(Bot bot)
     }
 
     /// <summary>
+    /// Whether an item is worth having for a character. It is armor of the type it wears or the kind of weapon it holds,
+    /// it may wear it, and it is better than what is in that slot.
+    /// </summary>
+    public static bool WantsGear(Character character, ItemTemplate template, byte grade)
+    {
+        if (character == null || template == null || template.LevelRequirement > character.Level)
+            return false;
+        if (template.CharGender != 0 && template.CharGender != (byte)character.Gender)
+            return false;
+
+        var equipment = character.Inventory.Equipment;
+        Item worn;
+        if (template is ArmorTemplate { WearableTemplate: not null } armor)
+        {
+            var slot = ArmorSlot(armor.WearableTemplate.SlotTypeId);
+            if (slot == null)
+                return false;
+
+            // An empty slot takes the armor type of the shirt
+            worn = equipment.GetItemBySlot((int)slot.Value);
+            var like = worn ?? equipment.GetItemBySlot((int)EquipmentItemSlot.Chest);
+            if (like?.Template is not ArmorTemplate { WearableTemplate: not null } likeArmor
+                || likeArmor.WearableTemplate.TypeId != armor.WearableTemplate.TypeId)
+                return false;
+        }
+        else if (template is WeaponTemplate { HoldableTemplate: not null } weapon)
+        {
+            worn = equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand);
+            if (worn?.Template is not WeaponTemplate wornWeapon || wornWeapon.HoldableTemplate?.Id != weapon.HoldableTemplate.Id)
+                return false;
+        }
+        else
+        {
+            return false;
+        }
+
+        return worn == null || IsUpgrade(template.Level, grade, worn.Template?.Level ?? 0, worn.Grade);
+    }
+
+    /// <summary>
     /// Checks the bag every now and then. Called while the bot is not fighting.
     /// </summary>
     public void Update(Character character, DateTime now)

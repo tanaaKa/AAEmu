@@ -65,6 +65,10 @@ public class BotManager : Singleton<BotManager>
     private long _brainPass;
     private long _movePass;
     private DateTime _nextRotation;
+    private DateTime _nextRefreshPass;
+    // When each bot is next due for a refresh, and the bots that logged out for one and wait to come back
+    private readonly ConcurrentDictionary<string, DateTime> _refreshAt = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (int Level, bool Grind, DateTime LoginAt)> _refreshPending = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, DateTime> _sessionEnds = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>How many bots the server makes per second while it fills up to the target population</summary>
@@ -401,6 +405,15 @@ public class BotManager : Singleton<BotManager>
                 {
                     EnsureDressed(connection.ActiveChar);
                     BotGlider.GiveGlider(connection.ActiveChar);
+
+                    // A bot that logged out to be refreshed comes back further along
+                    if (_refreshPending.TryRemove(bot.Name, out var refresh)
+                        && BotLeveler.Refresh(connection.ActiveChar, refresh.Level, Random.Shared, out var refreshPlace))
+                    {
+                        BotPopulationRules.CountRefreshed();
+                        if (refreshPlace != null)
+                            connection.ActiveChar.Transform.ApplyWorldSpawnPosition(refreshPlace);
+                    }
                 }
 
                 var entered = selected
@@ -519,6 +532,8 @@ public class BotManager : Singleton<BotManager>
                 SeedBacklog();
                 _tickWatch.At("session rotation");
                 RotateSessions(now);
+                _tickWatch.At("refreshing bots");
+                RefreshBots(now);
                 _tickWatch.At("expeditions");
                 BotExpeditions.Upkeep(now);
                 _tickWatch.At("groups");
@@ -759,6 +774,66 @@ public class BotManager : Singleton<BotManager>
         var missing = Config.OnlineTarget - (online.Count - leaving);
         foreach (var bot in offline.OrderBy(_ => Random.Shared.Next()).Take(Math.Min(missing, MaxSessionChangesPerPass)))
             QueueLogin(bot, true);
+    }
+
+    /// <summary>
+    /// Now and then a bot logs out and comes back at a higher level with the gear and the place that go with it,
+    /// so that the population does not stay what it was on the day it was made
+    /// </summary>
+    private void RefreshBots(DateTime now)
+    {
+        if (!Config.Refresh || now < _nextRefreshPass)
+            return;
+        _nextRefreshPass = now + s_rotationInterval;
+
+        // Back in once the logout has been saved
+        foreach (var (name, entry) in _refreshPending)
+        {
+            if (entry.LoginAt > now)
+                continue;
+
+            if (!_bots.TryGetValue(name, out var waiting))
+            {
+                _refreshPending.TryRemove(name, out _);
+            }
+            else if (waiting.Connection == null)
+            {
+                _refreshPending[name] = (entry.Level, entry.Grind, DateTime.MaxValue);
+                QueueLogin(waiting, entry.Grind);
+            }
+        }
+
+        var started = 0;
+        foreach (var bot in _bots.Values)
+        {
+            if (bot.Connection == null)
+                continue;
+
+            var due = _refreshAt.GetOrAdd(bot.Name, _ => now + NextRefresh());
+            if (due > now || started >= MaxSessionChangesPerPass || !CanEndSession(bot))
+                continue;
+
+            _refreshAt[bot.Name] = now + NextRefresh();
+            var character = bot.Character;
+            var level = BotLeveler.RollRefreshLevel(character, Random.Shared);
+            if (!BotPopulationRules.RefreshChanges(character.Level, level, Config.RefreshGear))
+            {
+                BotPopulationRules.CountRefreshSkipped();
+                continue;
+            }
+
+            Logger.Info($"Bot {bot.Name} logs out to be refreshed, level {character.Level} to {level}");
+            var grind = bot.Brain.Grind;
+            Disconnect(bot);
+            _sessionEnds.TryRemove(bot.Name, out _);
+            _refreshPending[bot.Name] = (level, grind, now + TimeSpan.FromSeconds(15));
+            started++;
+        }
+    }
+
+    private static TimeSpan NextRefresh()
+    {
+        return BotPopulationRules.RefreshDelay(Config.RefreshHoursMin, Config.RefreshHoursMax, Random.Shared.NextDouble());
     }
 
     /// <summary>

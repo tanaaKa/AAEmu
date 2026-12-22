@@ -39,6 +39,9 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 
 - Loot what they kill (verified).
 - Put on better armor and weapons from their bag (untested).
+- Buy better armor and weapons from merchants nearby and from buyouts at the auction house, of the armor type and kind of weapon they already use (untested).
+- Keep savings of 20 silver per level that are not spent on auction house whims, and pay at most half their money for one piece of gear (untested).
+- Travel to the nearest place with quests for their level once they are four levels above the mobs they fight (untested).
 - Sell junk to a merchant in sight when the bag fills up (untested).
 - Throw out junk when the bag is full and no merchant is near (untested).
 - Never spawn without clothes (untested).
@@ -111,6 +114,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 
 ## Population
 
+- Periodic refresh (untested). Every 6 to 24 hours a bot logs out and comes back at a higher level, with the skill trees, gear and place of that level. Nothing happens while `SeedMaxLevel` is 1, unless `RefreshGear` is on.
 - `/bot add`, `/bot populate` and `/bot remove` (verified).
 - `/bot seed`: bots of every playable race at their starting places, each with its own face (untested).
 - Target population that the server fills by itself after a start (untested).
@@ -131,7 +135,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Ships and fishing.
 - Crafting, including crafting a trade pack at a workbench (bots are handed the pack).
 - Riding carriages and airships (bots walk).
-- A money budget, and gardens on their own land.
+- Saving up for a named goal such as a mount or a glider upgrade, and gardens on their own land.
 - Bots offering items or money in a trade (they only receive).
 - Showing up in the who list (the emulator has no who list yet).
 - Boss rules for the game's own dungeons (`BossRules` is empty until someone fills in the NPC and skill ids).

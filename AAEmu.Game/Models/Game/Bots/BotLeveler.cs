@@ -8,7 +8,9 @@ using AAEmu.Game.Models.Game.Items.Actions;
 using AAEmu.Game.Models.Game.Items.Containers;
 using AAEmu.Game.Models.Game.Items.Templates;
 using AAEmu.Game.Models.Game.Skills;
+using AAEmu.Game.Models.Game.World;
 using AAEmu.Game.Models.Game.World.Transform;
+using Jitter2.LinearMath;
 
 using NLog;
 
@@ -265,7 +267,152 @@ public static class BotLeveler
         return choice[(int)((uint)pick % (uint)choice.Count)];
     }
 
+    /// <summary>
+    /// Where a bot that has outgrown its surroundings goes, which is the nearest NPC with a quest of its level
+    /// or a few levels below that is above the level of where it is now
+    /// </summary>
+    /// <param name="candidates">The places there are</param>
+    /// <param name="level">Level of the bot</param>
+    /// <param name="maxLevelsBelow">How many levels below the bot's a quest may be</param>
+    /// <param name="aboveLevel">Level of the mobs where the bot is now</param>
+    /// <param name="x">Where the bot is</param>
+    /// <param name="y">Where the bot is</param>
+    /// <returns>Index of the chosen place, -1 when there is none</returns>
+    public static int PickNearestSpawn(IReadOnlyList<BotSpawnCandidate> candidates, int level, int maxLevelsBelow, int aboveLevel, float x, float y)
+    {
+        var lowest = Math.Max(level - Math.Max(0, maxLevelsBelow), aboveLevel + 1);
+        var best = -1;
+        var bestDistance = float.MaxValue;
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var candidate = candidates[i];
+            if (candidate.Level < lowest || candidate.Level > level)
+                continue;
+
+            var dx = candidate.X - x;
+            var dy = candidate.Y - y;
+            var distance = dx * dx + dy * dy;
+            if (distance < bestDistance)
+            {
+                best = i;
+                bestDistance = distance;
+            }
+        }
+
+        return best;
+    }
+
     #endregion
+
+    /// <summary>
+    /// The level a bot would get at a refresh, which is its own unless the roll comes out higher
+    /// </summary>
+    public static int RollRefreshLevel(Character character, Random random)
+    {
+        if (character == null || !Config.SpreadLevels)
+            return character?.Level ?? 0;
+
+        var rolled = PickLevel(Config.SeedMinLevel, Config.SeedMaxLevel, ExperienceManager.Instance.MaxPlayerLevel, Config.SeedLevelBias, random.NextDouble());
+        return Math.Max(rolled, character.Level);
+    }
+
+    /// <summary>
+    /// Brings a bot that is not in the world further along. A higher level comes with its skill trees, gear and place,
+    /// the same level only with gear when the settings hand that out.
+    /// </summary>
+    /// <param name="character">A character that is loaded but not in the world</param>
+    /// <param name="level">Level rolled for it</param>
+    /// <param name="random">Source of the random choices</param>
+    /// <param name="position">Where the bot belongs now, null to leave it where it is</param>
+    /// <returns>True when the character was changed</returns>
+    public static bool Refresh(Character character, int level, Random random, out WorldSpawnPosition position)
+    {
+        position = null;
+        if (character == null || random == null)
+            return false;
+
+        try
+        {
+            if (level > character.Level)
+                return Prepare(character, level, random, out position);
+            if (!Config.RefreshGear)
+                return false;
+
+            var gear = GiveGear(character, random);
+            character.Hp = character.MaxHp;
+            character.Mp = character.MaxMp;
+            if (gear > 0)
+                Logger.Info($"Bot {character.Name} was refreshed with {gear} new gear pieces at level {character.Level}");
+            return gear > 0;
+        }
+        catch (Exception e)
+        {
+            position = null;
+            ReportError(e, $"Could not refresh bot {character.Name}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The nearest place with quests for a character that has outgrown the mobs around it
+    /// </summary>
+    /// <param name="character">A character in the world</param>
+    /// <param name="aboveLevel">Level of the mobs where it is now</param>
+    /// <param name="where">The place in words, for the log</param>
+    /// <returns>Null when there is no such place</returns>
+    public static JVector? FindPlaceNear(Character character, int aboveLevel, out string where)
+    {
+        where = "";
+        var world = WorldManager.Instance.GetWorlds().FirstOrDefault(w => w.Id == WorldManager.DefaultInstanceId);
+        if (world == null || character.Transform.WorldId != world.Id)
+            return null;
+
+        var level = (int)character.Level;
+        var position = character.Transform.World.Position;
+        var candidates = Candidates(character, world, level);
+        var index = PickNearestSpawn(candidates, level, Config.SeedPlaceLevelsBelow, aboveLevel, position.X, position.Y);
+        if (index < 0)
+            return null;
+
+        var chosen = candidates[index];
+        where = $"NPC {chosen.NpcId} with a level {chosen.Level} quest ({chosen.X:0}, {chosen.Y:0}, {chosen.Z:0})";
+        return new JVector(chosen.X, chosen.Y, chosen.Z);
+    }
+
+    /// <summary>
+    /// Every friendly NPC that has a quest the character is high enough for, with the highest such quest
+    /// </summary>
+    private static List<BotSpawnCandidate> Candidates(Character character, WorldInstance world, int level)
+    {
+        var start = character.Transform.World.Position;
+        var candidates = new List<BotSpawnCandidate>();
+        var friendly = new Dictionary<uint, bool>();
+
+        foreach (var (npcId, quests) in BotQuestCatalog.GetGivers(world))
+        {
+            // The highest quest the bot is not too low for
+            var questLevel = 0;
+            foreach (var quest in quests)
+            {
+                if (quest.Level <= level && quest.Level > questLevel)
+                    questLevel = quest.Level;
+            }
+
+            if (questLevel <= 0)
+                continue;
+
+            if (!friendly.TryGetValue(npcId, out var isFriendly))
+                friendly[npcId] = isFriendly = IsFriendly(character, npcId);
+            if (!isFriendly)
+                continue;
+
+            // An NPC that stands in several places counts where it is nearest to the character
+            if (BotQuestCatalog.TryFindSpawn(world, [npcId], start, float.MaxValue, out var spawn))
+                candidates.Add(new BotSpawnCandidate(npcId, questLevel, spawn.X, spawn.Y, spawn.Z));
+        }
+
+        return candidates;
+    }
 
     /// <summary>
     /// Picks a level for a newly created bot from the configured range and makes it a character of that level
@@ -616,33 +763,7 @@ public static class BotLeveler
             return null;
 
         var level = (int)character.Level;
-        var start = character.Transform.World.Position;
-        var candidates = new List<BotSpawnCandidate>();
-        var friendly = new Dictionary<uint, bool>();
-
-        foreach (var (npcId, quests) in BotQuestCatalog.GetGivers(world))
-        {
-            // The highest quest the bot is not too low for
-            var questLevel = 0;
-            foreach (var quest in quests)
-            {
-                if (quest.Level <= level && quest.Level > questLevel)
-                    questLevel = quest.Level;
-            }
-
-            if (questLevel <= 0)
-                continue;
-
-            if (!friendly.TryGetValue(npcId, out var isFriendly))
-                friendly[npcId] = isFriendly = IsFriendly(character, npcId);
-            if (!isFriendly)
-                continue;
-
-            // An NPC that stands in several places counts where it is nearest to the race's start
-            if (BotQuestCatalog.TryFindSpawn(world, [npcId], start, float.MaxValue, out var spawn))
-                candidates.Add(new BotSpawnCandidate(npcId, questLevel, spawn.X, spawn.Y, spawn.Z));
-        }
-
+        var candidates = Candidates(character, world, level);
         var index = PickSpawn(candidates, level, Config.SeedPlaceLevelsBelow, random.Next());
         if (index < 0)
             return null;

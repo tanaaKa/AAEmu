@@ -41,6 +41,7 @@ public class BotTrader(Bot bot)
     private DateTime _nextCheck;
     private DateTime _nextTradeAt;
     private DateTime _nextMailAt;
+    private DateTime _nextGearBuyAt;
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
@@ -51,6 +52,7 @@ public class BotTrader(Bot bot)
     {
         _nextTradeAt = default;
         _nextMailAt = default;
+        _nextGearBuyAt = default;
     }
 
     /// <summary>
@@ -258,7 +260,15 @@ public class BotTrader(Bot bot)
     {
         var random = Random.Shared;
         var now = DateTime.UtcNow;
-        var money = character.Money;
+        if (character.Money <= 0)
+            return false;
+        if (BuyGear(character, now))
+            return true;
+
+        // Savings are not for things the bot does not need
+        var money = Config.Budget
+            ? BotPopulationRules.ForWhims(character.Money, BotPopulationRules.Reserve(character.Level, Config.BudgetReservePerLevel))
+            : character.Money;
         if (money <= 0)
             return false;
 
@@ -298,6 +308,49 @@ public class BotTrader(Bot bot)
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Buys the best piece of gear on offer that is better than what the bot wears and that it can pay for
+    /// </summary>
+    private bool BuyGear(Character character, DateTime now)
+    {
+        if (!Config.BuyGear || !Config.BuyGearAuction || now < _nextGearBuyAt)
+            return false;
+
+        var budget = Config.Budget ? BotPopulationRules.ForGear(character.Money, Config.BudgetGearPercent) : character.Money;
+        AuctionLot best = null;
+        foreach (var lot in AuctionManager.Instance.AuctionLots.Values)
+        {
+            var template = lot.Item?.Template;
+            if (template == null || lot.ClientId == character.Id || lot.DirectMoney <= 0 || lot.DirectMoney > budget
+                || lot.EndTime <= now.AddMinutes(1))
+                continue;
+
+            // Nobody pays many times what a thing is worth, however much it is wanted
+            var fair = FairValue(template.Refund, template.Price) * Math.Max(1, lot.Item.Count);
+            if (fair > 0 && lot.DirectMoney > fair * 4)
+                continue;
+            if (!BotOutfitter.WantsGear(character, template, lot.Item.Grade))
+                continue;
+            if (!Config.AuctionBuyFromBots && BotManager.IsBotAccount(NameManager.Instance.GetCharacterAccount(lot.ClientId)))
+                continue;
+
+            if (best == null || template.Level > best.Item.Template.Level
+                || (template.Level == best.Item.Template.Level && lot.DirectMoney < best.DirectMoney))
+                best = lot;
+        }
+
+        if (best == null)
+            return false;
+
+        // The piece comes by mail, so the bot does not buy a second one in the meantime
+        _nextGearBuyAt = now + TimeSpan.FromMinutes(30);
+        Bid(character, best, best.DirectMoney);
+        Interlocked.Increment(ref s_bought);
+        BotPopulationRules.CountGearFromAuction();
+        Logger.Info($"Bot {bot.Name} bought gear at the auction house, lot {best.Id} (item {best.Item.Template.Id}) from {best.ClientName} for {best.DirectMoney}");
+        return true;
     }
 
     /// <summary>
