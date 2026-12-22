@@ -223,6 +223,11 @@ public static class BotRotations
     /// </summary>
     private static string Normalize(string name)
     {
+        // Some skills carry a tag in front of the name, such as "[Perform]" on songs
+        var tagEnd = name.StartsWith('[') ? name.IndexOf(']') : -1;
+        if (tagEnd >= 0)
+            name = name[(tagEnd + 1)..];
+
         var buffer = new char[name.Length];
         var length = 0;
         foreach (var c in name)

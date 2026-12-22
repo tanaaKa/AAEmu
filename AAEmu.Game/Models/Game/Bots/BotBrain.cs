@@ -571,9 +571,13 @@ public class BotBrain(Bot bot)
             return;
 
         var matched = new HashSet<string>(StringComparer.Ordinal);
+        var allNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var template in SkillManager.Instance.GetSkillTemplates())
         {
-            if (BotRotations.TryFind(SkillName(template.Id), out var rule))
+            var name = SkillName(template.Id);
+            if (!string.IsNullOrWhiteSpace(name))
+                allNames.Add(name);
+            if (BotRotations.TryFind(name, out var rule))
                 matched.Add(rule.Name);
         }
 
@@ -581,6 +585,19 @@ public class BotBrain(Bot bot)
         var missing = BotRotations.Rules.Where(rule => !matched.Contains(rule.Name)).Select(rule => rule.Name).ToList();
         Logger.Info($"Bot rotations: {matched.Count} of {BotRotations.Rules.Count} skill names found in the game data"
                     + (missing.Count > 0 ? $", not found: {string.Join(", ", missing)}" : ""));
+
+        // A skill this game version spells differently usually still shares a word with the name in the table
+        foreach (var name in missing)
+        {
+            var word = name.Split(' ', '\'').Where(part => part.Length >= 5).OrderByDescending(part => part.Length).FirstOrDefault();
+            if (word == null)
+                continue;
+
+            var stem = word[..Math.Min(word.Length, 7)];
+            var similar = allNames.Where(candidate => candidate.Contains(stem, StringComparison.OrdinalIgnoreCase)).Take(5).ToList();
+            if (similar.Count > 0)
+                Logger.Info($"Bot rotations: nothing is called \"{name}\", similar names in the game data: {string.Join(", ", similar)}");
+        }
     }
 
     /// <summary>
