@@ -28,7 +28,14 @@ public static class BotLooks
 
     private static readonly object s_buildLock = new();
     private static volatile Dictionary<(Race, Gender), List<BotLook>> s_looks;
+    private static volatile Dictionary<(Race, Gender), (uint Shirt, uint Pants, uint Shoes)> s_clothes;
     private static volatile Race[] s_playableRaces;
+
+    /// <summary>
+    /// Which of the borrowed body parts a bot takes: face, hair and beard. The body itself, tails and glasses stay
+    /// the race's own, an NPC's body is not always one a player's clothes show on.
+    /// </summary>
+    private static readonly bool[] s_borrowedParts = [true, true, false, false, false, false, true];
 
     /// <summary>
     /// The races bots can be created as: playable, set up on this server, and with at least one face to borrow
@@ -75,6 +82,18 @@ public static class BotLooks
     }
 
     /// <summary>
+    /// A shirt, trousers and shoes that an NPC of the race wears, for a bot that would otherwise have none
+    /// </summary>
+    /// <returns>False when no NPC of that race and gender wears all three</returns>
+    public static bool TryGetClothes(Race race, Gender gender, out uint shirt, out uint pants, out uint shoes)
+    {
+        EnsureBuilt();
+        var found = s_clothes.TryGetValue((race, gender), out var clothes);
+        (shirt, pants, shoes) = clothes;
+        return found;
+    }
+
+    /// <summary>
     /// The look of an existing character, to make a bot that is its twin
     /// </summary>
     public static BotLook Of(Character source)
@@ -108,12 +127,17 @@ public static class BotLooks
 #pragma warning restore CA1508
 
             var looks = new Dictionary<(Race, Gender), List<BotLook>>();
+            var clothes = new Dictionary<(Race, Gender), (uint, uint, uint)>();
             foreach (var template in NpcManager.Instance.GetAllTemplates().Values)
             {
                 var race = (Race)template.Race;
                 var gender = (Gender)template.Gender;
                 if (Array.IndexOf(s_candidateRaces, race) < 0 || gender is not (Gender.Male or Gender.Female))
                     continue;
+
+                var worn = template.Items;
+                if (worn != null && worn.Shirt != 0 && worn.Pants != 0 && worn.Shoes != 0)
+                    clothes.TryAdd((race, gender), (worn.Shirt, worn.Pants, worn.Shoes));
 
                 // Only NPCs with a full face of their own. The first body part is the face.
                 if (template.ModelParams?.Face == null || template.BodyItems == null || template.BodyItems.Length < BodyItemCount
@@ -127,7 +151,7 @@ public static class BotLooks
                     {
                         // Parts marked for NPCs only are left out, the race's default takes their place
                         var (itemId, npcOnly) = template.BodyItems[i];
-                        bodyItems[i] = npcOnly ? 0 : itemId;
+                        bodyItems[i] = npcOnly || !s_borrowedParts[i] ? 0 : itemId;
                     }
 
                     if (!looks.TryGetValue((race, gender), out var list))
@@ -158,6 +182,7 @@ public static class BotLooks
             }
 
             s_looks = looks;
+            s_clothes = clothes;
             s_playableRaces = [.. playable];
             Logger.Info($"Bot looks: {looks.Values.Sum(list => list.Count)} faces borrowed from NPCs, "
                         + string.Join(", ", looks.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key.Item1} {pair.Key.Item2}: {pair.Value.Count}")));

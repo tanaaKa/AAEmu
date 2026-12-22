@@ -277,9 +277,12 @@ public class BotMover(Bot bot)
         var now = DateTime.UtcNow;
         var goalMoved = _path != null && MathUtil.CalculateDistance(_pathGoal, _destination) > PathGoalDrift;
         var legDone = _path is { Count: 0 } && _pathIsLeg;
+
+        // Never more than one search per refresh time for the same walk. A leg whose route is used up at once
+        // (the bot already stands on the nearest walkable spot) would otherwise be searched again every tick.
         var wantSearch = _path == null
             ? now >= _pathRetryAt
-            : legDone || (goalMoved && now - _pathSearchedAt > s_pathRefresh);
+            : (legDone || goalMoved) && now - _pathSearchedAt > s_pathRefresh;
 
         if (wantSearch && BotPathfinder.TryTakeBudget(Config.PathSearchesPerTick))
         {

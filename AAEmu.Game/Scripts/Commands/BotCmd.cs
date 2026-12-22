@@ -294,7 +294,7 @@ public class BotCmd : ICommand
             $"{bots.Count(b => b.IsOnline)} of {bots.Count} bots online, {manager.QueuedLogins} waiting to log in. " +
             $"Route searches: {BotPathfinder.Searches}, without a route: {BotPathfinder.Failures} " +
             $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, error {BotPathfinder.Errors}). " +
-            $"Quests: {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known. Nodes gathered: {BotGatherer.Gathered}. " +
+            $"Quests: {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known. Nodes gathered: {BotGatherer.Gathered} ({BotGatherer.Diagnostics}). " +
             $"Items put on: {BotOutfitter.Equipped}, stacks thrown out: {BotOutfitter.Destroyed}. " +
             $"Skill rules matched: {(BotBrain.RotationRulesMatched < 0 ? "not checked yet" : BotBrain.RotationRulesMatched.ToString())} of {BotRotations.Rules.Count}. " +
             $"Tick cost: movement {manager.MoveTickMs:F1} ms of 100, decisions {manager.BrainTickMs:F1} ms of 250");

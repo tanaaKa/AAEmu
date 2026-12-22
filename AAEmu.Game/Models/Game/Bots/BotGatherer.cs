@@ -70,6 +70,12 @@ public class BotGatherer(Bot bot)
     public static int Gathered => s_gathered;
 
     private static int s_gathered;
+    private static int s_scans;
+    private static int s_nodesSeen;
+    private static int s_refused;
+
+    /// <summary>Why no node gets gathered, in numbers: searches made, searches that found a node, and casts the server refused</summary>
+    public static string Diagnostics => $"{s_scans} searches, {s_nodesSeen} found a node, {s_refused} casts refused";
 
     /// <summary>True while the bot is walking to a node or working on it</summary>
     public bool IsBusy => _node != null;
@@ -154,7 +160,9 @@ public class BotGatherer(Bot bot)
         var result = UseDoodad(character, node, _skillId);
         if (result != SkillResult.Success)
         {
-            Logger.Debug($"Bot {bot.Name} could not gather doodad {node.TemplateId} with skill {_skillId}: {result}");
+            // The first few are worth a line in the log, after that the count in the bot list is enough
+            if (Interlocked.Increment(ref s_refused) <= 10)
+                Logger.Warn($"Bot {bot.Name} could not gather doodad {node.TemplateId} with skill {_skillId}: {result}");
             Abandon(node, now);
             return false;
         }
@@ -251,8 +259,11 @@ public class BotGatherer(Bot bot)
             bestDistance = distance;
         }
 
+        Interlocked.Increment(ref s_scans);
         if (best == null || !EnsureLabor(character, bestSkill))
             return false;
+
+        Interlocked.Increment(ref s_nodesSeen);
 
         _node = best;
         _skillId = bestSkill;

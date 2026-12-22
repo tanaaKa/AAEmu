@@ -10,6 +10,8 @@ using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.Models;
 using AAEmu.Game.Models.Game.Bots;
 using AAEmu.Game.Models.Game.Char;
+using AAEmu.Game.Models.Game.Items;
+using AAEmu.Game.Models.Game.Items.Actions;
 using AAEmu.Game.Models.Game.World.Transform;
 using AAEmu.Game.Models.Game.Skills;
 using AAEmu.Game.Models.Game.Units;
@@ -26,6 +28,13 @@ namespace AAEmu.Game.Core.Managers;
 public class BotManager : Singleton<BotManager>
 {
     private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
+
+    /// <summary>What a bot must never be seen without</summary>
+    private static readonly EquipmentItemSlot[] s_requiredClothes =
+        [EquipmentItemSlot.Chest, EquipmentItemSlot.Legs, EquipmentItemSlot.Feet];
+
+    /// <summary>What dressed bots wear in those slots, per race and gender, to dress one that is not</summary>
+    private static readonly ConcurrentDictionary<(Race, Gender), ConcurrentDictionary<EquipmentItemSlot, (uint TemplateId, byte Grade)>> s_spareClothes = new();
 
     /// <summary>How far around a race's starting point seeded bots are spread, in meters</summary>
     private const float SeedSpread = 8f;
@@ -205,6 +214,7 @@ public class BotManager : Singleton<BotManager>
                 if (position != null)
                     character.Transform.ApplyWorldSpawnPosition(position);
                 character.AccessLevel = 0;
+                EnsureDressed(character);
                 character.SaveDirectlyToDatabase();
 
                 bot = new Bot(character.Name, character.Id, accountId);
@@ -268,9 +278,15 @@ public class BotManager : Singleton<BotManager>
                     return false;
                 }
 
-                var entered =
+                var selected =
                     bot.Send<CSSelectCharacterPacket>(s => s.Write(bot.CharacterId).Write(false).Write((byte)0))
-                    && connection.ActiveChar != null
+                    && connection.ActiveChar != null;
+
+                // Before it becomes visible, so nobody ever sees a bot without clothes
+                if (selected)
+                    EnsureDressed(connection.ActiveChar);
+
+                var entered = selected
                     && bot.Send<CSSpawnCharacterPacket>(WriteVisualOptions)
                     && connection.State == GameState.World
                     && bot.Send<CSNotifyInGamePacket>()
@@ -554,6 +570,73 @@ public class BotManager : Singleton<BotManager>
         }
 
         return created;
+    }
+
+    /// <summary>
+    /// Makes sure a bot wears a shirt, trousers and shoes. A missing piece is taken from what another bot of the same
+    /// race and gender wears, and failing that from an NPC of that race.
+    /// </summary>
+    private static void EnsureDressed(Character character)
+    {
+        try
+        {
+            var equipment = character.Inventory?.Equipment;
+            if (equipment == null)
+                return;
+
+            var key = (character.Race, character.Gender);
+            var spare = s_spareClothes.GetOrAdd(key, _ => new ConcurrentDictionary<EquipmentItemSlot, (uint, byte)>());
+            var missing = new List<EquipmentItemSlot>();
+            foreach (var slot in s_requiredClothes)
+            {
+                var worn = equipment.GetItemBySlot((int)slot);
+                if (worn == null)
+                    missing.Add(slot);
+                else
+                    spare[slot] = (worn.TemplateId, worn.Grade);
+            }
+
+            if (missing.Count == 0)
+                return;
+
+            BotLooks.TryGetClothes(character.Race, character.Gender, out var shirt, out var pants, out var shoes);
+            foreach (var slot in missing)
+            {
+                uint templateId;
+                byte grade = 0;
+                if (spare.TryGetValue(slot, out var known))
+                {
+                    (templateId, grade) = known;
+                }
+                else
+                {
+                    templateId = slot switch
+                    {
+                        EquipmentItemSlot.Chest => shirt,
+                        EquipmentItemSlot.Legs => pants,
+                        _ => shoes
+                    };
+                }
+
+                var item = templateId != 0 ? ItemManager.Instance.Create(templateId, 1, grade) : null;
+                if (item == null)
+                {
+                    Logger.Error($"Bot {character.Name} has nothing on its {slot} and no clothes were found for {character.Race} {character.Gender}");
+                    continue;
+                }
+
+                item.SlotType = SlotType.Equipment;
+                item.Slot = (int)slot;
+                if (equipment.AddOrMoveExistingItem(ItemTaskType.Invalid, item, (int)slot))
+                    Logger.Warn($"Bot {character.Name} had nothing on its {slot}, dressed it in item {templateId}");
+                else
+                    Logger.Error($"Bot {character.Name} has nothing on its {slot} and could not put on item {templateId}");
+            }
+        }
+        catch (Exception e)
+        {
+            Logger.Error(e, $"Could not check the clothes of bot {character.Name}");
+        }
     }
 
     private static string FindFreeName(Random random)
