@@ -8,6 +8,8 @@ public class SkillModifiers
 {
     private readonly Dictionary<uint, List<SkillModifier>> _modifiersBySkillId = [];
     private readonly Dictionary<uint, List<SkillModifier>> _modifiersByTagId = [];
+    // Buffs add and remove modifiers while skills of the same unit read them on another thread
+    private readonly object _lock = new();
 
     public double ApplyModifiers(Skill skill, SkillAttribute attribute, double baseValue)
     {
@@ -38,16 +40,22 @@ public class SkillModifiers
 
     public List<SkillModifier> GetModifiersForSkillIdWithAttribute(uint skillId, SkillAttribute attribute)
     {
-        var modifiers = GetModifiersForSkillId(skillId);
-        if (modifiers == null) return [];
-        return modifiers.Where(mod => mod.SkillAttribute == attribute).ToList();
+        lock (_lock)
+        {
+            var modifiers = GetModifiersForSkillId(skillId);
+            if (modifiers == null) return [];
+            return modifiers.Where(mod => mod != null && mod.SkillAttribute == attribute).ToList();
+        }
     }
 
     public List<SkillModifier> GetModifiersForTagIdWithAttribute(uint tagId, SkillAttribute attribute)
     {
-        var modifiers = GetModifiersForTagId(tagId);
-        if (modifiers == null) return [];
-        return modifiers.Where(mod => mod.SkillAttribute == attribute).ToList();
+        lock (_lock)
+        {
+            var modifiers = GetModifiersForTagId(tagId);
+            if (modifiers == null) return [];
+            return modifiers.Where(mod => mod != null && mod.SkillAttribute == attribute).ToList();
+        }
     }
 
     public List<SkillModifier> GetModifiersForSkillId(uint skillId)
@@ -87,27 +95,33 @@ public class SkillModifiers
 
     public void AddModifier(SkillModifier modifier)
     {
-        if (modifier.SkillId > 0)
+        lock (_lock)
         {
-            if (!_modifiersBySkillId.ContainsKey(modifier.SkillId))
-                _modifiersBySkillId.Add(modifier.SkillId, []);
-            _modifiersBySkillId[modifier.SkillId].Add(modifier);
-        }
+            if (modifier.SkillId > 0)
+            {
+                if (!_modifiersBySkillId.ContainsKey(modifier.SkillId))
+                    _modifiersBySkillId.Add(modifier.SkillId, []);
+                _modifiersBySkillId[modifier.SkillId].Add(modifier);
+            }
 
-        if (modifier.TagId > 0)
-        {
-            if (!_modifiersByTagId.ContainsKey(modifier.TagId))
-                _modifiersByTagId.Add(modifier.TagId, []);
-            _modifiersByTagId[modifier.TagId].Add(modifier);
+            if (modifier.TagId > 0)
+            {
+                if (!_modifiersByTagId.ContainsKey(modifier.TagId))
+                    _modifiersByTagId.Add(modifier.TagId, []);
+                _modifiersByTagId[modifier.TagId].Add(modifier);
+            }
         }
     }
 
     public void RemoveModifier(SkillModifier modifier)
     {
-        if (_modifiersBySkillId.TryGetValue(modifier.SkillId, out var skillsById))
-            skillsById.Remove(modifier);
+        lock (_lock)
+        {
+            if (_modifiersBySkillId.TryGetValue(modifier.SkillId, out var skillsById))
+                skillsById.Remove(modifier);
 
-        if (_modifiersByTagId.TryGetValue(modifier.TagId, out var skillsByTag))
-            skillsByTag.Remove(modifier);
+            if (_modifiersByTagId.TryGetValue(modifier.TagId, out var skillsByTag))
+                skillsByTag.Remove(modifier);
+        }
     }
 }

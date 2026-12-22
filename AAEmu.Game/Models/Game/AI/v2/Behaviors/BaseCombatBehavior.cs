@@ -253,15 +253,10 @@ public abstract class BaseCombatBehavior : Behavior
                 return false;
 
             var returnDistance = 50f;
-            var absoluteReturnDistance = 200f;
 
             if (Ai.Owner.Template.ReturnDistance > 0)
             {
                 returnDistance = Ai.Owner.Template.ReturnDistance;
-            }
-            if (Ai.Owner.Template.AbsoluteReturnDistance > 0)
-            {
-                absoluteReturnDistance = Ai.Owner.Template.AbsoluteReturnDistance;
             }
 
             if (Ai.Owner.CurrentTarget == null)
@@ -270,10 +265,9 @@ public abstract class BaseCombatBehavior : Behavior
             var distanceToTarget = MathUtil.CalculateDistance(Ai.Owner.Transform.World.Position, Ai.Owner.CurrentTarget.Transform.World.Position, true);
             var distanceToIdlePosition = MathUtil.CalculateDistance(Ai.Owner.Transform.World.Position, Ai.IdlePosition, true);
 
-            var res = distanceToTarget > returnDistance || distanceToIdlePosition > returnDistance;
-            if (res)
-                res = distanceToIdlePosition <= absoluteReturnDistance; // if it's greater, then we need a teleport to the spawn point
-            return res;
+            // Beyond the absolute distance it returns as well: the return state teleports it home when walking takes too long.
+            // It used to keep fighting there for ever, anywhere in the world.
+            return distanceToTarget > returnDistance || distanceToIdlePosition > returnDistance;
         }
     }
 

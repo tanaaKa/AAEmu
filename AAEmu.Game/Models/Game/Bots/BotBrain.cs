@@ -1,6 +1,7 @@
 ﻿using AAEmu.Game.Core.Managers;
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Packets.C2G;
+using AAEmu.Game.Core.Packets.G2C;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Items.Templates;
@@ -103,6 +104,9 @@ public class BotBrain(Bot bot)
     public BotPackRunner PackRunner => _packRunner;
     private readonly BotPvp _pvp = new(bot);
     private readonly BotGlider _glider = new(bot);
+    private readonly BotDeaths _deaths = new(bot);
+    private DateTime _lieLowUntil;
+    private JVector? _safeHome;
 
     /// <summary>Gliding, see <see cref="BotGlider"/>. The mover asks it for the steps of a flight.</summary>
     public BotGlider Glider => _glider;
@@ -208,6 +212,9 @@ public class BotBrain(Bot bot)
         _kitSkillCount = -1;
         _buffReadyAt.Clear();
         _home = null;
+        _lieLowUntil = default;
+        _safeHome = null;
+        _deaths.Reset();
         _autonomous = false;
         _questBusy = false;
         _quester.Reset();
@@ -467,6 +474,16 @@ public class BotBrain(Bot bot)
         if (_farmer.Update(character, now, !_resting && !_gatherer.IsBusy))
             return;
 
+        // After dying over and over the bot hunts around a safe place and leaves its quests alone
+        if (now < _lieLowUntil && _safeHome.HasValue)
+        {
+            _questBusy = false;
+            _home = _safeHome;
+            Step("roaming");
+            Roam(character, now);
+            return;
+        }
+
         Step("quests");
         _questBusy = _quester.Update(character, now);
         if (_quester.HuntGround.HasValue)
@@ -517,7 +534,7 @@ public class BotBrain(Bot bot)
             _farmer.Reset();
             _rider.Dismount(character);
             ClearTarget(character);
-            Logger.Info($"Bot {bot.Name} died");
+            Logger.Info($"Bot {bot.Name} died, {_deaths.Died(character, now)}");
             return;
         }
 
@@ -533,6 +550,36 @@ public class BotBrain(Bot bot)
 
         BotManager.Instance.Teleport(bot, portal.X, portal.Y, portal.Z);
         Logger.Info($"Bot {bot.Name} revived");
+
+        // What the game gives a revived character is too little to survive the first mob on the way back
+        if (Config.ReviveFullHealth && !character.IsDead)
+        {
+            character.Hp = character.MaxHp;
+            character.Mp = character.MaxMp;
+            character.BroadcastPacket(new SCUnitPointsPacket(character.ObjId, character.Hp, character.Mp), true);
+        }
+
+        var revivePoint = new JVector(portal.X, portal.Y, portal.Z);
+        var verdict = _deaths.Revived(now, revivePoint);
+        if (verdict != BotDeathVerdict.GoBack)
+        {
+            // It keeps dying there: no running back, and no quest that sends it back, for a while
+            var safe = revivePoint;
+            if (verdict == BotDeathVerdict.Relocate && BotDeaths.StartingPlace(character) is { } start)
+            {
+                safe = start;
+                BotManager.Instance.Teleport(bot, start.X, start.Y, start.Z);
+            }
+
+            _safeHome = safe;
+            _home = safe;
+            _lieLowUntil = now + TimeSpan.FromMinutes(Math.Max(1, Config.DeathLoopRestMinutes));
+            _quester.Reset();
+            Logger.Info($"Bot {bot.Name} keeps dying at one place, it stays " +
+                        (verdict == BotDeathVerdict.Relocate ? "at its starting place" : "around its revive point") +
+                        $" for {Math.Max(1, Config.DeathLoopRestMinutes)} minutes");
+            return;
+        }
 
         // Back to where it was hunting, the way a player runs back after a death
         if (Grind && Config.Roam && _home.HasValue)

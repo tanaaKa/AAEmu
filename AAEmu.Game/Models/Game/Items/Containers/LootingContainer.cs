@@ -81,9 +81,12 @@ public class LootingContainer(IBaseUnit owner)
     public void GenerateLoot(IBaseUnit killer)
     {
         // Do not allow multiple generations of loot 
-        if (AlreadyGenerated)
-            return;
-        AlreadyGenerated = true;
+        lock (ItemsLock)
+        {
+            if (AlreadyGenerated)
+                return;
+            AlreadyGenerated = true;
+        }
 
         // Initialize some things
         LootOwnerType = LootOwner switch

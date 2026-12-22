@@ -1133,7 +1133,8 @@ public partial class Npc : Unit
         //     // TaskManager.Instance.Schedule(new UnitMove(new Track(), this), TimeSpan.FromMilliseconds(100));
         // }
         AddUnitAggro(AggroKind.Damage, attacker, amount);
-        Ai.OnAggroTargetChanged();
+        // Not every NPC has an AI
+        Ai?.OnAggroTargetChanged();
 
         /*
         var topAbuser = AggroTable.GetTopTotalAggroAbuserObjId();

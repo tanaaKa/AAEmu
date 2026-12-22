@@ -110,7 +110,7 @@ public class GameObject : IGameObject
     {
         Hide();
         Transform?.DetachAll();
-        ParentWorld.RemoveObject(this);
+        ParentWorld?.RemoveObject(this);
     }
 
     public virtual void Show()

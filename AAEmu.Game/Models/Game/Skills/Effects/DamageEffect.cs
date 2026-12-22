@@ -369,7 +369,11 @@ public class DamageEffect : EffectTemplate
 
         if (Bonuses != null)
         {
-            ((Unit)caster).Bonuses[uint.MaxValue] = [];
+            var casterUnit = (Unit)caster;
+            lock (casterUnit.BonusLock)
+            {
+                casterUnit.Bonuses[uint.MaxValue] = [];
+            }
         }
 
         var trgCharacter = trg as Character;

@@ -80,6 +80,8 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 ## PvP and survival (untested)
 
 - Run from a fight they are losing: low health, too many attackers or a much higher enemy (`Flee`).
+- Come back from a death with full health (`ReviveFullHealth`). A bot that dies `DeathLoopCount` times in `DeathLoopMinutes` stops running back: it hunts around its revive point for `DeathLoopRestMinutes` and drops its quest, or goes to its race's starting place when it died next to the revive point itself.
+- A mob fighting next to a dead bot more than `StrayMobDistance` meters from where it belongs is sent home (`SendStrayMobsHome`).
 - Ranged bots can step back from a melee enemy (`Kite`, off by default).
 - Defend themselves against players (`PvpDefend`). Attack enemy-faction players in conflict zones only with `Pvp` on (off by default).
 

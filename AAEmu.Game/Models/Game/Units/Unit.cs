@@ -232,6 +232,9 @@ public class Unit : BaseUnit, IUnit
     public object GcdLock { get; set; }
     public DateTime SkillLastUsed { get; set; }
     public PlotState ActivePlotState { get; set; }
+    private readonly object _hpLock = new();
+    /// <summary>Guards <see cref="Bonuses"/> and <see cref="DynamicBonuses"/>: buffs, gear and stat reads touch them from different threads</summary>
+    public object BonusLock { get; } = new();
     public Dictionary<uint, List<Bonus>> Bonuses { get; set; }
     public Dictionary<uint, List<DynamicBonus>> DynamicBonuses { get; set; }
     public UnitCooldowns Cooldowns { get; set; }
@@ -336,8 +339,6 @@ public class Unit : BaseUnit, IUnit
         if (Hp <= 0)
             return;
 
-        var oldHp = Hp;
-
         var absorptionEffects = Buffs.GetAbsorptionEffects().ToList();
         if (absorptionEffects.Count > 0)
         {
@@ -348,7 +349,16 @@ public class Unit : BaseUnit, IUnit
             }
         }
 
-        Hp = Math.Max(Hp - value, 0);
+        // Two hits can land at the same moment from different threads: only one of them may take the last hit point,
+        // or the unit dies twice (double loot, double experience, broken loot lists)
+        int oldHp;
+        lock (_hpLock)
+        {
+            if (Hp <= 0)
+                return;
+            oldHp = Hp;
+            Hp = Math.Max(Hp - value, 0);
+        }
 
         BroadcastPacket(new SCUnitPointsPacket(ObjId, Hp, Hp > 0 ? Mp : 0), true);
 
@@ -676,24 +686,24 @@ public class Unit : BaseUnit, IUnit
 
     public override void AddBonus(uint bonusIndex, Bonus bonus)
     {
-        var bonuses = Bonuses.TryGetValue(bonusIndex, out var bonusList) ? bonusList : [];
-        bonuses.Add(bonus);
-        Bonuses[bonusIndex] = bonuses;
+        lock (BonusLock)
+        {
+            var bonuses = Bonuses.TryGetValue(bonusIndex, out var bonusList) ? bonusList : [];
+            bonuses.Add(bonus);
+            Bonuses[bonusIndex] = bonuses;
+        }
     }
 
     public override void RemoveBonus(uint bonusIndex, UnitAttribute attribute)
     {
-        if (!Bonuses.TryGetValue(bonusIndex, out var bonuses))
+        lock (BonusLock)
         {
-            return;
-        }
-
-        foreach (var bonus in new List<Bonus>(bonuses))
-        {
-            if (bonus.Template != null && bonus.Template.Attribute == attribute)
+            if (!Bonuses.TryGetValue(bonusIndex, out var bonuses))
             {
-                bonuses.Remove(bonus);
+                return;
             }
+
+            bonuses.RemoveAll(bonus => bonus?.Template != null && bonus.Template.Attribute == attribute);
         }
     }
 
@@ -704,13 +714,16 @@ public class Unit : BaseUnit, IUnit
         {
             return result;
         }
-        foreach (var bonuses in new List<List<Bonus>>(Bonuses.Values))
+        lock (BonusLock)
         {
-            foreach (var bonus in new List<Bonus>(bonuses))
+            foreach (var bonuses in Bonuses.Values)
             {
-                if (bonus.Template != null && bonus.Template.Attribute == attribute)
+                foreach (var bonus in bonuses)
                 {
-                    result.Add(bonus);
+                    if (bonus?.Template != null && bonus.Template.Attribute == attribute)
+                    {
+                        result.Add(bonus);
+                    }
                 }
             }
         }
@@ -719,29 +732,29 @@ public class Unit : BaseUnit, IUnit
 
     public override void AddDynamicBonus(uint bonusIndex, DynamicBonus bonus)
     {
-        var bonuses = DynamicBonuses.TryGetValue(bonusIndex, out var bonusList) ? bonusList : [];
-        bonuses.Add(bonus);
-        DynamicBonuses[bonusIndex] = bonuses;
+        lock (BonusLock)
+        {
+            var bonuses = DynamicBonuses.TryGetValue(bonusIndex, out var bonusList) ? bonusList : [];
+            bonuses.Add(bonus);
+            DynamicBonuses[bonusIndex] = bonuses;
+        }
     }
 
     public override void RemoveDynamicBonus(uint bonusIndex, UnitAttribute attribute)
     {
-        if (!DynamicBonuses.TryGetValue(bonusIndex, out var bonuses))
+        lock (BonusLock)
         {
-            return;
-        }
-
-        foreach (var bonus in new List<DynamicBonus>(bonuses))
-        {
-            if (bonus.Template != null && bonus.Template.Attribute == attribute)
+            if (!DynamicBonuses.TryGetValue(bonusIndex, out var bonuses))
             {
-                bonuses.Remove(bonus);
+                return;
             }
-        }
 
-        if (bonuses.Count == 0)
-        {
-            DynamicBonuses.Remove(bonusIndex);
+            bonuses.RemoveAll(bonus => bonus?.Template != null && bonus.Template.Attribute == attribute);
+
+            if (bonuses.Count == 0)
+            {
+                DynamicBonuses.Remove(bonusIndex);
+            }
         }
     }
 
@@ -752,13 +765,16 @@ public class Unit : BaseUnit, IUnit
         {
             return result;
         }
-        foreach (var bonuses in new List<List<DynamicBonus>>(DynamicBonuses.Values))
+        lock (BonusLock)
         {
-            foreach (var bonus in new List<DynamicBonus>(bonuses))
+            foreach (var bonuses in DynamicBonuses.Values)
             {
-                if (bonus.Template != null && bonus.Template.Attribute == attribute)
+                foreach (var bonus in bonuses)
                 {
-                    result.Add(bonus);
+                    if (bonus?.Template != null && bonus.Template.Attribute == attribute)
+                    {
+                        result.Add(bonus);
+                    }
                 }
             }
         }
@@ -1101,7 +1117,10 @@ public class Unit : BaseUnit, IUnit
 
     public void UpdateGearBonuses(Item itemAdded, Item itemRemoved)
     {
-        Bonuses[GearBonusesIndex] = [];
+        lock (BonusLock)
+        {
+            Bonuses[GearBonusesIndex] = [];
+        }
 
         foreach (var item in Equipment.Items)
         {

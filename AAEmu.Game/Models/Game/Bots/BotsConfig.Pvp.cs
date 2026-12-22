@@ -3,6 +3,37 @@
     public partial class BotsConfig
     {
         /// <summary>
+        /// A bot comes back from a death with full health and mana. When false it has what the game gives a revived character.
+        /// </summary>
+        public bool ReviveFullHealth { get; set; } = true;
+
+        /// <summary>
+        /// A bot that died this many times within <see cref="DeathLoopMinutes"/> stops running back to where it died,
+        /// see <see cref="BotDeaths"/>. 0 turns it off.
+        /// </summary>
+        public int DeathLoopCount { get; set; } = 3;
+
+        /// <summary>
+        /// The time in which <see cref="DeathLoopCount"/> deaths count as dying over and over, in minutes
+        /// </summary>
+        public int DeathLoopMinutes { get; set; } = 10;
+
+        /// <summary>
+        /// How long a bot that kept dying stays around its revive point (or its starting place) and leaves its quests alone, in minutes
+        /// </summary>
+        public int DeathLoopRestMinutes { get; set; } = 5;
+
+        /// <summary>
+        /// A mob that is fighting next to a bot that just died, far from where the mob belongs, is sent back home
+        /// </summary>
+        public bool SendStrayMobsHome { get; set; } = true;
+
+        /// <summary>
+        /// How far from its own place a mob has to be to count as a stray, in meters
+        /// </summary>
+        public float StrayMobDistance { get; set; } = 60f;
+
+        /// <summary>
         /// A bot that is losing a fight badly runs away instead of dying, see <see cref="BotFlee"/>. Never in a duel.
         /// </summary>
         public bool Flee { get; set; } = true;

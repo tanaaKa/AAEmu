@@ -335,6 +335,7 @@ public class BotCmd : ICommand
         CommandManager.SendNormalText(this, messageOutput,
             $"Gliders: {BotGlider.Diagnostics}. Flee: {BotFlee.Diagnostics}. PvP: {BotPvp.Diagnostics}. " +
             $"Pack runs: {BotPackRunner.Diagnostics}.");
+        CommandManager.SendNormalText(this, messageOutput, $"Deaths: {BotDeaths.Diagnostics}.");
         CommandManager.SendNormalText(this, messageOutput,
             $"Travel: {BotTraveller.Diagnostics}.");
         CommandManager.SendNormalText(this, messageOutput, $"Errands: {BotErrands.Diagnostics}.");

@@ -395,7 +395,9 @@ public abstract class Behavior
 
     public void SetWeaponRange(Skill skill, BaseUnit target)
     {
-        var unit = (Unit)target;
+        // The target can be gone by the time the skill is picked
+        if (target is not Unit unit || skill?.Template == null)
+            return;
         // Check if target is within range
         var skillRange = Ai.Owner.ApplySkillModifiers(skill, SkillAttribute.Range, skill.Template.MaxRange);
 
@@ -410,7 +412,7 @@ public abstract class Behavior
         {
             var minWeaponRange = 0.0f; // Fist default
             var maxWeaponRange = 3.0f; // Fist default
-            if (unit.Equipment.GetItemBySlot(skill.Template.WeaponSlotForRangeId)?.Template is WeaponTemplate weaponTemplate)
+            if (unit.Equipment?.GetItemBySlot(skill.Template.WeaponSlotForRangeId)?.Template is WeaponTemplate weaponTemplate)
             {
                 minWeaponRange = weaponTemplate.HoldableTemplate.MinRange;
                 maxWeaponRange = weaponTemplate.HoldableTemplate.MaxRange;

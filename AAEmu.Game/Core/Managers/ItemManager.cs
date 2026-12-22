@@ -395,7 +395,12 @@ public class ItemManager(ISkillManager skillManager, IItemIdManager itemIdManage
         item.CreateTime = DateTime.UtcNow;
         if (generateId)
         {
-            if (!_allItems.TryAdd(item.Id, item))
+            bool added;
+            lock (_allItems)
+            {
+                added = _allItems.TryAdd(item.Id, item);
+            }
+            if (!added)
             {
                 Logger.Error($"Failed to load item with ID {item.Id}, possible duplicate entries!");
                 return null;
@@ -409,7 +414,12 @@ public class ItemManager(ISkillManager skillManager, IItemIdManager itemIdManage
     {
         ArgumentNullException.ThrowIfNull(item);
 
-        if (!_allItems.TryAdd(item.Id, item))
+        bool added;
+        lock (_allItems)
+        {
+            added = _allItems.TryAdd(item.Id, item);
+        }
+        if (!added)
         {
             Logger.Error($"Failed to load item with ID {item.Id}, possible duplicate entries!");
             return false;
@@ -1470,7 +1480,10 @@ public class ItemManager(ISkillManager skillManager, IItemIdManager itemIdManage
 
     public Item GetItemByItemId(ulong itemId)
     {
-        return _allItems.GetValueOrDefault(itemId);
+        lock (_allItems)
+        {
+            return _allItems.GetValueOrDefault(itemId);
+        }
     }
 
     public (int, int, int) Save(MySqlConnection connection, MySqlTransaction transaction)
@@ -1557,12 +1570,19 @@ public class ItemManager(ISkillManager skillManager, IItemIdManager itemIdManage
             command.Connection = connection;
             command.Transaction = transaction;
 
+            // A copy: items are made and removed all the time, and the registry must not stay locked for the whole save
+            Item[] itemsToSave;
             lock (_allItems)
             {
-                foreach (var (itemId, item) in _allItems)
+                itemsToSave = _allItems.Values.ToArray();
+            }
+
+            {
+                foreach (var item in itemsToSave)
                 {
                     if (item == null)
                         continue;
+                    var itemId = item.Id;
 
                     if (item.SlotType == SlotType.None)
                     {
@@ -1984,8 +2004,11 @@ public class ItemManager(ISkillManager skillManager, IItemIdManager itemIdManage
     [Obsolete("You can now use directly linked item containers, and no longer need to load them into the character object")]
     public List<Item> LoadPlayerInventory(ICharacter character)
     {
-        var res = (from i in _allItems where i.Value.OwnerId == character.Id select i.Value).ToList();
-        return res;
+        lock (_allItems)
+        {
+            var res = (from i in _allItems where i.Value.OwnerId == character.Id select i.Value).ToList();
+            return res;
+        }
     }
 
     private void OnSkillsLoaded(object sender, EventArgs e)

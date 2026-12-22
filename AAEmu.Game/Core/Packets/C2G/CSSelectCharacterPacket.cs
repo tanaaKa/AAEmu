@@ -30,7 +30,7 @@ public class CSSelectCharacterPacket() : GamePacket(CSOffsets.CSSelectCharacterP
             // Remove old pets from all world instances
             foreach (var worldInstance in WorldManager.Instance.GetWorlds())
             {
-                worldInstance.MateManager.RemoveAndDespawnAllActiveOwnedMates(character);
+                worldInstance?.MateManager?.RemoveAndDespawnAllActiveOwnedMates(character);
             }
 
             Connection.ActiveChar = character;
