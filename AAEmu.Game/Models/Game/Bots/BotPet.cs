@@ -256,6 +256,9 @@ public class BotPet(Bot bot)
     /// </summary>
     private void Move(Character character, Units.Mate mate, float x, float y, float z, float goalZ)
     {
+        if (!BotMover.InsideWorld(character, x, y))
+            return;
+
         var floor = WorldManager.Instance.GetHeight(character.Transform.ZoneId, x, y, z);
         var height = floor == 0f ? goalZ : floor;
         var heading = (float)MathUtil.CalculateAngleFrom(mate.Transform.World.Position, new Jitter2.LinearMath.JVector(x, y, height));

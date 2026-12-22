@@ -36,6 +36,10 @@ public class GameConnection
     public CancellationTokenSource CancelTokenSource { get; set; }
     public DateTime LastPing { get; set; }
 
+    private const int SentHistorySize = 64;
+    private readonly (Type Type, int Count)[] _sentHistory = new (Type, int)[SentHistorySize];
+    private int _sentHistoryNext;
+
     public GameConnection(ISession session)
     {
         _session = session;
@@ -63,8 +67,48 @@ public class GameConnection
         if (_session is BotSession botSession && botSession.Receive(packet))
             return;
 
+        RememberSent(packet);
         packet.Connection = this;
         SendPacket(packet.Encode());
+    }
+
+    /// <summary>
+    /// Keeps the kinds of packets a client was sent last, a client that drops with a packet error got one of them
+    /// </summary>
+    private void RememberSent(GamePacket packet)
+    {
+        var type = packet.GetType();
+        lock (_sentHistory)
+        {
+            var last = (_sentHistoryNext + SentHistorySize - 1) % SentHistorySize;
+            if (_sentHistory[last].Type == type)
+            {
+                _sentHistory[last].Count++;
+                return;
+            }
+
+            _sentHistory[_sentHistoryNext] = (type, 1);
+            _sentHistoryNext = (_sentHistoryNext + 1) % SentHistorySize;
+        }
+    }
+
+    /// <summary>
+    /// The packets sent last, oldest first
+    /// </summary>
+    private string DescribeSent()
+    {
+        var names = new List<string>();
+        lock (_sentHistory)
+        {
+            for (var i = 0; i < SentHistorySize; i++)
+            {
+                var (type, count) = _sentHistory[(_sentHistoryNext + i) % SentHistorySize];
+                if (type != null)
+                    names.Add(count > 1 ? $"{type.Name} x{count}" : type.Name);
+            }
+        }
+
+        return string.Join(", ", names);
     }
 
     /// <summary>
@@ -90,6 +134,9 @@ public class GameConnection
     public void OnDisconnect()
     {
         AccountManager.Instance.Remove(AccountId);
+
+        if (ActiveChar != null && _session is not BotSession)
+            Logger.Warn($"Client of {ActiveChar.Name} disconnected, packets sent last, oldest first: {DescribeSent()}");
 
         if (ActiveChar != null)
         {

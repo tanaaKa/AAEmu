@@ -760,6 +760,14 @@ public class BotGlider(Bot bot)
                     }
             }
 
+            if (!BotMover.InsideWorld(character, x, y))
+            {
+                // No flying past the edge of the map
+                Abort();
+                BotMover.CountEdgeStop();
+                return false;
+            }
+
             lock (_sync)
             {
                 if (_flight != flight)

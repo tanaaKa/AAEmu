@@ -350,7 +350,7 @@ public class BotCmd : ICommand
         CommandManager.SendNormalText(this, messageOutput, $"War zones: {BotWarZone.Diagnostics}.");
         CommandManager.SendNormalText(this, messageOutput, $"Consumables: {BotConsumables.Diagnostics}.");
         CommandManager.SendNormalText(this, messageOutput,
-            $"Travel: {BotTraveller.Diagnostics}, stopped at the map edge {BotMover.EdgeStops}.");
+            $"Travel: {BotTraveller.Diagnostics}, stopped at the map edge {BotMover.EdgeStops}, put back on the map {BotMover.Rescues}.");
         CommandManager.SendNormalText(this, messageOutput, $"Errands: {BotErrands.Diagnostics}.");
         CommandManager.SendNormalText(this, messageOutput, $"Farming: {BotFarmer.Diagnostics}.");
         CommandManager.SendNormalText(this, messageOutput, $"Levels: {BotLeveler.Diagnostics}.");

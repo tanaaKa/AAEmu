@@ -538,6 +538,14 @@ public class BotManager : Singleton<BotManager>
         if (character == null)
             return false;
 
+        if (!BotMover.InsideWorld(character, x, y))
+        {
+            // A place outside the map has no ground and no zone, whatever data named it
+            BotMover.CountEdgeStop();
+            Logger.Warn($"Bot {bot.Name} was not moved to {x:0}, {y:0}, that place is outside the map");
+            return false;
+        }
+
         var rotation = character.Transform.World.Rotation;
         bot.Mover.ClearPath();
         character.Hide();

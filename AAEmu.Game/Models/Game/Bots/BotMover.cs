@@ -458,10 +458,33 @@ public class BotMover(Bot bot)
     /// </summary>
     public static int EdgeStops => s_edgeStops;
 
+    private static int s_rescues;
+
+    /// <summary>
+    /// How often a bot found outside the map was put back on it, for /bot info
+    /// </summary>
+    public static int Rescues => s_rescues;
+
+    /// <summary>
+    /// Counts a bot that was put back on the map
+    /// </summary>
+    internal static void CountRescue()
+    {
+        Interlocked.Increment(ref s_rescues);
+    }
+
+    /// <summary>
+    /// Counts a move that was refused because it led off the map
+    /// </summary>
+    internal static void CountEdgeStop()
+    {
+        Interlocked.Increment(ref s_edgeStops);
+    }
+
     /// <summary>
     /// Whether a place lies on the map of the world the character is in
     /// </summary>
-    private static bool InsideWorld(Character character, float x, float y)
+    internal static bool InsideWorld(Character character, float x, float y)
     {
         var template = character.ParentWorld?.Template;
         if (template == null)

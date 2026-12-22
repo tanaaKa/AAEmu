@@ -324,6 +324,28 @@ public class BotBrain(Bot bot)
     }
 
     /// <summary>
+    /// Puts a bot that stands outside the map back at its starting place, where no step would ever be allowed again
+    /// </summary>
+    private bool RescueFromOutside(Character character)
+    {
+        var position = character.Transform.World.Position;
+        if (bot.Arena.InGame || BotMover.InsideWorld(character, position.X, position.Y))
+            return false;
+
+        if (BotDeaths.StartingPlace(character) is not { } start || !BotManager.Instance.Teleport(bot, start.X, start.Y, start.Z))
+            return false;
+
+        BotMover.CountRescue();
+        Logger.Warn($"Bot {bot.Name} stood outside the map at {position.X:0}, {position.Y:0}, it was put back at its starting place");
+        _glider.Reset();
+        _pet.Dismiss(character);
+        _rider.Dismount(character);
+        ClearTarget(character);
+        _home = start;
+        return true;
+    }
+
+    /// <summary>
     /// Advances the bot's fight by one tick
     /// </summary>
     public void Update()
@@ -342,6 +364,9 @@ public class BotBrain(Bot bot)
             }
 
             _diedAt = default;
+
+            if (RescueFromOutside(character))
+                return;
 
             Step("social");
             bot.Social.Update(character);
