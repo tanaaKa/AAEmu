@@ -82,6 +82,7 @@ public class BotPet(Bot bot)
 
     private static readonly TimeSpan s_summonTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan s_retryAfterFailure = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan s_afterMount = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan s_retryWithoutItem = TimeSpan.FromMinutes(60);
     private static readonly object s_lock = new();
     private static List<uint> s_petItems;
@@ -175,6 +176,8 @@ public class BotPet(Bot bot)
             {
                 // A mount is out, or the pet is gone
                 _petTlId = 0;
+                if (mate != null)
+                    _nextTry = now + s_afterMount;
                 if (mate == null && mayCall && !character.IsRiding && !character.IsInBattle && character.SkillTask == null && now >= _nextTry)
                     Call(character, now);
                 return;

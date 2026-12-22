@@ -25,6 +25,22 @@ public class MateManager(WorldInstance parentWorldInstance)
     private Dictionary<uint, List<Mate>> _activeMates = []; // ownerId, Mount
     private readonly object _activeMatesLock = new();
 
+    private static readonly TimeSpan s_idReuseDelay = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Frees the ids of a pet that is gone after a while. Freed at once, the next pet called gets the same object id,
+    /// and a client told about a new unit with the id of one it was only just told to forget drops out with a packet error.
+    /// </summary>
+    private static void ReleaseIdsLater(uint objId, uint tlId)
+    {
+        Task.Delay(s_idReuseDelay).ContinueWith(_ =>
+        {
+            ObjectIdManager.Instance.ReleaseId(objId);
+            if (tlId > 0)
+                TlIdManager.Instance.ReleaseId(tlId);
+        });
+    }
+
     /// <summary>
     /// A copy of every active pet, the list itself changes on other threads
     /// </summary>
@@ -303,8 +319,7 @@ public class MateManager(WorldInstance parentWorldInstance)
         
         mateInfo.Delete();
 
-        ObjectIdManager.Instance.ReleaseId(mateInfo.ObjId);
-        TlIdManager.Instance.ReleaseId(mateInfo.TlId);
+        ReleaseIdsLater(mateInfo.ObjId, mateInfo.TlId);
 
         Logger.Debug($"Mount removed. ownerObjId: {owner.ObjId}, tlId: {mateInfo.TlId}, mateObjId: {mateInfo.ObjId}");
     }
@@ -326,9 +341,7 @@ public class MateManager(WorldInstance parentWorldInstance)
             if (mate.OwnerObjId > 0)
                 markForDeleteObj.Add(mate.OwnerObjId);
             mate.Delete();
-            ObjectIdManager.Instance.ReleaseId(mate.ObjId);
-            if (mate.TlId > 0)
-                TlIdManager.Instance.ReleaseId(mate.TlId);
+            ReleaseIdsLater(mate.ObjId, mate.TlId);
         }
 
         // The list is kept per character id, removing by object id left dead pets listed with ids that were already given out again
