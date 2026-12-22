@@ -211,7 +211,7 @@ public class BotOutfitter(Bot bot)
     /// <summary>
     /// Items the character's quests ask for or handed out
     /// </summary>
-    private static HashSet<uint> QuestItems(Character character)
+    public static HashSet<uint> QuestItems(Character character)
     {
         var result = new HashSet<uint>();
         foreach (var quest in character.Quests.ActiveQuests.Values.ToList())

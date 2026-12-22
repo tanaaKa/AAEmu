@@ -108,6 +108,28 @@ public class BotChatLinesTests
     }
 
     [Test]
+    [Arguments(40, 0, 40)]
+    [Arguments(40, 25, 25)]
+    [Arguments(10, 25, 10)]
+    public async Task OnlineQuota_RosterAndLimit_GivesHowManyLogIn(int roster, int onlineTarget, int expected)
+    {
+        await Assert.That(AAEmu.Game.Core.Managers.BotManager.OnlineQuota(roster, onlineTarget)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task SessionMinutes_AnyLimits_StaysBetweenThem()
+    {
+        var random = new Random(3);
+        for (var i = 0; i < 200; i++)
+        {
+            var minutes = AAEmu.Game.Core.Managers.BotManager.SessionMinutes(240, 60, random);
+            await Assert.That(minutes >= 60 && minutes <= 240).IsTrue();
+        }
+
+        await Assert.That(AAEmu.Game.Core.Managers.BotManager.SessionMinutes(0, 0, random)).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task StyleOf_SameName_AlwaysGivesTheSameStyle()
     {
         await Assert.That(BotChatLines.StyleOf("Mirabel")).IsEqualTo(BotChatLines.StyleOf("mirabel"));

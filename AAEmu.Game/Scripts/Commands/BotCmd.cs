@@ -20,7 +20,7 @@ public class BotCmd : ICommand
 
     public string GetCommandLineHelp()
     {
-        return "<add||populate||seed||remove||login||logout||here||follow||goto||stop||attack||grind||list> [name] [ability]";
+        return "<add||populate||seed||remove||login||logout||here||follow||goto||stop||attack||grind||list||info> [name] [ability]";
     }
 
     public string GetCommandHelpText()
@@ -30,7 +30,7 @@ public class BotCmd : ICommand
                "populate <count> [ability||random] creates that many bots with made-up names around you and sets them hunting. remove <name||all> deletes bots for good.\n" +
                "seed <count> [race||all] [ability||random] creates bots of the playable races where new characters of each race start, each with its own face.\n" +
                "login <name||all> and logout <name||all> bring existing bots into or out of the world.\n" +
-               "here <name> moves an online bot to you. list shows every bot.\n" +
+               "here <name> moves an online bot to you. list shows every bot, info <name> shows everything about one.\n" +
                "follow <name||all> makes a bot walk after you, goto <name||all> makes it walk to where you stand now, stop <name||all> makes it stand still.\n" +
                "attack <name||all> makes a bot fight your target, grind <name||all> [on||off] makes it hunt hostile NPCs around it. stop ends both.\n" +
                "Examples:\n" +
@@ -66,6 +66,9 @@ public class BotCmd : ICommand
         {
             case "add":
                 Add(manager, character, name, args.Length > 2 ? args[2] : null, messageOutput);
+                break;
+            case "info":
+                ForEachBot(manager, name, messageOutput, Info);
                 break;
             case "login":
                 ForEachBot(manager, name, messageOutput, bot =>
@@ -294,10 +297,12 @@ public class BotCmd : ICommand
             $"{bots.Count(b => b.IsOnline)} of {bots.Count} bots online, {manager.QueuedLogins} waiting to log in. " +
             $"Route searches: {BotPathfinder.Searches}, without a route: {BotPathfinder.Failures} " +
             $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, error {BotPathfinder.Errors}). " +
-            $"Quests: {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known. Nodes gathered: {BotGatherer.Gathered} ({BotGatherer.Diagnostics}). " +
+            $"Quests: {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known, {BotQuester.MovedOn} moves to a new area. Nodes gathered: {BotGatherer.Gathered} ({BotGatherer.Diagnostics}). " +
             $"Items put on: {BotOutfitter.Equipped}, stacks thrown out: {BotOutfitter.Destroyed}. " +
             $"Skill rules matched: {(BotBrain.RotationRulesMatched < 0 ? "not checked yet" : BotBrain.RotationRulesMatched.ToString())} of {BotRotations.Rules.Count}. " +
             $"Sprints: {BotBrain.Sprints} ({BotBrain.SprintSkillInfo}). Chat: {BotChatter.Diagnostics}. Questions: {BotKnowledge.Diagnostics}. " +
+            $"Auction house: {BotTrader.Diagnostics}. Mounts: {BotRider.Diagnostics}. " +
+            $"Population: target {AAEmu.Game.Models.AppConfiguration.Instance.Bots.TargetPopulation}, {manager.SeedBacklogCount} still to make, online limit {AAEmu.Game.Models.AppConfiguration.Instance.Bots.OnlineTarget}, {manager.SessionsEnded} sessions ended. " +
             $"Tick cost: movement {manager.MoveTickMs:F1} ms of 100, decisions {manager.BrainTickMs:F1} ms of 250");
         foreach (var bot in bots)
         {
@@ -307,6 +312,29 @@ public class BotCmd : ICommand
                 : "offline";
             messageOutput.SendMessage($"|cFFFFFFFF{bot.Name}|r: {state}");
         }
+    }
+
+    /// <summary>
+    /// Everything about one bot on a few lines, for finding out why it does what it does
+    /// </summary>
+    private static string Info(Bot bot)
+    {
+        var botCharacter = bot.Character;
+        if (botCharacter == null)
+            return $"|cFFFFFFFF{bot.Name}|r: offline (character {bot.CharacterId}, account {bot.AccountId})";
+
+        var position = botCharacter.Transform.World.Position;
+        var target = bot.Brain.Target;
+        var leader = bot.Social.Leader;
+        var manaPercent = botCharacter.MaxMp > 0 ? botCharacter.Mp * 100L / botCharacter.MaxMp : 0;
+        return $"|cFFFFFFFF{bot.Name}|r: level {botCharacter.Level} {botCharacter.Race} {botCharacter.Gender}, " +
+               $"{botCharacter.Ability1}/{botCharacter.Ability2}/{botCharacter.Ability3}, health {botCharacter.Hpp}%, mana {manaPercent}%\n" +
+               $"Zone {botCharacter.Transform.ZoneId} at {position.X:0}, {position.Y:0}, {position.Z:0}. Doing: {bot.Brain.Activity}. " +
+               $"Acting on its own: {(bot.Brain.Grind ? "yes" : "no")}\n" +
+               $"Target: {(target == null ? "none" : $"{target.Name} ({target.ObjId})")}. Party leader: {leader?.Name ?? "none"}. " +
+               $"Walking: {bot.Mover.Mode}, {bot.Mover.RemainingDistance(botCharacter):0} m to go. " +
+               $"Quest: {(bot.Brain.CurrentQuestId == 0 ? "none" : bot.Brain.CurrentQuestId.ToString())}, {bot.Brain.QuestsCompleted} handed in. " +
+               $"Types {BotChatLines.StyleOf(bot.Name).ToString().ToLowerInvariant()}";
     }
 
     /// <summary>

@@ -61,6 +61,17 @@ public class BotManager : Singleton<BotManager>
     private bool _initialized;
     private bool _rosterLoaded;
     private bool _autoLoginDone;
+    private int _seedBacklog;
+    private DateTime _nextRotation;
+    private readonly ConcurrentDictionary<string, DateTime> _sessionEnds = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How many bots the server makes per second while it fills up to the target population</summary>
+    private const int SeedBatch = 3;
+
+    /// <summary>At most this many bots log out, and this many in, each time the sessions are looked at</summary>
+    private const int MaxSessionChangesPerPass = 3;
+
+    private static readonly TimeSpan s_rotationInterval = TimeSpan.FromSeconds(30);
     private DateTime _firstTick;
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
@@ -389,6 +400,11 @@ public class BotManager : Singleton<BotManager>
         var now = DateTime.UtcNow;
         KeepAlive(now);
         ProcessLoginQueue();
+        if (_autoLoginDone)
+        {
+            SeedBacklog();
+            RotateSessions(now);
+        }
 
         if (_autoLoginDone || !WorldsReady())
             return;
@@ -402,12 +418,140 @@ public class BotManager : Singleton<BotManager>
 
         _autoLoginDone = true;
         EnsureRosterLoaded();
+        StartPopulation();
+    }
+
+    /// <summary>
+    /// How many bots to bring online out of a roster: all of them without a limit, otherwise the limit
+    /// </summary>
+    public static int OnlineQuota(int rosterCount, int onlineTarget)
+    {
+        return onlineTarget > 0 ? Math.Min(rosterCount, onlineTarget) : rosterCount;
+    }
+
+    /// <summary>
+    /// How long a bot stays online this time, in minutes: somewhere between the two limits, whichever way round they are given
+    /// </summary>
+    public static int SessionMinutes(int min, int max, Random random)
+    {
+        var low = Math.Max(1, Math.Min(min, max));
+        var high = Math.Max(low, Math.Max(min, max));
+        return random.Next(low, high + 1);
+    }
+
+    /// <summary>
+    /// Once after a server start: logs the roster in, or part of it when only so many may be online,
+    /// and notes how many bots are still to be made to reach the target population
+    /// </summary>
+    private void StartPopulation()
+    {
+        var roster = GetBots();
+        var wanted = Math.Min(Config.TargetPopulation, Config.MaxBots);
+        _seedBacklog = Math.Max(0, wanted - roster.Count);
+        if (_seedBacklog > 0)
+            Logger.Info($"Bot population: {roster.Count} bots exist, making {_seedBacklog} more to reach {wanted}");
+
         if (!Config.AutoLogin)
             return;
 
-        foreach (var bot in GetBots())
-            QueueLogin(bot, Config.AutoGrind);
+        var quota = OnlineQuota(roster.Count, Config.OnlineTarget);
+        foreach (var bot in roster.OrderBy(_ => Random.Shared.Next()).Take(quota))
+            QueueLogin(bot, Config.AutoGrind || Config.OnlineTarget > 0);
     }
+
+    /// <summary>
+    /// Makes a few of the bots that are still missing from the target population. A few per second, creating a
+    /// character writes to the database.
+    /// </summary>
+    private void SeedBacklog()
+    {
+        if (_seedBacklog <= 0 || !_loginQueue.IsEmpty)
+            return;
+
+        var batch = Math.Min(_seedBacklog, SeedBatch);
+        var created = Seed(batch, null, null, out var error);
+        _seedBacklog -= batch;
+        if (created.Count < batch)
+        {
+            Logger.Warn($"Bot population: stopped making bots, {error}");
+            _seedBacklog = 0;
+        }
+    }
+
+    /// <summary>
+    /// Keeps the number of bots online at the configured figure and lets them take turns: a bot whose session is
+    /// over logs out when it is not busy with a player, and one that was offline takes its place.
+    /// </summary>
+    private void RotateSessions(DateTime now)
+    {
+        if (Config.OnlineTarget <= 0 || !Config.AutoLogin || now < _nextRotation)
+            return;
+        _nextRotation = now + s_rotationInterval;
+
+        // Logins still under way would be counted as missing
+        if (!_loginQueue.IsEmpty || _seedBacklog > 0)
+            return;
+
+        var online = new List<Bot>();
+        var offline = new List<Bot>();
+        foreach (var bot in _bots.Values)
+        {
+            if (bot.Connection != null)
+            {
+                online.Add(bot);
+                _sessionEnds.TryAdd(bot.Name, now + TimeSpan.FromMinutes(SessionMinutes(Config.SessionMinutesMin, Config.SessionMinutesMax, Random.Shared)));
+            }
+            else
+            {
+                offline.Add(bot);
+                _sessionEnds.TryRemove(bot.Name, out _);
+            }
+        }
+
+        // Too many online, or sessions that are over while someone is waiting for a turn
+        var excess = online.Count - Config.OnlineTarget;
+        var leaving = 0;
+        foreach (var bot in online.OrderBy(b => _sessionEnds.GetValueOrDefault(b.Name, now)))
+        {
+            if (leaving >= MaxSessionChangesPerPass)
+                break;
+
+            var sessionOver = _sessionEnds.GetValueOrDefault(bot.Name, DateTime.MaxValue) <= now;
+            if (excess <= 0 && !(sessionOver && offline.Count > leaving))
+                break;
+            if (!CanEndSession(bot))
+                continue;
+
+            Logger.Info($"Bot {bot.Name} ends its session");
+            Disconnect(bot);
+            _sessionEnds.TryRemove(bot.Name, out _);
+            SessionsEnded++;
+            leaving++;
+            excess--;
+        }
+
+        var missing = Config.OnlineTarget - (online.Count - leaving);
+        foreach (var bot in offline.OrderBy(_ => Random.Shared.Next()).Take(Math.Min(missing, MaxSessionChangesPerPass)))
+            QueueLogin(bot, true);
+    }
+
+    /// <summary>
+    /// A bot does not log out in the middle of a fight or a duel, or while it is in a player's party
+    /// </summary>
+    private static bool CanEndSession(Bot bot)
+    {
+        var character = bot.Character;
+        if (character == null || bot.IsLeaving)
+            return false;
+
+        return bot.Social.Leader == null && bot.Brain.Target == null && !character.IsInBattle && !character.IsInDuel && !character.IsDead;
+    }
+
+    /// <summary>Sessions that ended to make room for another bot since the server started, for the bot list</summary>
+    public int SessionsEnded { get; private set; }
+
+    /// <summary>Bots that are still to be made to reach the target population</summary>
+    public int SeedBacklogCount => _seedBacklog;
 
     /// <summary>
     /// Asks for a bot to be logged in soon. Logins are spread out, a few per second,

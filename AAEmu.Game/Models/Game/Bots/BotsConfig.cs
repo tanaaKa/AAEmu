@@ -53,6 +53,28 @@ namespace AAEmu.Game.Models.Game.Bots
         public bool AutoGrind { get; set; }
 
         /// <summary>
+        /// The server makes bots by itself after a start until this many exist, spread over the playable races
+        /// at their starting places. 0 leaves creating bots to the bot commands. Never more than MaxBots.
+        /// </summary>
+        public int TargetPopulation { get; set; }
+
+        /// <summary>
+        /// How many bots are online at the same time. The others wait offline and take turns, so players see
+        /// different characters over a day. 0 keeps every bot online.
+        /// </summary>
+        public int OnlineTarget { get; set; }
+
+        /// <summary>
+        /// Shortest time a bot stays online before it makes room for another one, in minutes. Only with OnlineTarget.
+        /// </summary>
+        public int SessionMinutesMin { get; set; } = 60;
+
+        /// <summary>
+        /// Longest time a bot stays online before it makes room for another one, in minutes. Only with OnlineTarget.
+        /// </summary>
+        public int SessionMinutesMax { get; set; } = 240;
+
+        /// <summary>
         /// How many queued bots log in each second. Every login loads a character from the database.
         /// </summary>
         public int LoginsPerSecond { get; set; } = 2;
@@ -209,6 +231,36 @@ namespace AAEmu.Game.Models.Game.Bots
         public bool UseRotations { get; set; } = true;
 
         /// <summary>
+        /// Bots ride a mount on long trips and get off when they arrive or a fight starts
+        /// </summary>
+        public bool Mounts { get; set; } = true;
+
+        /// <summary>
+        /// A bot without a mount item in its bag is given the one its race starts with
+        /// </summary>
+        public bool GiveMounts { get; set; } = true;
+
+        /// <summary>
+        /// The mount item every bot is given, when the automatic choice by race does not work on this server. 0 = by race.
+        /// </summary>
+        public uint MountItemId { get; set; }
+
+        /// <summary>
+        /// Bots below this level stay on foot
+        /// </summary>
+        public int MountMinLevel { get; set; } = 5;
+
+        /// <summary>
+        /// A bot gets on its mount when it has at least this far to go, in meters
+        /// </summary>
+        public float MountMinDistance { get; set; } = 150f;
+
+        /// <summary>
+        /// How fast a mounted bot moves, in meters per second, before the mount's own speed bonuses
+        /// </summary>
+        public float MountSpeed { get; set; } = 9.5f;
+
+        /// <summary>
         /// Bots sprint when they have a long way to walk. Sprinting drains mana, as it does for players.
         /// </summary>
         public bool Sprint { get; set; } = true;
@@ -254,6 +306,12 @@ namespace AAEmu.Game.Models.Game.Bots
         public float QuestSearchRadius { get; set; } = 300f;
 
         /// <summary>
+        /// How far a bot that has run out of quests nearby travels to an NPC that still has one for its level, in meters.
+        /// This is how bots leave the starting area as they level. 0 keeps them where they are.
+        /// </summary>
+        public float QuestMoveOnRadius { get; set; } = 5000f;
+
+        /// <summary>
         /// How far a bot travels for a quest it has: to the NPCs to kill, to talk to, or to hand in at. In meters.
         /// A quest that asks for more is given up.
         /// </summary>
@@ -290,6 +348,42 @@ namespace AAEmu.Game.Models.Game.Bots
         /// Without this bots only gather with the labor their account regenerates.
         /// </summary>
         public bool FreeLabor { get; set; } = true;
+
+        /// <summary>
+        /// Bots use the auction house: they put things from their bag up for sale, buy and bid on lots,
+        /// and empty their mail, which is where the auction house sends items and money
+        /// </summary>
+        public bool Auction { get; set; } = true;
+
+        /// <summary>
+        /// Shortest time between two visits of one bot to the auction house, in minutes
+        /// </summary>
+        public int AuctionMinutesMin { get; set; } = 30;
+
+        /// <summary>
+        /// Longest time between two visits of one bot to the auction house, in minutes
+        /// </summary>
+        public int AuctionMinutesMax { get; set; } = 120;
+
+        /// <summary>
+        /// A bot has at most this many lots up for sale at once
+        /// </summary>
+        public int AuctionMaxLotsPerBot { get; set; } = 3;
+
+        /// <summary>
+        /// All bots together have at most this many lots up for sale, so players' lots do not drown in theirs
+        /// </summary>
+        public int AuctionMaxBotLots { get; set; } = 150;
+
+        /// <summary>
+        /// Bots also buy what other bots put up. When false they only buy from players.
+        /// </summary>
+        public bool AuctionBuyFromBots { get; set; } = true;
+
+        /// <summary>
+        /// Chance in percent that a bot advertises a new lot in trade chat
+        /// </summary>
+        public int AuctionAdvertPercent { get; set; } = 20;
 
         /// <summary>
         /// Bots put on armor and weapons from their bag that are better than what they wear.

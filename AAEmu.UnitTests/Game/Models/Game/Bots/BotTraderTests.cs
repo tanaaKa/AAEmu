@@ -1,0 +1,98 @@
+﻿using AAEmu.Game.Models.Game.Bots;
+using AAEmu.Game.Models.Game.Items.Templates;
+
+namespace AAEmu.UnitTests.Game.Models.Game.Bots;
+
+public class BotTraderTests
+{
+    [Test]
+    public async Task FairValue_RefundKnown_IsFourTimesTheRefund()
+    {
+        await Assert.That(BotTrader.FairValue(25, 9999)).IsEqualTo(100);
+        await Assert.That(BotTrader.FairValue(0, 80)).IsEqualTo(80);
+        await Assert.That(BotTrader.FairValue(0, 0)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AskingPrice_AnyRoll_StartIsBelowBuyoutAndBuyoutNearValue()
+    {
+        var random = new Random(5);
+        for (var i = 0; i < 200; i++)
+        {
+            var (start, buyout) = BotTrader.AskingPrice(100, 10, random);
+
+            await Assert.That(start >= 1 && start < buyout).IsTrue();
+            await Assert.That(buyout >= 600 && buyout <= 1600).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task AskingPrice_WorthlessItem_StillHasTwoPrices()
+    {
+        var (start, buyout) = BotTrader.AskingPrice(0, 1, new Random(1));
+
+        await Assert.That(start).IsEqualTo(1);
+        await Assert.That(buyout).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(100L, 200L, 10000L, 0.9)]
+    [Arguments(300L, 200L, 10000L, 0.5)]
+    [Arguments(700L, 200L, 10000L, 0.15)]
+    [Arguments(900L, 200L, 10000L, 0.0)]
+    [Arguments(100L, 200L, 150L, 0.0)]
+    [Arguments(50L, 0L, 10000L, 0.2)]
+    [Arguments(5000L, 0L, 10000L, 0.0)]
+    [Arguments(0L, 200L, 10000L, 0.0)]
+    public async Task BuyChance_PriceValueAndMoney_GiveHowKeenTheBotIs(long price, long fair, long money, double expected)
+    {
+        await Assert.That(BotTrader.BuyChance(price, fair, money)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task NextBid_NoBidYet_IsTheStartPrice()
+    {
+        await Assert.That(BotTrader.NextBid(40, 0)).IsEqualTo(40);
+        await Assert.That(BotTrader.NextBid(40, 200)).IsEqualTo(210);
+        await Assert.That(BotTrader.NextBid(40, 3)).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task CanSell_BoundQuestOrWorthless_IsRefused()
+    {
+        var ore = new ItemTemplate { Sellable = true, Refund = 5, BindType = ItemBindType.Normal };
+
+        await Assert.That(BotTrader.CanSell(ore, false, false)).IsTrue();
+        await Assert.That(BotTrader.CanSell(ore, true, false)).IsFalse();
+        await Assert.That(BotTrader.CanSell(ore, false, true)).IsFalse();
+        await Assert.That(BotTrader.CanSell(null, false, false)).IsFalse();
+        await Assert.That(BotTrader.CanSell(new ItemTemplate { Sellable = false, Refund = 5, BindType = ItemBindType.Normal }, false, false)).IsFalse();
+        await Assert.That(BotTrader.CanSell(new ItemTemplate { Sellable = true, Refund = 5, BindType = ItemBindType.BindOnPickup }, false, false)).IsFalse();
+        await Assert.That(BotTrader.CanSell(new ItemTemplate { Sellable = true, Refund = 5, BindType = ItemBindType.Normal, LootQuestId = 7 }, false, false)).IsFalse();
+        await Assert.That(BotTrader.CanSell(new ItemTemplate { Sellable = true, BindType = ItemBindType.Normal }, false, false)).IsFalse();
+    }
+
+    [Test]
+    [Arguments(true, 10, 5, 400f, 150f, true)]
+    [Arguments(false, 10, 5, 400f, 150f, false)]
+    [Arguments(true, 3, 5, 400f, 150f, false)]
+    [Arguments(true, 10, 5, 100f, 150f, false)]
+    public async Task ShouldMount_LevelAndDistance_DecideWhetherToRide(bool enabled, int level, int minLevel, float remaining,
+        float minDistance, bool expected)
+    {
+        await Assert.That(BotRider.ShouldMount(enabled, level, minLevel, remaining, minDistance)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task PickMountItem_SameBot_AlwaysGetsTheSameMount()
+    {
+        uint[] candidates = [100, 101, 102, 103];
+
+        await Assert.That(BotRider.PickMountItem(candidates, "Mirabel")).IsEqualTo(BotRider.PickMountItem(candidates, "mirabel"));
+        await Assert.That(BotRider.PickMountItem([], "Mirabel")).IsEqualTo(0u);
+        await Assert.That(BotRider.PickMountItem(null, "Mirabel")).IsEqualTo(0u);
+
+        var picked = Enumerable.Range(0, 100).Select(i => BotRider.PickMountItem(candidates, $"Bot{i}")).Distinct().Count();
+        await Assert.That(picked).IsEqualTo(4);
+    }
+}

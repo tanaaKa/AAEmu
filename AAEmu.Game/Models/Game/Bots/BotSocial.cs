@@ -52,7 +52,7 @@ public class BotSocial(Bot bot)
     /// </summary>
     public void Receive(GamePacket packet)
     {
-        if (packet is not (SCAskToJoinTeamPacket or SCChatMessagePacket or SCDuelChallengedPacket or SCDuelEndedPacket))
+        if (packet is not (SCAskToJoinTeamPacket or SCChatMessagePacket or SCDuelChallengedPacket or SCDuelEndedPacket or SCCanStartTradePacket))
             return;
         if (_inbox.Count < MaxInbox)
             _inbox.Enqueue(packet);
@@ -97,6 +97,9 @@ public class BotSocial(Bot bot)
                     break;
                 case SCDuelEndedPacket ended:
                     DuelEnded(character, ended);
+                    break;
+                case SCCanStartTradePacket trade:
+                    DeclineTrade(character, trade);
                     break;
                 case SCChatMessagePacket chat:
                     HandleChat(character, chat);
@@ -203,6 +206,27 @@ public class BotSocial(Bot bot)
         _duelOpponent = challenger;
         _duelFightAt = DateTime.UtcNow.AddSeconds(3.5);
         bot.Mover.Stop();
+    }
+
+    /// <summary>
+    /// Someone asked the bot to trade. The request simply runs out when it is not answered, which is all the server
+    /// offers for turning one down, so the bot says no out loud instead of leaving the player guessing.
+    /// </summary>
+    private void DeclineTrade(Character character, SCCanStartTradePacket trade)
+    {
+        string name = null;
+        try
+        {
+            var objId = new PacketStream(trade.Write(new PacketStream()).GetBytes()).ReadBc();
+            name = WorldManager.Instance.GetCharacterByObjId(objId)?.Name;
+        }
+        catch (Exception e)
+        {
+            Logger.Debug(e, $"Bot {bot.Name} could not read a trade request");
+        }
+
+        Logger.Info($"Bot {bot.Name} turned down a trade with {name ?? "someone"}");
+        Chatter.React(character, BotChatEvent.TradeDeclined, name, 100);
     }
 
     /// <summary>

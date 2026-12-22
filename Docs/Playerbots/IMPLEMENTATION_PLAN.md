@@ -253,6 +253,47 @@ Guesses to check in a client:
 2. Whether bots that start in the other faction's zones run into trouble (they are hostile to the GM's faction).
 3. Many bots share the same starter quests, so starter mobs may be contested.
 
+### Phase 7 part 5, written 2026-12-21 (untested in game)
+
+Sprint and chat, asked for between phases.
+
+| Where | Job |
+| --- | --- |
+| `BotBrain.UpdateSprint` | Sprints (the Dash buff, 2675) on walks of `SprintMinDistance` or more, stops near the goal, in a fight, or below `SprintStopManaPercent` mana. The skill is found at run time: by the buff it gives, then by the name Sprint or Dash |
+| `BotChatLines` | Every line bots say, with slots for level, zone, quest, mob and player name; classifying a player's line; typing styles per bot (lowercase, capitalized, proper, loud) |
+| `BotChatter` | Say near players, conversations in faction chat and zone shout with answers from other bots, answers to players, whisper replies, lines for events (duel accepted, declined, won, lost, draw; party joined and left; close call; kill taunt; level up; quest done; death). Quiet while no player is online |
+| `BotKnowledge`, `BotKnowledgeRules` | Answers "where is X", "what drops X" and "who gives X" from spawn points, loot tables and quest templates, with direction and distance from the asker |
+
+### Phase 8 part 2, written 2026-12-21 (untested in game)
+
+A population that runs itself.
+
+| Where | Job |
+| --- | --- |
+| `BotManager.StartPopulation`, `SeedBacklog` | With `TargetPopulation` the server makes the missing bots after a start, three per second, over the playable races |
+| `BotManager.RotateSessions` | With `OnlineTarget` only that many bots are online. Each stays `SessionMinutesMin` to `SessionMinutesMax` minutes, then logs out when it is not fighting or in a player's party, and an offline bot takes its place. A manual `/bot logout` is undone by this while it is on |
+| `BotQuester.MoveOn` | A bot with no quest within `QuestSearchRadius` looks up to `QuestMoveOnRadius` (5000 m) for an NPC that is not hostile and has a quest for its level, and travels there. Checked every 90 seconds |
+| `/bot info <name>` | Level, race, trees, health, mana, position, activity, target, party leader, walk state, quest, typing style |
+
+Guesses to check in a client:
+
+1. Whether long walks to a new area end somewhere sensible, the route may cross water or enemy land.
+2. Whether a bot that logs out and in again carries on where it stopped.
+
+### Phase 8 part 3 and phase 9 part 1, written 2026-12-21 (untested in game)
+
+| Where | Job |
+| --- | --- |
+| `BotTrader` | Auction house: lists a random sellable item at about four times its merchant value, buys or bids on lots by how the price compares to that value (players' lots first), empties the mailbox, advertises some lots in trade chat |
+| `BotRider` | Mounts: on a trip of `MountMinDistance` or more a bot calls its mount with the mount item's skill, gets on (`CSMountMatePacket`), and gets off and despawns it near the goal, in a fight or on death. A bot without a mount item is given one for its race, found by item name (horse, elk, leomorph, snowlion) |
+| `BotMover` | While the bot rides, movement packets carry the mount's object id and `MountSpeed`; `PauseUntil` holds the bot still while it calls the mount |
+| `BotSocial.DeclineTrade` | A trade request gets a spoken "no", the server has no way to refuse one |
+
+Guesses to check in a client:
+
+1. Whether the mount items are found by name (the `Bot mounts:` log line and `/bot list` show the counts), and whether the item skill calls the mount when cast by a bot.
+2. Whether a mounted bot looks right while moving: the bot on the mount, both moving together, no rubber-banding.
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |

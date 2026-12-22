@@ -1,4 +1,6 @@
-﻿using AAEmu.Game.Core.Managers;
+﻿using AAEmu.Game.Models.Game.Faction;
+using AAEmu.Game.Core.Managers.UnitManagers;
+using AAEmu.Game.Core.Managers;
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.GameData;
@@ -39,6 +41,7 @@ public class BotQuester(Bot bot)
 
     private static readonly TimeSpan s_thinkInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan s_giverSearchInterval = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_moveOnSearchInterval = TimeSpan.FromSeconds(90);
 
     /// <summary>A quest that did not work out is not tried again for this long</summary>
     private static readonly TimeSpan s_skipTime = TimeSpan.FromHours(2);
@@ -56,6 +59,7 @@ public class BotQuester(Bot bot)
     private DateTime _progressAt;
     private DateTime _nextThink;
     private DateTime _nextGiverSearch;
+    private DateTime _nextMoveOnSearch;
     private uint _offerQuestId;
     private uint _offerNpcId;
     private JVector _offerPosition;
@@ -80,6 +84,10 @@ public class BotQuester(Bot bot)
     public static int Abandoned => s_abandoned;
 
     private static int s_completed;
+    private static int s_movedOn;
+
+    /// <summary>How often a bot left for another area because it ran out of quests, for the status line</summary>
+    public static int MovedOn => s_movedOn;
     private static int s_accepted;
     private static int s_abandoned;
 
@@ -296,7 +304,7 @@ public class BotQuester(Bot bot)
                 return false;
 
             _nextGiverSearch = now + s_giverSearchInterval;
-            if (!FindOffer(character, now))
+            if (!FindOffer(character, now, Config.QuestSearchRadius, false) && !MoveOn(character, now))
                 return false;
         }
 
@@ -351,7 +359,40 @@ public class BotQuester(Bot bot)
         return true;
     }
 
-    private bool FindOffer(Character character, DateTime now)
+    /// <summary>
+    /// A bot that has done every quest around it travels to the nearest place that still has one for its level,
+    /// the way a player moves on to the next village or zone
+    /// </summary>
+    private bool MoveOn(Character character, DateTime now)
+    {
+        if (Config.QuestMoveOnRadius <= Config.QuestSearchRadius || now < _nextMoveOnSearch)
+            return false;
+
+        // The whole world's quest givers are looked through, so not too often
+        _nextMoveOnSearch = now + s_moveOnSearchInterval;
+        if (!FindOffer(character, now, Config.QuestMoveOnRadius, true))
+            return false;
+
+        var distance = MathUtil.CalculateDistance(character.Transform.World.Position, _offerPosition);
+        Interlocked.Increment(ref s_movedOn);
+        Logger.Info($"Bot {bot.Name} has no quests left nearby and moves on, {distance:0} m to NPC {_offerNpcId} for quest {_offerQuestId}");
+        return true;
+    }
+
+    /// <summary>
+    /// Whether a bot can walk up to an NPC of this kind without being attacked by it or its guards
+    /// </summary>
+    private static bool IsFriendlyGiver(Character character, uint npcTemplateId)
+    {
+        var template = NpcManager.Instance.GetTemplate(npcTemplateId);
+        if (template == null)
+            return false;
+
+        var faction = FactionManager.Instance.GetFaction(template.FactionId);
+        return faction == null || character.Faction?.GetRelationState(faction) != RelationState.Hostile;
+    }
+
+    private bool FindOffer(Character character, DateTime now, float radius, bool friendlyOnly)
     {
         var world = character.ParentWorld;
         var position = character.Transform.World.Position;
@@ -359,7 +400,7 @@ public class BotQuester(Bot bot)
 
         foreach (var (npcId, quests) in BotQuestCatalog.GetGivers(world))
         {
-            if (BotQuestCatalog.TryFindSpawn(world, [npcId], position, Config.QuestSearchRadius, out var spawn))
+            if (BotQuestCatalog.TryFindSpawn(world, [npcId], position, radius, out var spawn))
                 candidates.Add((MathUtil.CalculateDistance(position, spawn), npcId, spawn, quests));
         }
 
@@ -369,6 +410,10 @@ public class BotQuester(Bot bot)
             {
                 if (!CanTake(character, template, now))
                     continue;
+
+                // Checked last, only a few candidates get this far
+                if (friendlyOnly && !IsFriendlyGiver(character, candidate.NpcId))
+                    break;
 
                 _offerQuestId = template.Id;
                 _offerNpcId = candidate.NpcId;

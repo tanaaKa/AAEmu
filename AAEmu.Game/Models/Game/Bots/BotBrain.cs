@@ -77,6 +77,8 @@ public class BotBrain(Bot bot)
     private readonly BotQuester _quester = new(bot);
     private readonly BotGatherer _gatherer = new(bot);
     private readonly BotOutfitter _outfitter = new(bot);
+    private readonly BotTrader _trader = new(bot);
+    private readonly BotRider _rider = new(bot);
     private readonly List<(Skills.Templates.SkillTemplate Template, BotSkillUse Use, int Priority, int RecastSeconds)> _kit = [];
     private int _kitSkillCount = -1;
     private Unit _target;
@@ -175,6 +177,8 @@ public class BotBrain(Bot bot)
         _questBusy = false;
         _quester.Reset();
         _gatherer.Reset();
+        _trader.Reset();
+        _rider.Reset();
         Grind = false;
     }
 
@@ -216,6 +220,7 @@ public class BotBrain(Bot bot)
                 LearnSkills(character);
                 UpdateResting(character);
                 _outfitter.Update(character, now);
+                _trader.Update(character, now);
 
                 // Between two fights is when a player picks the herb next to the corpse. A bot that found a node
                 // holds off on the next fight, otherwise it would never get to gather where mobs are plenty.
@@ -230,11 +235,15 @@ public class BotBrain(Bot bot)
             if (_target != null)
             {
                 StopSprint(character);
+                if (character.IsRiding)
+                    _rider.Dismount(character);
                 Fight(character, _target, now);
             }
             else
             {
                 Act(character, now);
+                var mayRide = !_resting && !_gatherer.IsBusy && !character.IsInDuel && !character.IsInBattle;
+                _rider.Update(character, now, bot.Mover.RemainingDistance(character), mayRide);
                 UpdateSprint(character, now);
             }
         }
@@ -254,12 +263,12 @@ public class BotBrain(Bot bot)
 
         if (character.Buffs.CheckBuff((uint)BuffConstants.Dash))
         {
-            if (remaining < SprintStopDistance || manaPercent < Config.SprintStopManaPercent || _gatherer.IsBusy)
+            if (remaining < SprintStopDistance || manaPercent < Config.SprintStopManaPercent || _gatherer.IsBusy || character.IsRiding)
                 StopSprint(character);
             return;
         }
 
-        if (remaining < Config.SprintMinDistance || manaPercent < Config.SprintStartManaPercent)
+        if (remaining < Config.SprintMinDistance || manaPercent < Config.SprintStartManaPercent || character.IsRiding)
             return;
         if (_resting || _gatherer.IsBusy || now < _nextSprintTry || character.SkillTask != null)
             return;
@@ -389,6 +398,7 @@ public class BotBrain(Bot bot)
         {
             _diedAt = now;
             _gatherer.Reset();
+            _rider.Dismount(character);
             ClearTarget(character);
             Logger.Info($"Bot {bot.Name} died");
             return;

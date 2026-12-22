@@ -30,7 +30,8 @@ public enum BotChatEvent
     DuelDraw,
     PartyJoined,
     PartyLeft,
-    CloseCall
+    CloseCall,
+    TradeDeclined
 }
 
 /// <summary>
@@ -304,6 +305,11 @@ public static class BotChatLines
             "hey {name}, where to?", "reporting for duty", "lets gooo", "i brought nothing but enthusiasm"
         ],
         [BotChatEvent.PartyLeft] = ["thanks for the party", "ty for group", "cya", "that was fun", "gg all", "later", "good hunting", "o7"],
+        [BotChatEvent.TradeDeclined] =
+        [
+            "sorry, not trading right now", "no trades atm sorry", "cant trade right now", "check the auction house, i put my stuff there",
+            "sorry {name}, busy", "maybe later", "not now, sorry", "i only trade on the ah lol", "nothing to trade sorry"
+        ],
         [BotChatEvent.CloseCall] =
         [
             "that was close", "phew", "ok that was too close", "1 hp and a dream", "never in doubt", "i meant to do that",

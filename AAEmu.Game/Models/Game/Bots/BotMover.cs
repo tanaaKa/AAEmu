@@ -66,6 +66,8 @@ public class BotMover(Bot bot)
     private Unit _chaseTarget;
     private float _chaseRange;
     private bool _moving;
+    private Units.Mate _mount;
+    private DateTime _pausedUntil;
 
     public BotMoveMode Mode { get; private set; }
 
@@ -130,6 +132,14 @@ public class BotMover(Bot bot)
             _chaseTarget = target;
             _chaseRange = range;
         }
+    }
+
+    /// <summary>
+    /// Has the bot stand still until a moment, for things that need it to: calling a mount. A past time ends the pause.
+    /// </summary>
+    public void PauseUntil(DateTime until)
+    {
+        _pausedUntil = until;
     }
 
     /// <summary>
@@ -207,7 +217,10 @@ public class BotMover(Bot bot)
             if (chase != null && chase.Transform.InstanceId != character.Transform.InstanceId)
                 chase = _chaseTarget = null;
 
-            if ((chase == null && Mode == BotMoveMode.None) || !CanMove(character))
+            // A riding bot moves its mount, which carries it along
+            _mount = BotRider.MountOf(character);
+
+            if ((chase == null && Mode == BotMoveMode.None) || !CanMove(character, _mount) || DateTime.UtcNow < _pausedUntil)
             {
                 Halt(character);
                 return;
@@ -255,7 +268,7 @@ public class BotMover(Bot bot)
             }
 
             var distance = MathUtil.CalculateDistance(position, _destination);
-            var speed = Config.RunSpeed * character.MoveSpeedMul;
+            var speed = _mount != null ? Config.MountSpeed * _mount.MoveSpeedMul : Config.RunSpeed * character.MoveSpeedMul;
             var maxStep = speed * MathF.Min(deltaSeconds, MaxTickSeconds);
 
             // Far goals are walked along a route, waypoint by waypoint. Reaching a waypoint is not arriving.
@@ -351,17 +364,19 @@ public class BotMover(Bot bot)
     /// <summary>
     /// Mirrors the conditions that stop an NPC from walking, see Npc.MoveTowards
     /// </summary>
-    private static bool CanMove(Character character)
+    private static bool CanMove(Character character, Units.Mate mount)
     {
-        if (character.IsDead || character.IsRiding || character.DisabledSetPosition)
+        if (character.IsDead || character.DisabledSetPosition)
+            return false;
+        if (character.IsRiding && mount == null)
             return false;
 
         // Walking would interrupt a cast for a real player, so the bot waits for it
         if (character.SkillTask != null)
             return false;
 
-        // Standing on a ship, an elevator or a mount: positions are relative there, left for a later phase
-        if (character.Transform.Parent != null)
+        // Standing on a ship, an elevator or someone else's mount: positions are relative there, left for a later phase
+        if (character.Transform.Parent != null && mount == null)
             return false;
 
         if (character.DisplacedUntil.HasValue && character.DisplacedUntil.Value > DateTime.UtcNow)
@@ -391,7 +406,7 @@ public class BotMover(Bot bot)
             return;
 
         _moving = false;
-        if (character.DisabledSetPosition || character.Transform.Parent != null)
+        if (character.DisabledSetPosition || (character.Transform.Parent != null && _mount == null))
             return;
 
         var position = character.Transform.World.Position;
@@ -406,7 +421,7 @@ public class BotMover(Bot bot)
     /// </summary>
     private void Face(Character character, JVector point)
     {
-        if (character.DisabledSetPosition || character.Transform.Parent != null)
+        if (character.DisabledSetPosition || (character.Transform.Parent != null && _mount == null))
             return;
 
         var position = character.Transform.World.Position;
@@ -457,9 +472,10 @@ public class BotMover(Bot bot)
     private void Send(Character character, UnitMoveType moveType)
     {
         // Same body a client writes: who moves, which movement layout, then the movement itself
+        var movedObjId = _mount?.ObjId ?? character.ObjId;
         bot.Send<CSMoveUnitPacket>(stream =>
         {
-            stream.WriteBc(character.ObjId);
+            stream.WriteBc(movedObjId);
             stream.Write((byte)MoveTypeEnum.Unit);
             stream.Write(moveType);
         });
