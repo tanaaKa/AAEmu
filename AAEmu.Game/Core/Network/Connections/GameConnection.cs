@@ -40,6 +40,7 @@ public class GameConnection
     private readonly (Type Type, int Count)[] _sentHistory = new (Type, int)[SentHistorySize];
     private int _sentHistoryNext;
     private readonly Dictionary<Type, (int Count, DateTime Last)> _sentKinds = [];
+    private readonly Queue<(string Subject, DateTime At)> _sentUnitStates = new();
 
     public GameConnection(ISession session)
     {
@@ -82,6 +83,12 @@ public class GameConnection
         lock (_sentHistory)
         {
             _sentKinds[type] = (_sentKinds.TryGetValue(type, out var kind) ? kind.Count + 1 : 1, DateTime.UtcNow);
+            if (packet is Core.Packets.G2C.SCUnitStatePacket unitState)
+            {
+                _sentUnitStates.Enqueue((unitState.Subject, DateTime.UtcNow));
+                if (_sentUnitStates.Count > 12)
+                    _sentUnitStates.Dequeue();
+            }
             var last = (_sentHistoryNext + SentHistorySize - 1) % SentHistorySize;
             if (_sentHistory[last].Type == type)
             {
@@ -111,6 +118,16 @@ public class GameConnection
         }
 
         return string.Join(", ", names);
+    }
+
+    /// <summary>
+    /// The units whose state was sent last, oldest first
+    /// </summary>
+    private string DescribeSentUnitStates()
+    {
+        var now = DateTime.UtcNow;
+        lock (_sentHistory)
+            return string.Join(", ", _sentUnitStates.Select(sent => $"{sent.Subject} {(now - sent.At).TotalSeconds:0.0}s ago"));
     }
 
     /// <summary>
@@ -156,6 +173,7 @@ public class GameConnection
         {
             Logger.Warn($"Client of {ActiveChar.Name} disconnected, packets sent last, oldest first: {DescribeSent()}");
             Logger.Warn($"Client of {ActiveChar.Name} disconnected, kinds of packets sent in its last 5 minutes, rarest first: {DescribeSentKinds()}");
+            Logger.Warn($"Client of {ActiveChar.Name} disconnected, unit states sent last, oldest first: {DescribeSentUnitStates()}");
         }
 
         if (ActiveChar != null)
