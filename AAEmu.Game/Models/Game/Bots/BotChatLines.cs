@@ -31,7 +31,9 @@ public enum BotChatEvent
     PartyJoined,
     PartyLeft,
     CloseCall,
-    TradeDeclined
+    TradeDeclined,
+    TradeAccepted,
+    TradeDone
 }
 
 /// <summary>
@@ -309,6 +311,12 @@ public static class BotChatLines
         [
             "sorry, not trading right now", "no trades atm sorry", "cant trade right now", "check the auction house, i put my stuff there",
             "sorry {name}, busy", "maybe later", "not now, sorry", "i only trade on the ah lol", "nothing to trade sorry"
+        ],
+        [BotChatEvent.TradeAccepted] = ["sure", "ok", "oh, for me?", "what do you have", "sure thing {name}", "ok lets see", "yes?"],
+        [BotChatEvent.TradeDone] =
+        [
+            "thanks!", "ty", "ty {name}", "thank you", "oh nice, thanks", "appreciate it", "thanks {name}, you are the best",
+            "ty ty", "thanks a lot", "you are too kind", "thx, will put it to good use", "for me? thanks"
         ],
         [BotChatEvent.CloseCall] =
         [

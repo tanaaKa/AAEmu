@@ -304,6 +304,14 @@ Guesses to check in a client:
 
 Not done on purpose: the who list. `CSSearchListPacket` is not implemented in the emulator, so there is no list for bots to appear in.
 
+### Phase 10 part 1, written 2026-12-21 (untested in game)
+
+| Where | Job |
+| --- | --- |
+| `BotSocial.AnswerTrade`, `FollowTrade`, `EndTrade` | A bot opens a trade with a player within 12 m when it is not fighting, puts nothing up, locks after the player locks and confirms after the player confirms, says thanks, and closes a window left open for 90 seconds. Otherwise it says no out loud |
+| `BotOutfitter.SellJunk` | With a merchant NPC within `MerchantRadius` and the bag filling up, the cheapest sellable stacks go to the merchant (`CSSellItemsPacket`) before anything is destroyed |
+| `BotOutfitter.IsJunk`, `BotTrader.CanSell` | The mount item is never sold, listed or thrown out |
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |

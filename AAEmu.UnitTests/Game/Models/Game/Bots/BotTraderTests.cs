@@ -133,4 +133,31 @@ public class BotTraderTests
         await Assert.That(first).IsEqualTo(5);
         await Assert.That(second).IsEqualTo(5);
     }
+
+    [Test]
+    [Arguments(true, false, false, false, false, 3f, true)]
+    [Arguments(false, false, false, false, false, 3f, false)]
+    [Arguments(true, true, false, false, false, 3f, false)]
+    [Arguments(true, false, true, false, false, 3f, false)]
+    [Arguments(true, false, false, true, false, 3f, false)]
+    [Arguments(true, false, false, false, true, 3f, false)]
+    [Arguments(true, false, false, false, false, 40f, false)]
+    public async Task ShouldAcceptTrade_BusyFarOrABot_IsTurnedDown(bool enabled, bool fighting, bool inDuel, bool trading, bool fromBot,
+        float distance, bool expected)
+    {
+        await Assert.That(BotSocial.ShouldAcceptTrade(enabled, fighting, inDuel, trading, fromBot, distance)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task IsJunk_QuestItemsAndMounts_AreKept()
+    {
+        var ore = new ItemTemplate { Sellable = true, Refund = 5 };
+
+        await Assert.That(BotOutfitter.IsJunk(ore, false)).IsTrue();
+        await Assert.That(BotOutfitter.IsJunk(ore, true)).IsFalse();
+        await Assert.That(BotOutfitter.IsJunk(null, false)).IsFalse();
+        await Assert.That(BotOutfitter.IsJunk(new ItemTemplate { Sellable = false }, false)).IsFalse();
+        await Assert.That(BotOutfitter.IsJunk(new ItemTemplate { Sellable = true, LootQuestId = 3 }, false)).IsFalse();
+        await Assert.That(BotOutfitter.IsJunk(new SummonMateTemplate { Sellable = true }, false)).IsFalse();
+    }
 }

@@ -33,6 +33,9 @@ public class BotSocial(Bot bot)
     private int _ticksUntilLeaderCheck;
     private Character _duelOpponent;
     private DateTime _duelFightAt;
+    private Character _tradePartner;
+    private DateTime _tradeDeadline;
+    private static readonly TimeSpan s_tradeTimeout = TimeSpan.FromSeconds(90);
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
@@ -52,7 +55,8 @@ public class BotSocial(Bot bot)
     /// </summary>
     public void Receive(GamePacket packet)
     {
-        if (packet is not (SCAskToJoinTeamPacket or SCChatMessagePacket or SCDuelChallengedPacket or SCDuelEndedPacket or SCCanStartTradePacket))
+        if (packet is not (SCAskToJoinTeamPacket or SCChatMessagePacket or SCDuelChallengedPacket or SCDuelEndedPacket or SCCanStartTradePacket
+            or SCTradeLockUpdatePacket or SCTradeOkUpdatePacket or SCTradeMadePacket or SCTradeCanceledPacket))
             return;
         if (_inbox.Count < MaxInbox)
             _inbox.Enqueue(packet);
@@ -67,6 +71,7 @@ public class BotSocial(Bot bot)
         _leader = null;
         _assist = true;
         _duelOpponent = null;
+        _tradePartner = null;
         Chatter.Reset();
     }
 
@@ -84,6 +89,7 @@ public class BotSocial(Bot bot)
         }
 
         UpdateDuel(character);
+        UpdateTrade(character);
 
         while (_inbox.TryDequeue(out var packet))
         {
@@ -99,7 +105,16 @@ public class BotSocial(Bot bot)
                     DuelEnded(character, ended);
                     break;
                 case SCCanStartTradePacket trade:
-                    DeclineTrade(character, trade);
+                    AnswerTrade(character, trade);
+                    break;
+                case SCTradeLockUpdatePacket or SCTradeOkUpdatePacket:
+                    FollowTrade(packet);
+                    break;
+                case SCTradeMadePacket:
+                    EndTrade(character, true);
+                    break;
+                case SCTradeCanceledPacket:
+                    EndTrade(character, false);
                     break;
                 case SCChatMessagePacket chat:
                     HandleChat(character, chat);
@@ -209,24 +224,112 @@ public class BotSocial(Bot bot)
     }
 
     /// <summary>
-    /// Someone asked the bot to trade. The request simply runs out when it is not answered, which is all the server
-    /// offers for turning one down, so the bot says no out loud instead of leaving the player guessing.
+    /// How near someone has to stand to trade with a bot, in meters
     /// </summary>
-    private void DeclineTrade(Character character, SCCanStartTradePacket trade)
+    public const float TradeRange = 12f;
+
+    /// <summary>
+    /// Whether a bot opens a trade window with someone who asks. It only ever receives, so the worst a stranger
+    /// can do is give it something.
+    /// </summary>
+    public static bool ShouldAcceptTrade(bool enabled, bool fighting, bool inDuel, bool alreadyTrading, bool fromBot, float distance)
     {
-        string name = null;
+        return enabled && !fighting && !inDuel && !alreadyTrading && !fromBot && distance <= TradeRange;
+    }
+
+    /// <summary>
+    /// Someone asked the bot to trade. It opens the window when it has time, and otherwise says no out loud:
+    /// the server has no way to refuse a trade, an unanswered request just runs out.
+    /// </summary>
+    private void AnswerTrade(Character character, SCCanStartTradePacket trade)
+    {
+        Character other = null;
+        uint otherObjId = 0;
         try
         {
-            var objId = new PacketStream(trade.Write(new PacketStream()).GetBytes()).ReadBc();
-            name = WorldManager.Instance.GetCharacterByObjId(objId)?.Name;
+            otherObjId = new PacketStream(trade.Write(new PacketStream()).GetBytes()).ReadBc();
+            other = WorldManager.Instance.GetCharacterByObjId(otherObjId);
         }
         catch (Exception e)
         {
             Logger.Debug(e, $"Bot {bot.Name} could not read a trade request");
         }
 
-        Logger.Info($"Bot {bot.Name} turned down a trade with {name ?? "someone"}");
-        Chatter.React(character, BotChatEvent.TradeDeclined, name, 100);
+        var distance = other != null && other.Transform.InstanceId == character.Transform.InstanceId
+            ? character.GetDistanceTo(other)
+            : float.MaxValue;
+        var fighting = bot.Brain.Target != null || character.IsInBattle;
+        var accept = other != null && ShouldAcceptTrade(Config.AcceptTrades, fighting, character.IsInDuel, _tradePartner != null,
+            BotManager.IsBot(other), distance);
+
+        Logger.Info($"Bot {bot.Name} {(accept ? "opened" : "turned down")} a trade with {other?.Name ?? "someone"}");
+        if (!accept)
+        {
+            Chatter.React(character, BotChatEvent.TradeDeclined, other?.Name, 100);
+            return;
+        }
+
+        // Field order of CSStartTradePacket: who asked
+        bot.Send<CSStartTradePacket>(stream => stream.WriteBc(otherObjId));
+        _tradePartner = other;
+        _tradeDeadline = DateTime.UtcNow + s_tradeTimeout;
+        bot.Mover.PauseUntil(_tradeDeadline);
+        Chatter.React(character, BotChatEvent.TradeAccepted, other.Name, 60);
+    }
+
+    /// <summary>
+    /// The bot puts nothing up itself and agrees to whatever the other side offers: it locks once they have
+    /// locked and confirms once they have confirmed
+    /// </summary>
+    private void FollowTrade(GamePacket packet)
+    {
+        if (_tradePartner == null)
+            return;
+
+        try
+        {
+            // Both packets are two flags: mine, then the other side's
+            var stream = new PacketStream(packet.Write(new PacketStream()).GetBytes());
+            var mine = stream.ReadBoolean();
+            var theirs = stream.ReadBoolean();
+            if (!theirs || mine)
+                return;
+
+            if (packet is SCTradeLockUpdatePacket)
+                bot.Send<CSTradeLockPacket>(body => body.Write(true));
+            else
+                bot.Send<CSTradeOkPacket>();
+        }
+        catch (Exception e)
+        {
+            Logger.Debug(e, $"Bot {bot.Name} could not read a trade update");
+        }
+    }
+
+    private void EndTrade(Character character, bool made)
+    {
+        var partner = _tradePartner;
+        if (partner == null)
+            return;
+
+        _tradePartner = null;
+        bot.Mover.PauseUntil(default);
+        Logger.Info($"Bot {bot.Name}'s trade with {partner.Name} {(made ? "went through" : "was called off")}");
+        if (made)
+            Chatter.React(character, BotChatEvent.TradeDone, partner.Name, 100);
+    }
+
+    /// <summary>
+    /// A trade window nobody finishes is closed after a while, the bot would otherwise stand there for good
+    /// </summary>
+    private void UpdateTrade(Character character)
+    {
+        if (_tradePartner == null || DateTime.UtcNow < _tradeDeadline)
+            return;
+
+        // Field order of CSCancelTradePacket
+        bot.Send<CSCancelTradePacket>(stream => stream.Write(0));
+        EndTrade(character, false);
     }
 
     /// <summary>

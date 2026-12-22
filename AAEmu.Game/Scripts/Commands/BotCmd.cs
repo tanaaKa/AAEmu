@@ -298,7 +298,7 @@ public class BotCmd : ICommand
             $"Route searches: {BotPathfinder.Searches}, without a route: {BotPathfinder.Failures} " +
             $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, error {BotPathfinder.Errors}). " +
             $"Quests: {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known, {BotQuester.MovedOn} moves to a new area. Nodes gathered: {BotGatherer.Gathered} ({BotGatherer.Diagnostics}). " +
-            $"Items put on: {BotOutfitter.Equipped}, stacks thrown out: {BotOutfitter.Destroyed}. " +
+            $"Items put on: {BotOutfitter.Equipped}, stacks thrown out: {BotOutfitter.Destroyed}, sold to merchants: {BotOutfitter.Sold}. " +
             $"Skill rules matched: {(BotBrain.RotationRulesMatched < 0 ? "not checked yet" : BotBrain.RotationRulesMatched.ToString())} of {BotRotations.Rules.Count}. " +
             $"Sprints: {BotBrain.Sprints} ({BotBrain.SprintSkillInfo}). Chat: {BotChatter.Diagnostics}. Questions: {BotKnowledge.Diagnostics}. " +
             $"Auction house: {BotTrader.Diagnostics}. Mounts: {BotRider.Diagnostics}. " +

@@ -33,7 +33,8 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 
 - Loot what they kill (verified).
 - Put on better armor and weapons from their bag (untested).
-- Throw out junk when the bag is full (untested).
+- Sell junk to a merchant in sight when the bag fills up (untested).
+- Throw out junk when the bag is full and no merchant is near (untested).
 - Never spawn without clothes (untested).
 
 ## Questing and gathering
@@ -48,7 +49,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Accept party invites, follow and assist the party leader (verified).
 - Take orders from the leader by whisper or party chat: follow, stay, attack, grind, leave, help (verified).
 - Accept or decline duels, and fight them (untested).
-- Say no out loud to a trade request (untested).
+- Accept a trade from a player standing next to them and take what they are given; say no out loud when busy (untested).
 
 ## Chat (untested)
 
@@ -86,5 +87,5 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Gliders and ships.
 - Trade pack runs.
 - Crafting and farming.
-- Trading with players.
+- Bots offering items or money in a trade (they only receive).
 - Showing up in the who list (the emulator has no who list yet).

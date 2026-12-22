@@ -1,8 +1,10 @@
 ﻿using AAEmu.Game.Core.Managers;
+using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Items.Templates;
+using AAEmu.Game.Models.Game.NPChar;
 using AAEmu.Game.Models.Game.Quests.Templates;
 
 using NLog;
@@ -23,6 +25,9 @@ public class BotOutfitter(Bot bot)
     /// <summary>Most items thrown out in one go, so a mistake in the rules cannot empty a bag at once</summary>
     private const int MaxDestroyedPerPass = 10;
 
+    /// <summary>At most this many item stacks are sold to a merchant in one go</summary>
+    private const int MaxSoldPerPass = 15;
+
     private DateTime _nextCheck;
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
@@ -35,6 +40,10 @@ public class BotOutfitter(Bot bot)
 
     private static int s_equipped;
     private static int s_destroyed;
+    private static int s_sold;
+
+    /// <summary>Item stacks bots sold to merchants since the server started, for the status line</summary>
+    public static int Sold => s_sold;
 
     /// <summary>
     /// The equipment slot an armor piece goes in
@@ -94,6 +103,8 @@ public class BotOutfitter(Bot bot)
         {
             if (Config.ManageGear)
                 EquipUpgrades(character);
+            if (Config.SellToMerchants)
+                SellJunk(character);
             if (Config.CleanBags)
                 CleanBag(character);
         }
@@ -167,6 +178,83 @@ public class BotOutfitter(Bot bot)
         }
     }
 
+    /// <summary>
+    /// Whether a bot may part with an item: a merchant would take it, no quest needs it, and it is not its mount
+    /// </summary>
+    public static bool IsJunk(ItemTemplate template, bool questItem)
+    {
+        // Things a merchant will not buy are quest items, keys and the like
+        if (template == null || !template.Sellable || template.LootQuestId != 0 || questItem)
+            return false;
+
+        return template is not SummonMateTemplate;
+    }
+
+    private static List<(ulong ItemId, long Value)> JunkIn(Character character, List<Item> items)
+    {
+        var questItems = QuestItems(character);
+        var candidates = new List<(ulong ItemId, long Value)>();
+        foreach (var item in items)
+        {
+            if (IsJunk(item.Template, questItems.Contains(item.TemplateId)))
+                candidates.Add((item.Id, (long)item.Template.Refund * item.Count));
+        }
+
+        return candidates;
+    }
+
+    /// <summary>
+    /// With a merchant in sight and the bag filling up, the cheapest things go to the merchant for money
+    /// instead of being thrown out later. A player would walk up to the merchant; the server does not ask for that.
+    /// </summary>
+    private void SellJunk(Character character)
+    {
+        var bag = character.Inventory.Bag;
+        var free = bag.FreeSlotCount;
+        var wanted = Config.BagMinFreeSlots * 3;
+        if (free >= Config.BagMinFreeSlots * 2)
+            return;
+
+        Npc merchant = null;
+        foreach (var npc in WorldManager.GetAround<Npc>(character, Config.MerchantRadius))
+        {
+            if (npc.Template is { Merchant: true } && !npc.IsDead && !character.CanAttack(npc))
+            {
+                merchant = npc;
+                break;
+            }
+        }
+
+        if (merchant == null)
+            return;
+
+        var items = bag.Items.ToList();
+        var junk = PickJunk(JunkIn(character, items), free, wanted, MaxSoldPerPass);
+        if (junk.Count == 0)
+            return;
+
+        var sold = junk.Select(itemId => items.First(i => i.Id == itemId)).ToList();
+        var before = character.Money;
+        var merchantObjId = merchant.ObjId;
+        // Field order of CSSellItemsPacket
+        bot.Send<CSSellItemsPacket>(stream =>
+        {
+            stream.WriteBc(merchantObjId);
+            stream.WriteBc(0);
+            stream.Write((byte)sold.Count);
+            foreach (var item in sold)
+            {
+                stream.Write((byte)SlotType.Inventory);
+                stream.Write((byte)item.Slot);
+                stream.Write(item.Id);
+                stream.Write(0u);
+            }
+        });
+
+        Interlocked.Add(ref s_sold, sold.Count);
+        Logger.Info($"Bot {bot.Name} sold {sold.Count} item stacks to merchant {merchant.TemplateId} for {character.Money - before} copper");
+    }
+
     private void CleanBag(Character character)
     {
         var bag = character.Inventory.Bag;
@@ -174,19 +262,8 @@ public class BotOutfitter(Bot bot)
         if (free >= Config.BagMinFreeSlots)
             return;
 
-        var questItems = QuestItems(character);
         var items = bag.Items.ToList();
-        var candidates = new List<(ulong ItemId, long Value)>();
-        foreach (var item in items)
-        {
-            var template = item.Template;
-
-            // Things a merchant will not buy are quest items, keys and the like
-            if (template == null || !template.Sellable || template.LootQuestId != 0 || questItems.Contains(template.Id))
-                continue;
-
-            candidates.Add((item.Id, (long)template.Refund * item.Count));
-        }
+        var candidates = JunkIn(character, items);
 
         var junk = PickJunk(candidates, free, Config.BagMinFreeSlots * 2, MaxDestroyedPerPass);
         foreach (var itemId in junk)

@@ -116,7 +116,8 @@ public class BotTrader(Bot bot)
     /// </summary>
     public static bool CanSell(ItemTemplate template, bool soulBound, bool questItem)
     {
-        if (template == null || soulBound || questItem)
+        // Its mount is not for sale
+        if (template == null || soulBound || questItem || template is SummonMateTemplate)
             return false;
         if (!template.Sellable || template.LootQuestId != 0)
             return false;

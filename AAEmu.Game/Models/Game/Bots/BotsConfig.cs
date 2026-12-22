@@ -157,6 +157,12 @@ namespace AAEmu.Game.Models.Game.Bots
         public bool AcceptPartyInvites { get; set; } = true;
 
         /// <summary>
+        /// Bots open a trade window when a player next to them asks, and accept what they are given. They never
+        /// put anything up themselves. When false they turn every trade down.
+        /// </summary>
+        public bool AcceptTrades { get; set; } = true;
+
+        /// <summary>
         /// Bots whisper a short answer to the party leader after a chat command
         /// </summary>
         public bool ChatReplies { get; set; } = true;
@@ -421,6 +427,16 @@ namespace AAEmu.Game.Models.Game.Bots
         /// Armor only of the type already worn in that slot, weapons only of the kind already in hand.
         /// </summary>
         public bool ManageGear { get; set; } = true;
+
+        /// <summary>
+        /// A bot whose bag is filling up sells its cheapest things to a merchant that is in sight, for money
+        /// </summary>
+        public bool SellToMerchants { get; set; } = true;
+
+        /// <summary>
+        /// How near a merchant has to be for a bot to sell to it, in meters
+        /// </summary>
+        public float MerchantRadius { get; set; } = 40f;
 
         /// <summary>
         /// Bots throw out the cheapest sellable things in their bag when it is nearly full
