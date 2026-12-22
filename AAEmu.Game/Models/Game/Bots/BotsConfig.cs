@@ -167,6 +167,26 @@ namespace AAEmu.Game.Models.Game.Bots
         public bool UseRotations { get; set; } = true;
 
         /// <summary>
+        /// Bots sprint when they have a long way to walk. Sprinting drains mana, as it does for players.
+        /// </summary>
+        public bool Sprint { get; set; } = true;
+
+        /// <summary>
+        /// A bot starts to sprint when it has at least this far to go, in meters
+        /// </summary>
+        public float SprintMinDistance { get; set; } = 60f;
+
+        /// <summary>
+        /// A bot starts to sprint only with at least this percentage of its mana
+        /// </summary>
+        public int SprintStartManaPercent { get; set; } = 70;
+
+        /// <summary>
+        /// A sprinting bot goes back to running below this percentage of its mana, so it arrives able to fight
+        /// </summary>
+        public int SprintStopManaPercent { get; set; } = 40;
+
+        /// <summary>
         /// A bot below this health percentage uses its self heals
         /// </summary>
         public int HealBelowPercent { get; set; } = 50;

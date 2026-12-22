@@ -6,6 +6,7 @@ using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Items.Templates;
 using AAEmu.Game.Models.Game.NPChar;
 using AAEmu.Game.Models.Game.Skills;
+using AAEmu.Game.Models.Game.Skills.Effects;
 using AAEmu.Game.Models.Game.Skills.Static;
 using AAEmu.Game.Models.Game.Units;
 using Jitter2.LinearMath;
@@ -31,6 +32,22 @@ public class BotBrain(Bot bot)
 
     /// <summary>How far around itself a bot looks for NPCs that are attacking it, in meters</summary>
     private const float DefendRadius = 30f;
+
+    /// <summary>A sprinting bot goes back to running this close to where it is going, in meters</summary>
+    private const float SprintStopDistance = 12f;
+
+    private static readonly TimeSpan s_sprintRetry = TimeSpan.FromSeconds(5);
+    private static readonly object s_sprintLock = new();
+    private static Skills.Templates.SkillTemplate s_sprintSkill;
+    private static bool s_sprintLookedUp;
+    private DateTime _nextSprintTry;
+
+    /// <summary>How many times bots started to sprint since the server started</summary>
+    public static int Sprints { get; private set; }
+
+    /// <summary>The sprint skill bots use, for the bot list</summary>
+    public static string SprintSkillInfo => !s_sprintLookedUp ? "not looked up yet"
+        : s_sprintSkill == null ? "no sprint skill found" : $"skill {s_sprintSkill.Id}";
 
     private static readonly TimeSpan s_scanInterval = TimeSpan.FromSeconds(1);
 
@@ -205,9 +222,96 @@ public class BotBrain(Bot bot)
             }
 
             if (_target != null)
+            {
+                StopSprint(character);
                 Fight(character, _target, now);
+            }
             else
+            {
                 Act(character, now);
+                UpdateSprint(character, now);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sprints on long walks, the way a player holds the sprint key on the road, and stops near the goal or
+    /// when mana runs low. The speed comes from the sprint buff, which the mover already takes into account.
+    /// </summary>
+    private void UpdateSprint(Character character, DateTime now)
+    {
+        if (!Config.Sprint)
+            return;
+
+        var remaining = bot.Mover.RemainingDistance(character);
+        var manaPercent = character.MaxMp > 0 ? character.Mp * 100L / character.MaxMp : 0;
+
+        if (character.Buffs.CheckBuff((uint)BuffConstants.Dash))
+        {
+            if (remaining < SprintStopDistance || manaPercent < Config.SprintStopManaPercent || _gatherer.IsBusy)
+                StopSprint(character);
+            return;
+        }
+
+        if (remaining < Config.SprintMinDistance || manaPercent < Config.SprintStartManaPercent)
+            return;
+        if (_resting || _gatherer.IsBusy || now < _nextSprintTry || character.SkillTask != null)
+            return;
+
+        var template = SprintSkill();
+        if (template == null)
+            return;
+
+        _nextSprintTry = now + s_sprintRetry;
+        var skill = new Skill(template, character);
+        var result = skill.Use(character, new SkillCasterUnit(character.ObjId), new SkillCastUnitTarget(character.ObjId),
+            SkillObject.GetByType(SkillObjectType.None), true, out _);
+        if (result == SkillResult.Success)
+            Sprints++;
+    }
+
+    private static void StopSprint(Character character)
+    {
+        if (character.Buffs.CheckBuff((uint)BuffConstants.Dash))
+            character.Buffs.RemoveBuff((uint)BuffConstants.Dash);
+    }
+
+    /// <summary>
+    /// Finds the skill that gives the sprint buff. Looked up once: by what the skill does, and if the game data
+    /// applies the buff some other way, by its name.
+    /// </summary>
+    private static Skills.Templates.SkillTemplate SprintSkill()
+    {
+        if (s_sprintLookedUp)
+            return s_sprintSkill;
+
+        lock (s_sprintLock)
+        {
+            if (s_sprintLookedUp)
+                return s_sprintSkill;
+
+            Skills.Templates.SkillTemplate byEffect = null;
+            Skills.Templates.SkillTemplate byName = null;
+            foreach (var template in SkillManager.Instance.GetSkillTemplates())
+            {
+                var givesSprint = template.Effects.Any(effect => effect.Template is BuffEffect { Buff.Id: (uint)BuffConstants.Dash });
+                if (givesSprint && (byEffect == null || template.Id < byEffect.Id))
+                    byEffect = template;
+
+                var name = SkillName(template.Id);
+                var namedSprint = string.Equals(name, "Sprint", StringComparison.OrdinalIgnoreCase)
+                                  || string.Equals(name, "Dash", StringComparison.OrdinalIgnoreCase);
+                if (namedSprint && (byName == null || template.Id < byName.Id))
+                    byName = template;
+            }
+
+            s_sprintSkill = byEffect ?? byName;
+            s_sprintLookedUp = true;
+            if (s_sprintSkill == null)
+                Logger.Warn("Bot sprint: no skill gives the sprint buff and none is called Sprint or Dash, bots will not sprint");
+            else
+                Logger.Info($"Bot sprint: using skill {s_sprintSkill.Id} \"{SkillName(s_sprintSkill.Id)}\"");
+            return s_sprintSkill;
         }
     }
 

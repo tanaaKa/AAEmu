@@ -133,6 +133,31 @@ public class BotMover(Bot bot)
     }
 
     /// <summary>
+    /// How far the bot still has to go to the place or the character it is walking to, in meters.
+    /// Zero when it stands still or is chasing a target in a fight.
+    /// </summary>
+    public float RemainingDistance(Character character)
+    {
+        lock (_lock)
+        {
+            if (_chaseTarget != null)
+                return 0f;
+
+            var position = character.Transform.World.Position;
+            switch (Mode)
+            {
+                case BotMoveMode.Goto:
+                    return MathF.Sqrt(MathF.Pow(_destination.X - position.X, 2) + MathF.Pow(_destination.Y - position.Y, 2));
+                case BotMoveMode.Follow when _followTarget != null:
+                    var target = _followTarget.Transform.World.Position;
+                    return MathF.Sqrt(MathF.Pow(target.X - position.X, 2) + MathF.Pow(target.Y - position.Y, 2));
+                default:
+                    return 0f;
+            }
+        }
+    }
+
+    /// <summary>
     /// Ends a chase, the bot goes back to its goto or follow order
     /// </summary>
     public void StopChase()

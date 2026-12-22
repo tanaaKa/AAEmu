@@ -297,6 +297,7 @@ public class BotCmd : ICommand
             $"Quests: {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known. Nodes gathered: {BotGatherer.Gathered} ({BotGatherer.Diagnostics}). " +
             $"Items put on: {BotOutfitter.Equipped}, stacks thrown out: {BotOutfitter.Destroyed}. " +
             $"Skill rules matched: {(BotBrain.RotationRulesMatched < 0 ? "not checked yet" : BotBrain.RotationRulesMatched.ToString())} of {BotRotations.Rules.Count}. " +
+            $"Sprints: {BotBrain.Sprints} ({BotBrain.SprintSkillInfo}). " +
             $"Tick cost: movement {manager.MoveTickMs:F1} ms of 100, decisions {manager.BrainTickMs:F1} ms of 250");
         foreach (var bot in bots)
         {
