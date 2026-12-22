@@ -85,6 +85,7 @@ public class BotManager : Singleton<BotManager>
     {
         private long _started;
         private volatile string _at;
+        private volatile string _step;
         private DateTime _nextReport;
 
         public void Enter(string at)
@@ -93,7 +94,15 @@ public class BotManager : Singleton<BotManager>
             Interlocked.Exchange(ref _started, Stopwatch.GetTimestamp());
         }
 
-        public void At(string at) => _at = at;
+        public void At(string at)
+        {
+            _at = at;
+            _step = null;
+        }
+
+        public void Step(string step) => _step = step;
+
+        public string LastStep => _step;
 
         public void Leave() => Interlocked.Exchange(ref _started, 0);
 
@@ -104,7 +113,7 @@ public class BotManager : Singleton<BotManager>
             if (started == 0)
                 return null;
             var busy = Stopwatch.GetElapsedTime(started);
-            return busy < limit ? null : $"{name} busy for {busy.TotalSeconds:F0} s at: {_at}";
+            return busy < limit ? null : $"{name} busy for {busy.TotalSeconds:F0} s at: {_at}{(_step == null ? "" : $", step: {_step}")}";
         }
 
         public bool ShouldReport(DateTime now)
@@ -117,6 +126,12 @@ public class BotManager : Singleton<BotManager>
     }
 
     private static readonly TimeSpan s_stuckAfter = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_slowThink = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Notes which part of its decision a bot is at, for the log line about a slow or stuck decision loop
+    /// </summary>
+    public void BrainStep(string step) => _brainWatch.Step(step);
     private readonly LoopWatch _tickWatch = new("upkeep loop");
     private readonly LoopWatch _moveWatch = new("movement loop");
     private readonly LoopWatch _brainWatch = new("decision loop");
@@ -1136,28 +1151,42 @@ public class BotManager : Singleton<BotManager>
         var divider = Config.IdleThinkDivider;
         var slowDivider = Stretch(divider, ActivityPercent, Config.IdleThinkDividerMax);
         _brainWatch.Enter("start");
-        foreach (var bot in _bots.Values)
+        try
         {
-            if (!bot.IsOnline || bot.IsLeaving)
-                continue;
-            // A bot in a fight keeps its normal pace however busy the server is, it would die otherwise
-            if (!ThinksThisPass(bot.NearPlayer, pass, bot.CharacterId, bot.Brain.Target != null ? divider : slowDivider))
-                continue;
+            foreach (var bot in _bots.Values)
+            {
+                if (!bot.IsOnline || bot.IsLeaving)
+                    continue;
+                // A bot in a fight keeps its normal pace however busy the server is, it would die otherwise
+                if (!ThinksThisPass(bot.NearPlayer, pass, bot.CharacterId, bot.Brain.Target != null ? divider : slowDivider))
+                    continue;
 
-            try
-            {
-                _brainWatch.At($"{bot.Name} ({bot.Brain.Activity})");
-                bot.Brain.Update();
-            }
-            catch (Exception e)
-            {
-                Logger.Error(e, $"Bot {bot.Name} failed to think, stopping its fight");
-                bot.Brain.Reset();
-                bot.Mover.StopChase();
+                var thinkStarted = Stopwatch.GetTimestamp();
+                string activity = null;
+                try
+                {
+                    activity = bot.Brain.Activity;
+                    _brainWatch.At($"{bot.Name} ({activity})");
+                    bot.Brain.Update();
+                }
+                catch (Exception e)
+                {
+                    Logger.Error(e, $"Bot {bot.Name} failed to think, stopping its fight");
+                    bot.Brain.Reset();
+                    bot.Mover.StopChase();
+                }
+
+                // One slow bot holds up all the others, so it is named with the step that took the time
+                var thinkTime = Stopwatch.GetElapsedTime(thinkStarted);
+                if (thinkTime >= s_slowThink)
+                    Logger.Warn($"Bot {bot.Name} took {thinkTime.TotalSeconds:F1} s to think ({activity}), last step: {_brainWatch.LastStep ?? "none"}");
             }
         }
+        finally
+        {
+            _brainWatch.Leave();
+        }
 
-        _brainWatch.Leave();
         BrainTickMs = Smooth(BrainTickMs, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 

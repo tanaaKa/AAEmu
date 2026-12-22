@@ -30,7 +30,7 @@ public class BotCmd : ICommand
                "populate <count> [ability||random] creates that many bots with made-up names around you and sets them hunting. remove <name||all> deletes bots for good.\n" +
                "seed <count> [race||all] [ability||random] creates bots of the playable races where new characters of each race start, each with its own face.\n" +
                "login <name||all> and logout <name||all> bring existing bots into or out of the world.\n" +
-               "here <name> moves an online bot to you. list shows every bot, info <name> shows everything about one.\n" +
+               "here <name> moves an online bot to you. list shows every bot, info shows the counters of all bots, info <name> shows everything about one.\n" +
                "follow <name||all> makes a bot walk after you, goto <name||all> makes it walk to where you stand now, stop <name||all> makes it stand still.\n" +
                "attack <name||all> makes a bot fight your target, grind <name||all> [on||off] makes it hunt hostile NPCs around it. stop ends both.\n" +
                "Examples:\n" +
@@ -53,6 +53,13 @@ public class BotCmd : ICommand
         if (action == "list")
         {
             List(manager, messageOutput);
+            return;
+        }
+
+        // Without a name: the counters of all bots
+        if (action == "info" && name == null)
+        {
+            Status(manager, messageOutput);
             return;
         }
 
@@ -295,6 +302,25 @@ public class BotCmd : ICommand
 
         CommandManager.SendNormalText(this, messageOutput,
             $"{bots.Count(b => b.IsOnline)} of {bots.Count} bots online, {manager.QueuedLogins} waiting to log in. " +
+            $"The counters are in {CommandManager.CommandPrefix}{CommandNames[0]} info.");
+        foreach (var bot in bots)
+        {
+            var botCharacter = bot.Character;
+            var state = botCharacter != null
+                ? $"online, level {botCharacter.Level}, zone {botCharacter.Transform.ZoneId}, {bot.Brain.Activity}"
+                : "offline";
+            messageOutput.SendMessage($"|cFFFFFFFF{bot.Name}|r: {state}");
+        }
+    }
+
+    /// <summary>
+    /// What all bots did since the server started, and what the bot loops cost
+    /// </summary>
+    private void Status(BotManager manager, IMessageOutput messageOutput)
+    {
+        var bots = manager.GetBots();
+        CommandManager.SendNormalText(this, messageOutput,
+            $"{bots.Count(b => b.IsOnline)} of {bots.Count} bots online, {manager.QueuedLogins} waiting to log in. " +
             $"Route searches: {BotPathfinder.Searches}, without a route: {BotPathfinder.Failures} " +
             $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, error {BotPathfinder.Errors}).");
         CommandManager.SendNormalText(this, messageOutput,
@@ -308,22 +334,15 @@ public class BotCmd : ICommand
             $"Gliders: {BotGlider.Diagnostics}. Flee: {BotFlee.Diagnostics}. PvP: {BotPvp.Diagnostics}. " +
             $"Pack runs: {BotPackRunner.Diagnostics}.");
         CommandManager.SendNormalText(this, messageOutput,
-            $"Travel: {BotTraveller.Diagnostics}. Errands: {BotErrands.Diagnostics}. " +
-            $"Farming: {BotFarmer.Diagnostics}. " +
-            $"Levels: {BotLeveler.Diagnostics}. " +
-            $"Expeditions: {BotExpeditions.Diagnostics}.");
+            $"Travel: {BotTraveller.Diagnostics}.");
+        CommandManager.SendNormalText(this, messageOutput, $"Errands: {BotErrands.Diagnostics}.");
+        CommandManager.SendNormalText(this, messageOutput, $"Farming: {BotFarmer.Diagnostics}.");
+        CommandManager.SendNormalText(this, messageOutput, $"Levels: {BotLeveler.Diagnostics}.");
+        CommandManager.SendNormalText(this, messageOutput, $"Expeditions: {BotExpeditions.Diagnostics}.");
         CommandManager.SendNormalText(this, messageOutput,
             $"Population: target {AAEmu.Game.Models.AppConfiguration.Instance.Bots.TargetPopulation}, {manager.SeedBacklogCount} still to make, online limit {AAEmu.Game.Models.AppConfiguration.Instance.Bots.OnlineTarget}, {manager.SessionsEnded} sessions ended. " +
             $"Tick cost: movement {manager.MoveTickMs:F1} ms of 100, decisions {manager.BrainTickMs:F1} ms of 250, pace of unwatched bots {manager.ActivityPercent:F0}%" +
             (manager.StuckLoops == null ? "" : $". STUCK: {manager.StuckLoops}"));
-        foreach (var bot in bots)
-        {
-            var botCharacter = bot.Character;
-            var state = botCharacter != null
-                ? $"online, level {botCharacter.Level}, zone {botCharacter.Transform.ZoneId}, {bot.Brain.Activity}"
-                : "offline";
-            messageOutput.SendMessage($"|cFFFFFFFF{bot.Name}|r: {state}");
-        }
     }
 
     /// <summary>

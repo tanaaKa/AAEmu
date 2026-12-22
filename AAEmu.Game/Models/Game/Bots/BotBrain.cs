@@ -90,6 +90,8 @@ public class BotBrain(Bot bot)
         BotPackRunner.TravelTo = (walker, goal) => walker.Brain.TravelWithPack(goal);
     }
 
+    private static void Step(string step) => BotManager.Instance.BrainStep(step);
+
     private void TravelWithPack(JVector goal)
     {
         if (!Config.Travel || !_packTraveller.TravelTo(goal))
@@ -242,8 +244,10 @@ public class BotBrain(Bot bot)
 
             _diedAt = default;
 
+            Step("social");
             bot.Social.Update(character);
 
+            Step("target check");
             if (_target != null && (!IsValidTarget(character, _target) || !_pvp.MayKeep(character, _target)))
             {
                 // A target that died was most likely killed by the bot, its loot is picked up a moment later
@@ -253,9 +257,11 @@ public class BotBrain(Bot bot)
                 ClearTarget(character);
             }
 
+            Step("loot");
             Loot(now);
 
             // Running from a lost fight comes before everything else
+            Step("flee");
             if (_flee.TryFlee(character, now, _target, _home))
             {
                 if (_target != null)
@@ -272,18 +278,23 @@ public class BotBrain(Bot bot)
             if (_target == null && now >= _nextScan)
             {
                 _nextScan = now + s_scanInterval;
+                Step("skills");
                 LearnSkills(character);
                 UpdateResting(character);
+                Step("gear and bags");
                 _outfitter.Update(character, now);
+                Step("auction house and mail");
                 // With errands on, the auction house and the mailbox are used standing at one
                 if (!Grind || _errands.MayTrade)
                     _trader.Update(character, now);
 
                 // Between two fights is when a player picks the herb next to the corpse. A bot that found a node
                 // holds off on the next fight, otherwise it would never get to gather where mobs are plenty.
+                Step("gather search");
                 if (Grind && !_resting && !_questBusy && !_gatherer.IsBusy && !_packRunner.IsBusy)
                     _gatherer.Update(character, now, true);
 
+                Step("target search");
                 var found = FindTarget(character);
                 if (found != null)
                     SetTarget(character, found);
@@ -294,11 +305,13 @@ public class BotBrain(Bot bot)
                 StopSprint(character);
                 if (character.IsRiding)
                     _rider.Dismount(character);
+                Step("fight");
                 Fight(character, _target, now);
             }
             else
             {
                 Act(character, now);
+                Step("mount and sprint");
                 var mayRide = !_resting && !_gatherer.IsBusy && !character.IsInDuel && !character.IsInBattle && !_glider.IsAirborne
                     && (!_packRunner.IsCarrying || Config.PackRideWhileCarrying);
                 _rider.Update(character, now, bot.Mover.RemainingDistance(character), mayRide);
@@ -307,6 +320,7 @@ public class BotBrain(Bot bot)
             }
 
             // Also during a fight: a glider that is open has to be closed again
+            Step("glider");
             _glider.Update(character, now, _target == null && !_resting && !_gatherer.IsBusy && !character.IsInDuel && !character.IsInBattle && !character.IsRiding && !_packRunner.IsBusy);
         }
     }
@@ -423,6 +437,7 @@ public class BotBrain(Bot bot)
             return;
 
         // A pack on the back goes to its trader before anything else the bot does on its own
+        Step("pack run");
         var wasOnRun = _packRunner.IsBusy;
         if (_packRunner.Update(character, now, !_resting, _questBusy))
         {
@@ -439,6 +454,7 @@ public class BotBrain(Bot bot)
         }
 
         // To the merchant, the auctioneer or the mailbox when it is time
+        Step("errands");
         if (_errands.Update(character, now, _trader))
         {
             // On the way to town the bot leaves mobs alone, like on the way to a quest
@@ -447,12 +463,15 @@ public class BotBrain(Bot bot)
         }
 
         // Planting and harvesting come before quests and hunting, a ripe crop does not wait
+        Step("farming");
         if (_farmer.Update(character, now, !_resting && !_gatherer.IsBusy))
             return;
 
+        Step("quests");
         _questBusy = _quester.Update(character, now);
         if (_quester.HuntGround.HasValue)
             _home = _quester.HuntGround;
+        Step("roaming");
         if (_questBusy)
             return;
 

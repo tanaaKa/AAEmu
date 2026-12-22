@@ -75,7 +75,12 @@ public class BotGatherer(Bot bot)
     private static int s_refused;
 
     /// <summary>Why no node gets gathered, in numbers: searches made, searches that found a node, and casts the server refused</summary>
-    public static string Diagnostics => $"{s_scans} searches, {s_nodesSeen} found a node, {s_refused} casts refused";
+    private static long s_doodadsSeen;
+    private static long s_wildSeen;
+    private static long s_gatherableSeen;
+
+    public static string Diagnostics => $"{s_scans} searches, {s_nodesSeen} found a node, {s_refused} casts refused; " +
+        $"objects looked at: {s_doodadsSeen}, of the world: {s_wildSeen}, to gather: {s_gatherableSeen}";
 
     /// <summary>True while the bot is walking to a node or working on it</summary>
     public bool IsBusy => _node != null;
@@ -243,12 +248,19 @@ public class BotGatherer(Bot bot)
 
         foreach (var doodad in WorldManager.GetAround<Doodad>(character, Config.GatherRadius))
         {
-            if (doodad == null || !IsWild(doodad) || _ignoredUntil.ContainsKey(doodad.ObjId))
+            if (doodad == null)
+                continue;
+            Interlocked.Increment(ref s_doodadsSeen);
+            if (!IsWild(doodad))
+                continue;
+            Interlocked.Increment(ref s_wildSeen);
+            if (_ignoredUntil.ContainsKey(doodad.ObjId))
                 continue;
 
             var skillId = FindGatherSkill(doodad);
             if (skillId == 0)
                 continue;
+            Interlocked.Increment(ref s_gatherableSeen);
 
             var distance = character.GetDistanceTo(doodad);
             if (distance >= bestDistance)

@@ -100,7 +100,8 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 
 ## Admin tools
 
-- `/bot list`: every bot, plus counters (in several messages) for routes, quests, gathering, gear, skills, chat, auctions, mounts, gliders, flee, PvP, pack runs, travel, errands, farming, levels, expeditions, population and tick cost.
+- `/bot list`: every bot and what it is doing.
+- `/bot info`: counters (in several messages) for routes, quests, gathering, gear, skills, chat, auctions, mounts, gliders, flee, PvP, pack runs, travel, errands, farming, levels, expeditions, population and tick cost.
 - `/bot info <name>`: everything about one bot.
 - `/bot login`, `logout`, `here`, `follow`, `goto`, `stop`, `attack`, `grind`.
 - About 200 settings in the `Bots` config section to turn each feature on or off and tune it.
