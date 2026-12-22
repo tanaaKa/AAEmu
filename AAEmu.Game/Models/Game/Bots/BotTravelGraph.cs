@@ -58,30 +58,30 @@ public static class BotTravelGraph
         if (now < s_nextBuild || Interlocked.Exchange(ref s_building, 1) != 0)
             return null;
 
-        // Made without a lock of its own: the flag keeps a second thread from making it at the same time,
-        // and that thread goes without a map for one call
-        try
+        // Made on a thread of its own, reading the terrain for it takes long enough to stall every bot.
+        // Callers go without a map until it is there.
+        s_nextBuild = now + s_retryEmpty;
+        Task.Run(() =>
         {
-            s_nextBuild = now + s_retryEmpty;
-            var built = Build(world);
-            if (built.Nodes.Count == 0)
+            try
             {
-                s_summary = "nothing found to put on the map, trying again in a minute";
-                return null;
+                var built = Build(world);
+                if (built.Nodes.Count == 0)
+                    s_summary = "nothing found to put on the map, trying again in a minute";
+                else
+                    Volatile.Write(ref s_map, built);
             }
+            catch (Exception e)
+            {
+                Logger.Warn(e, "Bot travel map could not be made, trying again in a minute");
+            }
+            finally
+            {
+                Volatile.Write(ref s_building, 0);
+            }
+        });
 
-            Volatile.Write(ref s_map, built);
-            return built;
-        }
-        catch (Exception e)
-        {
-            Logger.Warn(e, "Bot travel map could not be made, trying again in a minute");
-            return null;
-        }
-        finally
-        {
-            Volatile.Write(ref s_building, 0);
-        }
+        return null;
     }
 
     private static BotTravelMap Build(WorldInstance world)

@@ -39,6 +39,7 @@ public class GameConnection
     private const int SentHistorySize = 64;
     private readonly (Type Type, int Count)[] _sentHistory = new (Type, int)[SentHistorySize];
     private int _sentHistoryNext;
+    private readonly Dictionary<Type, (int Count, DateTime Last)> _sentKinds = [];
 
     public GameConnection(ISession session)
     {
@@ -80,6 +81,7 @@ public class GameConnection
         var type = packet.GetType();
         lock (_sentHistory)
         {
+            _sentKinds[type] = (_sentKinds.TryGetValue(type, out var kind) ? kind.Count + 1 : 1, DateTime.UtcNow);
             var last = (_sentHistoryNext + SentHistorySize - 1) % SentHistorySize;
             if (_sentHistory[last].Type == type)
             {
@@ -112,6 +114,21 @@ public class GameConnection
     }
 
     /// <summary>
+    /// Every kind of packet sent in the last minutes, the rare ones first, with how long ago the last one went out
+    /// </summary>
+    private string DescribeSentKinds()
+    {
+        var now = DateTime.UtcNow;
+        lock (_sentHistory)
+        {
+            return string.Join(", ", _sentKinds
+                .Where(kind => now - kind.Value.Last < TimeSpan.FromMinutes(5))
+                .OrderBy(kind => kind.Value.Count)
+                .Select(kind => $"{kind.Key.Name} x{kind.Value.Count} ({(now - kind.Value.Last).TotalSeconds:0}s ago)"));
+        }
+    }
+
+    /// <summary>
     /// Sends RAW packet data to the active connection
     /// </summary>
     /// <param name="packet"></param>
@@ -136,7 +153,10 @@ public class GameConnection
         AccountManager.Instance.Remove(AccountId);
 
         if (ActiveChar != null && _session is not BotSession)
+        {
             Logger.Warn($"Client of {ActiveChar.Name} disconnected, packets sent last, oldest first: {DescribeSent()}");
+            Logger.Warn($"Client of {ActiveChar.Name} disconnected, kinds of packets sent in its last 5 minutes, rarest first: {DescribeSentKinds()}");
+        }
 
         if (ActiveChar != null)
         {
