@@ -105,6 +105,20 @@ public class BotBrain(Bot bot)
     private readonly BotPvp _pvp = new(bot);
     private readonly BotGlider _glider = new(bot);
     private readonly BotDeaths _deaths = new(bot);
+    private readonly BotConsumables _consumables = new(bot);
+    private readonly List<Buff> _goodBuffs = [];
+    private readonly List<Buff> _badBuffs = [];
+    private readonly List<Buff> _hiddenBuffs = [];
+    // What stands around the bot in a fight, looked at once a second
+    private DateTime _crowdAt;
+    private int _nearFighting;
+    private int _nearIdle;
+    private Npc _secondAttacker;
+    private DateTime _nextCrowdControlAt;
+    // Neighbours of the target the bot picked, which it tries not to wake
+    private int _foundAdds;
+    private int _targetAdds;
+    private DateTime _pullUntil;
     private DateTime _lieLowUntil;
     private DateTime _dodgeUntil;
     private JVector? _safeHome;
@@ -216,6 +230,9 @@ public class BotBrain(Bot bot)
         _lieLowUntil = default;
         _safeHome = null;
         _deaths.Reset();
+        _consumables.Reset();
+        _secondAttacker = null;
+        _targetAdds = 0;
         _autonomous = false;
         _questBusy = false;
         _quester.Reset();
@@ -316,7 +333,13 @@ public class BotBrain(Bot bot)
                 Step("target search");
                 var found = FindTarget(character);
                 if (found != null)
+                {
                     SetTarget(character, found);
+                    _targetAdds = _foundAdds;
+                    _pullUntil = _foundAdds > 0 ? now + TimeSpan.FromSeconds(12) : default;
+                    if (_foundAdds > 0)
+                        BotCombatRules.CountPull();
+                }
             }
 
             if (_target != null)
@@ -325,6 +348,7 @@ public class BotBrain(Bot bot)
                 if (character.IsRiding)
                     _rider.Dismount(character);
                 Step("fight");
+                _consumables.Update(character, now, true);
                 Fight(character, _target, now);
             }
             else
@@ -337,7 +361,10 @@ public class BotBrain(Bot bot)
                         float.MaxValue, 0f, now);
                 }
 
-                Act(character, now);
+                // A bot that is eating or walking up to a merchant does nothing else meanwhile
+                Step("consumables");
+                if (!_consumables.Update(character, now, false))
+                    Act(character, now);
                 Step("mount and sprint");
                 var mayRide = !_resting && !_gatherer.IsBusy && !character.IsInDuel && !character.IsInBattle && !_glider.IsAirborne
                     && (!_packRunner.IsCarrying || Config.PackRideWhileCarrying);
@@ -699,8 +726,10 @@ public class BotBrain(Bot bot)
     private void Fight(Character character, Unit target, DateTime now)
     {
         var attackRange = GetAttackRange(character);
+        ScanCrowd(character, target, now);
         var dodging = Dodge(character, target, now);
-        if (!dodging && !_flee.TryKite(character, target, now))
+        var holding = !dodging && Pull(character, target, attackRange, now);
+        if (!dodging && !holding && !_flee.TryKite(character, target, now))
             bot.Mover.Chase(target, _flee.FightRange(character, attackRange));
 
         var distance = character.GetDistanceTo(target);
@@ -728,6 +757,76 @@ public class BotBrain(Bot bot)
         }
 
         UseSkill(character, caster, castTarget, skillObject, distance, attackRange, now);
+    }
+
+    /// <summary>
+    /// Counts what stands around the bot in a fight. The result decides about area attacks and about the second enemy.
+    /// </summary>
+    private void ScanCrowd(Character character, Unit target, DateTime now)
+    {
+        if (now < _crowdAt)
+            return;
+        _crowdAt = now + TimeSpan.FromSeconds(1);
+
+        _nearFighting = 0;
+        _nearIdle = 0;
+        _secondAttacker = null;
+        var secondDistance = float.MaxValue;
+
+        foreach (var npc in WorldManager.GetAround<Npc>(character, 12f))
+        {
+            if (npc == null || npc.IsDead || npc.ObjId == 0 || !character.CanAttack(npc))
+                continue;
+
+            var distance = character.GetDistanceTo(npc);
+            if (npc.IsInBattle || ReferenceEquals(npc, target))
+            {
+                if (distance <= NearAttackReach + 1f)
+                    _nearFighting++;
+                if (!ReferenceEquals(npc, target) && npc.CurrentTarget?.ObjId == character.ObjId && distance < secondDistance)
+                {
+                    _secondAttacker = npc;
+                    secondDistance = distance;
+                }
+            }
+            else if (distance <= NearAttackReach + 3f)
+            {
+                _nearIdle++;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Takes a target that has neighbours without waking them. The bot opens from as far as it can reach
+    /// and then stands still until the target has come to it.
+    /// </summary>
+    /// <returns>True while the bot keeps its distance on purpose</returns>
+    private bool Pull(Character character, Unit target, float attackRange, DateTime now)
+    {
+        if (!Config.CarefulPulls || _targetAdds <= 0 || now >= _pullUntil)
+            return false;
+
+        RefreshKit(character);
+        var pullRange = 0f;
+        foreach (var (template, use, _, _) in _kit)
+        {
+            if (use == BotSkillUse.Attack && template.MaxRange > pullRange)
+                pullRange = template.MaxRange;
+        }
+
+        var engaged = target.IsInBattle || target.CurrentTarget != null;
+        switch (BotCombatRules.PullStep(_targetAdds, engaged, character.GetDistanceTo(target), attackRange, pullRange))
+        {
+            case BotPullStep.Approach:
+                bot.Mover.Chase(target, pullRange - 2f);
+                return true;
+            case BotPullStep.Hold:
+                bot.Mover.StopChase();
+                return true;
+            default:
+                _pullUntil = default;
+                return false;
+        }
     }
 
     /// <summary>
@@ -776,13 +875,45 @@ public class BotBrain(Bot bot)
                 BotTactics.FindRule(_target)?.InterruptSkillIds))
             return false;
 
+        if (!UseControl(character, caster, castTarget, skillObject, distance, attackRange, now, true))
+            return false;
+
+        BotTactics.CountInterrupt();
+        return true;
+    }
+
+    /// <summary>
+    /// Stuns, trips or silences the second enemy that is on the bot, so it has one fight at a time
+    /// </summary>
+    private bool ControlSecond(Character character, SkillCaster caster, SkillObject skillObject, float attackRange, DateTime now)
+    {
+        var second = _secondAttacker;
+        if (!Config.CrowdControl || second == null || second.IsDead || second.ObjId == 0 || now < _nextCrowdControlAt)
+            return false;
+
+        // Only skills that are aimed at one enemy, an area skill would land on the first one as well
+        if (!UseControl(character, caster, new SkillCastUnitTarget(second.ObjId), skillObject, character.GetDistanceTo(second),
+                attackRange, now, false))
+            return false;
+
+        _nextCrowdControlAt = now + TimeSpan.FromSeconds(Math.Max(1, Config.CrowdControlSeconds));
+        BotCombatRules.CountCrowdControl();
+        return true;
+    }
+
+    /// <summary>
+    /// Casts the first stun, trip or silence that is ready and in reach
+    /// </summary>
+    private bool UseControl(Character character, SkillCaster caster, SkillCastTarget castTarget, SkillObject skillObject,
+        float distance, float attackRange, DateTime now, bool areaAllowed)
+    {
         foreach (var (template, use, _, _) in _kit)
         {
             if (use is not (BotSkillUse.Attack or BotSkillUse.AttackNear) || !BotRotations.IsInterrupt(SkillName(template.Id)))
                 continue;
             if (use == BotSkillUse.Attack && !BotSteering.InSkillRange(distance, template.MinRange, template.MaxRange, attackRange))
                 continue;
-            if (use == BotSkillUse.AttackNear && distance > NearAttackReach)
+            if (use == BotSkillUse.AttackNear && (!areaAllowed || distance > NearAttackReach))
                 continue;
             if (template.CooldownTime > 0 && character.Cooldowns.CheckCooldown(template.Id))
                 continue;
@@ -791,12 +922,25 @@ public class BotBrain(Bot bot)
 
             var aim = use == BotSkillUse.Attack ? castTarget : new SkillCastUnitTarget(character.ObjId);
             if (new Skill(template, character).Use(character, caster, aim, skillObject, false, out _) == SkillResult.Success)
-            {
-                BotTactics.CountInterrupt();
                 return true;
-            }
 
             _skillBackoffUntil[template.Id] = now + s_skillBackoff;
+        }
+
+        return false;
+    }
+
+    /// <summary>True when something keeps the bot from moving, acting or casting</summary>
+    private bool IsHeld(Character character)
+    {
+        _goodBuffs.Clear();
+        _badBuffs.Clear();
+        _hiddenBuffs.Clear();
+        character.Buffs.GetAllBuffs(_goodBuffs, _badBuffs, _hiddenBuffs, false);
+        foreach (var buff in _badBuffs)
+        {
+            if (buff?.Template is { Root: true } or { Stun: true } or { Sleep: true } or { Silence: true })
+                return true;
         }
 
         return false;
@@ -823,8 +967,18 @@ public class BotBrain(Bot bot)
         // Stopping a long cast comes before the usual order of skills
         if (fighting && _target != null && Interrupt(character, caster, castTarget, skillObject, distance, attackRange, now))
             return;
+        if (fighting && ControlSecond(character, caster, skillObject, attackRange, now))
+            return;
 
-        foreach (var (template, use, _, recastSeconds) in _kit)
+        // With several enemies in reach the area attacks go first, everything before the attacks keeps its place
+        IEnumerable<(Skills.Templates.SkillTemplate Template, BotSkillUse Use, int Priority, int RecastSeconds)> order = _kit;
+        var preferArea = fighting && BotCombatRules.PreferArea(_nearFighting, Config.AreaMinEnemies);
+        var holdArea = fighting && BotCombatRules.HoldArea(Config.AreaSpareBystanders, _nearIdle);
+        if (preferArea && !holdArea)
+            order = _kit.OrderBy(entry => entry.Use == BotSkillUse.AttackNear ? 1 : entry.Use == BotSkillUse.Attack ? 2 : 0);
+        bool? held = null;
+
+        foreach (var (template, use, _, recastSeconds) in order)
         {
             if (!fighting && use is not (BotSkillUse.SelfHeal or BotSkillUse.Revive))
                 continue;
@@ -843,6 +997,14 @@ public class BotBrain(Bot bot)
                     if (ally == null)
                         continue;
                     break;
+                case BotSkillUse.BreakFree:
+                    held ??= Config.BreakFree && IsHeld(character);
+                    if (held != true)
+                        continue;
+                    break;
+                case BotSkillUse.AttackNear when holdArea:
+                    BotCombatRules.CountAreaHeld();
+                    continue;
                 case BotSkillUse.Taunt:
                     if (!inParty || _target == null || distance > NearAttackReach + 4f
                         || !BotPartyRules.NeedsTaunt(Config.PartyTaunt, bot.Party.Role(character),
@@ -888,6 +1050,10 @@ public class BotBrain(Bot bot)
                     BotParty.CountRevive();
                 else if (use == BotSkillUse.Taunt)
                     BotParty.CountTaunt();
+                else if (use == BotSkillUse.BreakFree)
+                    BotCombatRules.CountBreakFree();
+                else if (use == BotSkillUse.AttackNear && preferArea)
+                    BotCombatRules.CountAreaFirst();
 
                 // A buff without a cooldown of its own would otherwise be cast again and again
                 if (use == BotSkillUse.SelfBuff)
@@ -941,7 +1107,7 @@ public class BotBrain(Bot bot)
                 }
 
                 // Taunts and revives are aimed when they are cast, at whoever needs them then
-                if (use is BotSkillUse.Taunt or BotSkillUse.Revive)
+                if (use is BotSkillUse.Taunt or BotSkillUse.Revive or BotSkillUse.BreakFree)
                 {
                     _kit.Add((template, use, rule.Priority, rule.RecastSeconds));
                     continue;
@@ -998,6 +1164,7 @@ public class BotBrain(Bot bot)
     {
         return use switch
         {
+            BotSkillUse.BreakFree => 0,
             BotSkillUse.Revive => 0,
             BotSkillUse.SelfHeal => 0,
             BotSkillUse.Taunt => 1,
@@ -1109,6 +1276,8 @@ public class BotBrain(Bot bot)
         Npc attacker = null;
         Npc prey = null;
         Npc questPrey = null;
+        var preyAdds = 0;
+        var inParty = bot.Social.Leader != null;
         var attackerDistance = float.MaxValue;
         var preyDistance = float.MaxValue;
         var questPreyDistance = float.MaxValue;
@@ -1141,17 +1310,47 @@ public class BotBrain(Bot bot)
                         questPreyDistance = distance;
                     }
                 }
-                else if (!_questBusy && distance < preyDistance)
+                else if (!_questBusy)
                 {
-                    // On the way somewhere for a quest the bot leaves other mobs alone
-                    prey = npc;
-                    preyDistance = distance;
+                    // On the way somewhere for a quest the bot leaves other mobs alone.
+                    // A mob standing alone is taken before a nearer one in a group.
+                    var adds = Config.CarefulPulls ? CountAdds(character, npc, nearby) : 0;
+                    if (BotCombatRules.TooManyAdds(adds, Config.PullMaxAdds, inParty))
+                    {
+                        BotCombatRules.CountPullSkipped();
+                        continue;
+                    }
+
+                    var score = BotCombatRules.PullScore(distance, adds, Config.PullAddPenalty);
+                    if (score < preyDistance)
+                    {
+                        prey = npc;
+                        preyDistance = score;
+                        preyAdds = adds;
+                    }
                 }
             }
         }
 
         // What the quest asks for comes before whatever happens to be closest
-        return (Unit)attacker ?? (Unit)_pvp.FindPrey(character, hunting) ?? questPrey ?? prey;
+        var picked = (Unit)attacker ?? (Unit)_pvp.FindPrey(character, hunting) ?? questPrey ?? prey;
+        _foundAdds = ReferenceEquals(picked, prey) ? preyAdds : 0;
+        return picked;
+    }
+
+    /// <summary>How many mobs would come along when the bot attacks this one</summary>
+    private static int CountAdds(Character character, Npc target, IEnumerable<Npc> nearby)
+    {
+        var count = 0;
+        foreach (var other in nearby)
+        {
+            if (other == null || ReferenceEquals(other, target) || other.IsDead || other.IsInBattle)
+                continue;
+            if (other.GetDistanceTo(target) <= Config.PullAddRadius && character.CanAttack(other))
+                count++;
+        }
+
+        return count;
     }
 
     private static bool IsValidTarget(Character character, Unit target)
@@ -1172,6 +1371,7 @@ public class BotBrain(Bot bot)
     private void SetTarget(Character character, Unit target)
     {
         _target = target;
+        _targetAdds = 0;
         _skillBackoffUntil.Clear();
         bot.Send<CSChangeTargetPacket>(stream => stream.WriteBc(target.ObjId));
     }

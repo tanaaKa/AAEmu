@@ -206,7 +206,8 @@ public class BotOutfitter(Bot bot)
     }
 
     /// <summary>
-    /// Whether a bot may part with an item: a merchant would take it, no quest needs it, and it is not its mount
+    /// Whether a bot may part with an item. A merchant would take it, no quest needs it, and it is neither its mount
+    /// nor something it eats or drinks.
     /// </summary>
     public static bool IsJunk(ItemTemplate template, bool questItem)
     {
@@ -214,7 +215,7 @@ public class BotOutfitter(Bot bot)
         if (template == null || !template.Sellable || template.LootQuestId != 0 || questItem)
             return false;
 
-        return template is not SummonMateTemplate && !BotGliderRules.IsGlider(template);
+        return template is not SummonMateTemplate && !BotGliderRules.IsGlider(template) && !BotConsumables.IsConsumable(template);
     }
 
     private static List<(ulong ItemId, long Value)> JunkIn(Character character, List<Item> items)

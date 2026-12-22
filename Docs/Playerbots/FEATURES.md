@@ -28,6 +28,12 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Learn new skills as they level (verified).
 - Songs and other toggle skills: on during a fight, off afterwards or when mana runs low (untested).
 - Channeled skills from the rotation table (untested).
+- Health and mana potions in a fight that goes badly, food and drink between fights (untested). The game data tells what an item does, so no item list is kept.
+- Buy potions, food and drink from a merchant nearby when the stock runs out, for a share of their money (untested).
+- Stun, trip or silence a second enemy so there is one fight at a time (untested).
+- Break free of a root, stun, sleep or silence with Bondbreaker, Shrug It Off or Liberation (untested).
+- Area attacks first when several enemies are in reach, and none at all while a mob that is not in the fight stands close (untested).
+- Careful pulls (untested). A mob standing alone is taken before a nearer one in a group, a crowded one is left alone, and a bot with a ranged skill opens from a distance and lets the mob come.
 
 ## Progression and gear
 
@@ -130,3 +136,4 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Showing up in the who list (the emulator has no who list yet).
 - Boss rules for the game's own dungeons (`BossRules` is empty until someone fills in the NPC and skill ids).
 - Standing behind a boss or at a set place in the room.
+- Buff food and scrolls before a hard fight.

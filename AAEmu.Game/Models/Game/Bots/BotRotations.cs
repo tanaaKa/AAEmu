@@ -29,6 +29,9 @@ public enum BotSkillUse
     /// <summary>Cast on a dead party member once the fight is over</summary>
     Revive,
 
+    /// <summary>Cast on the bot itself when it is rooted, stunned, asleep or silenced</summary>
+    BreakFree,
+
     /// <summary>Never used: escapes, taunts, pulls of other players' mobs, anything that needs a place on the ground</summary>
     Avoid
 }
@@ -72,7 +75,7 @@ public static class BotRotations
         new("Frenzy", BotSkillUse.Avoid),
         new("Battle Focus", BotSkillUse.SelfBuff),
         new("Lasso", BotSkillUse.Avoid),
-        new("Bondbreaker", BotSkillUse.Avoid),
+        new("Bondbreaker", BotSkillUse.BreakFree),
 
         // Witchcraft: control first, damage is thin
                 new("Focal Concussion", BotSkillUse.Attack, 22),
@@ -115,8 +118,8 @@ public static class BotRotations
         new("Teleportation", BotSkillUse.Avoid),
         new("Comet's Boon", BotSkillUse.Avoid),
         new("Meditate", BotSkillUse.Avoid),
-        new("Shrug It Off", BotSkillUse.Avoid),
-        new("Liberation", BotSkillUse.Avoid),
+        new("Shrug It Off", BotSkillUse.BreakFree),
+        new("Liberation", BotSkillUse.BreakFree),
 
         // Occultism
         new("Stillness", BotSkillUse.AttackNear, 20),
