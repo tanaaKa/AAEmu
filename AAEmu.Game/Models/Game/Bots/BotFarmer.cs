@@ -225,7 +225,16 @@ public class BotFarmer(Bot bot)
 
     private static bool MayHarvest(Character character, Doodad doodad)
     {
-        return BotFarmerRules.MayHarvest(IsPlayerOwned(doodad), doodad.OwnerId, character.Id, doodad.OwnerType == DoodadOwnerType.System);
+        if (BotFarmerRules.MayHarvest(IsPlayerOwned(doodad), doodad.OwnerId, character.Id, doodad.OwnerType == DoodadOwnerType.System))
+            return true;
+
+        // A thief also takes what others planted on open ground, and leaves footprints doing it
+        if (doodad.OwnerType != DoodadOwnerType.Character || !BotJusticeRules.IsThief(character.Name, Config.ThiefPercent))
+            return false;
+
+        var owner = WorldManager.Instance.GetCharacterById(doodad.OwnerId);
+        return BotJusticeRules.MaySteal(true, true, doodad.OwnerId, character.Id,
+            owner == null ? null : BotManager.IsBot(owner), Config.ThievesRobPlayers);
     }
 
     /// <summary>

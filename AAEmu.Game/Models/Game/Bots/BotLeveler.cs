@@ -359,8 +359,9 @@ public static class BotLeveler
     /// <param name="character">A character in the world</param>
     /// <param name="aboveLevel">Level of the mobs where it is now</param>
     /// <param name="where">The place in words, for the log</param>
+    /// <param name="allowed">Says which places will do, null for all of them</param>
     /// <returns>Null when there is no such place</returns>
-    public static JVector? FindPlaceNear(Character character, int aboveLevel, out string where)
+    public static JVector? FindPlaceNear(Character character, int aboveLevel, out string where, Func<JVector, bool> allowed = null)
     {
         where = "";
         var world = WorldManager.Instance.GetWorlds().FirstOrDefault(w => w.Id == WorldManager.DefaultInstanceId);
@@ -370,6 +371,8 @@ public static class BotLeveler
         var level = (int)character.Level;
         var position = character.Transform.World.Position;
         var candidates = Candidates(character, world, level);
+        if (allowed != null)
+            candidates = candidates.Where(candidate => allowed(new JVector(candidate.X, candidate.Y, candidate.Z))).ToList();
         var index = PickNearestSpawn(candidates, level, Config.SeedPlaceLevelsBelow, aboveLevel, position.X, position.Y);
         if (index < 0)
             return null;

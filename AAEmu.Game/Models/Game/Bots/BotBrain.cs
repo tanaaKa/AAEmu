@@ -86,6 +86,8 @@ public class BotBrain(Bot bot)
     private readonly BotCrafter _crafter = new(bot);
     private readonly BotLand _land = new(bot);
     private readonly BotPet _pet = new(bot);
+    private readonly BotJustice _justice = new(bot);
+    private readonly BotWarZone _warZone = new(bot);
     private readonly BotGrowth _growth = new(bot);
     private readonly BotTraveller _packTraveller = new(bot);
 
@@ -169,6 +171,7 @@ public class BotBrain(Bot bot)
     /// <summary>What keeps the bot's own land, the farmer asks it where to plant</summary>
     public BotLand Land => _land;
     public BotPet Pet => _pet;
+    public BotJustice Justice => _justice;
 
     /// <summary>
     /// Casts the skill a party leader named, on the leader's target when there is one and on the bot itself otherwise
@@ -212,6 +215,8 @@ public class BotBrain(Bot bot)
     {
         get
         {
+            if (_justice.IsBusy)
+                return _justice.Status;
             if (_target != null)
                 return "fighting";
             if (_flee.IsFleeing)
@@ -228,6 +233,8 @@ public class BotBrain(Bot bot)
                 return "crafting";
             if (_land.IsBusy)
                 return _land.Status;
+            if (_warZone.IsLeaving)
+                return "leaving a zone at war";
             if (_resting)
                 return "resting";
             if (!Grind)
@@ -307,6 +314,8 @@ public class BotBrain(Bot bot)
         _land.Reset();
         _pet.Reset();
         _growth.Reset();
+        _justice.Reset();
+        _warZone.Reset();
         _packTraveller.Reset();
         _packRunner.Reset();
         _pvp.Reset();
@@ -337,6 +346,15 @@ public class BotBrain(Bot bot)
             Step("social");
             bot.Social.Update(character);
             bot.Arena.Update(character, now);
+
+            Step("justice");
+            if (_justice.Update(character, now))
+            {
+                // A bot in court or in jail does nothing else
+                if (_target != null)
+                    ClearTarget(character);
+                return;
+            }
 
             Step("target check");
             if (_target != null && (!IsValidTarget(character, _target) || !_pvp.MayKeep(character, _target)
@@ -629,6 +647,20 @@ public class BotBrain(Bot bot)
             Step("roaming");
             Roam(character, now);
             return;
+        }
+
+        Step("war zone");
+        if (_warZone.Update(character, now))
+        {
+            _questBusy = true;
+            return;
+        }
+
+        if (_warZone.ArrivedAt.HasValue)
+        {
+            _home = _warZone.ArrivedAt;
+            _warZone.ClearArrival();
+            _quester.Reset();
         }
 
         Step("level move");

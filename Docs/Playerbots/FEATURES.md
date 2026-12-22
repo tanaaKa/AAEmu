@@ -126,6 +126,14 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Help someone of their own side nearby who is attacked by a hostile player (`PvpAssist`). Every bot that helps goes for the same attacker, the weakest one. Not against attackers more than `PvpAssistMaxLevelsAbove` levels above the bot, and not against other bots unless `PvpBotsFightBots` is on.
 - Arena (`Arena`). When a player waits in an arena queue, bots of a fitting level join it until the match is full, accept the invitation, fight whoever they may attack inside and come back when it ends. With `ArenaBotsAlone` they also fill matches among themselves.
 
+## Crime, trials and war zones (untested)
+
+- **Arrest**: a wanted bot that a player kills is arrested by the game like anyone else. It waits in the cell, then asks for a trial (`TrialPercent`) or pleads guilty, stands in the dock, skips its closing statement, sits out its jail time and goes back to where it was (`Justice`).
+- **Jury duty**: `JurorPercent` of bots from level `JurorMinLevel` take a free jury seat at a trial of their faction, at most `JuryMaxBots` per jury. They confirm the record and vote, harder the more crimes are on record and "not guilty" `JuryMercyPercent` of the time.
+- **Reporting**: a bot reports `ReportCrimePercent` of the footprints and bloodstains it comes within `ReportCrimeRadius` meters of (`ReportCrimes`).
+- **Theft**: `ThiefPercent` of bots also harvest what others planted on open ground, which leaves footprints. They only rob other bots unless `ThievesRobPlayers` is on.
+- **War zones**: when the zone a bot is in goes to war, `WarZoneLeavePercent` of the bots that do not fight players walk to the nearest place of their level outside the war. Bots that fight players, and bots above level `WarZoneStayAboveLevel`, stay (`WarZones`). Honor for kills and the honor lost on a death in a war zone are the game's own rules and apply to bots as they are.
+
 ## Expeditions and families (untested)
 
 - Bots found expeditions through the real party-and-fee path, fill them, and promote officers (`Expeditions`, 3 per faction by default).
@@ -155,6 +163,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Ships and fishing.
 - Crafting a trade pack at a workbench (bots are handed the pack).
 - Furniture inside a house (bots only decorate the garden).
+- Bounties, and spending honor at the honor shop.
 - Feeding a battle pet, healing it and reviving it (a dead pet is called again after a while).
 - Songs with sound and sitting on furniture (a bot with a lute or flute shows the playing animation in town, `TownMusic`).
 - Riding carriages and airships (bots walk).

@@ -40,6 +40,8 @@ public class TrialManager : Singleton<TrialManager>, ITrialManager
     public Dictionary<uint, TrialCourtRoom> CourtRooms { get; } = [];
     private ConcurrentDictionary<uint, TrialData> Trials { get; } = [];
 
+    public List<TrialData> GetTrials() => [.. Trials.Values];
+
     /// <summary>
     /// PlayerIds of the Jury queues for various factions
     /// </summary>
