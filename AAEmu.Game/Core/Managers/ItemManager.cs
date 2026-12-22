@@ -1912,7 +1912,7 @@ public class ItemManager(ISkillManager skillManager, IItemIdManager itemIdManage
                     }
                     else
                     {
-                        Logger.Trace($"Can't find a container for Item {item.Id} ({item.Template.Name}), ContainerId: {containerId}");
+                        Logger.Warn($"Can't find a container for Item {item.Id} ({item.Template.Name}), ContainerId: {containerId}, Owner: {item.OwnerId}, SlotType: {item.SlotType}");
                         // This Item does not have a valid container it can fit in
 
                         if (item.OwnerId > 0)

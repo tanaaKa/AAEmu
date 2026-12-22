@@ -151,6 +151,10 @@ public class IdManager
     {
         lock (_lock)
         {
+            // Item loading runs before the orchestrator has loaded the id managers
+            if (!_initialized)
+                Initialize();
+
             var objectId = (int)(usedObjectId - _firstId);
             if (objectId > -1)
             {
@@ -174,6 +178,10 @@ public class IdManager
     {
         lock (_lock)
         {
+            // Item loading runs before the orchestrator has loaded the id managers
+            if (!_initialized)
+                Initialize();
+
             var newId = _nextFreeId;
             _freeIds.Set(newId);
             Interlocked.Decrement(ref _freeIdCount);
