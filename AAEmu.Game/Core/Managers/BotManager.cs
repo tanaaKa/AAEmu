@@ -10,6 +10,7 @@ using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.Models;
 using AAEmu.Game.Models.Game.Bots;
 using AAEmu.Game.Models.Game.Char;
+using AAEmu.Game.Models.Game.World.Transform;
 using AAEmu.Game.Models.Game.Skills;
 using AAEmu.Game.Models.Game.Units;
 using AAEmu.Game.Models.StaticValues;
@@ -26,9 +27,8 @@ public class BotManager : Singleton<BotManager>
 {
     private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
 
-    /// <summary>First equipment slot of the body part items (face, hair, ...), there are <see cref="BodyItemCount"/> of them</summary>
-    private const int FirstBodyItemSlot = 19;
-    private const int BodyItemCount = 7;
+    /// <summary>How far around a race's starting point seeded bots are spread, in meters</summary>
+    private const float SeedSpread = 8f;
 
     /// <summary>How far from the reference character a bot is placed, in meters</summary>
     private const float PlacementOffset = 1.5f;
@@ -124,12 +124,36 @@ public class BotManager : Singleton<BotManager>
         out Bot bot, out string error)
     {
         bot = null;
-        if (!CheckEnabled(out error))
-            return false;
-
         if (appearanceSource == null)
         {
             error = "A character to copy the appearance from is required";
+            return false;
+        }
+
+        var position = appearanceSource.Transform.CloneAsSpawnPosition();
+        position.X += offsetX;
+        position.Y += offsetY;
+        return Create(name, BotLooks.Of(appearanceSource), ability, position, out bot, out error);
+    }
+
+    /// <summary>
+    /// Creates a new bot character on a new bot account
+    /// </summary>
+    /// <param name="name">Character name, must pass the normal name rules</param>
+    /// <param name="look">Race, gender and face of the bot</param>
+    /// <param name="ability">Starting skill tree</param>
+    /// <param name="position">Where to stand, or null for the place new characters of that race start at</param>
+    /// <param name="bot">The new bot</param>
+    /// <param name="error">What went wrong, when the result is false</param>
+    public bool Create(string name, BotLook look, AbilityType ability, WorldSpawnPosition position, out Bot bot, out string error)
+    {
+        bot = null;
+        if (!CheckEnabled(out error))
+            return false;
+
+        if (look == null)
+        {
+            error = "A look for the bot is required";
             return false;
         }
 
@@ -167,12 +191,8 @@ public class BotManager : Singleton<BotManager>
                 // Creation only needs a connection to report back to, it is never registered anywhere
                 var connection = new GameConnection(new BotSession()) { AccountId = accountId };
 
-                var bodyItems = new uint[BodyItemCount];
-                for (var i = 0; i < BodyItemCount; i++)
-                    bodyItems[i] = appearanceSource.Inventory.Equipment.GetItemBySlot(FirstBodyItemSlot + i)?.TemplateId ?? 0;
-
-                CharacterManager.Instance.Create(connection, name, appearanceSource.Race, appearanceSource.Gender, bodyItems,
-                    CloneModelParams(appearanceSource.ModelParams), ability, AbilityType.None, AbilityType.None, 1);
+                CharacterManager.Instance.Create(connection, name, look.Race, look.Gender, look.BodyItems,
+                    look.ModelParams, ability, AbilityType.None, AbilityType.None, 1);
 
                 var character = connection.Characters.Values.FirstOrDefault();
                 if (character == null)
@@ -181,10 +201,9 @@ public class BotManager : Singleton<BotManager>
                     return false;
                 }
 
-                var position = appearanceSource.Transform.CloneAsSpawnPosition();
-                position.X += offsetX;
-                position.Y += offsetY;
-                character.Transform.ApplyWorldSpawnPosition(position);
+                // Character creation already put it where its race starts
+                if (position != null)
+                    character.Transform.ApplyWorldSpawnPosition(position);
                 character.AccessLevel = 0;
                 character.SaveDirectlyToDatabase();
 
@@ -450,8 +469,15 @@ public class BotManager : Singleton<BotManager>
             var distance = 2f + random.NextSingle() * ringRadius;
             var botAbility = ability ?? s_combatAbilities[random.Next(s_combatAbilities.Length)];
 
-            if (!Create(name, appearanceSource, botAbility, MathF.Cos(angle) * distance, MathF.Sin(angle) * distance,
-                    out var bot, out error))
+            // Same race as the reference character so the bots are on its side, but each with a face of its own
+            var look = Config.VaryLooks ? BotLooks.Pick(appearanceSource.Race, null, random) : null;
+            look ??= BotLooks.Of(appearanceSource);
+
+            var position = appearanceSource.Transform.CloneAsSpawnPosition();
+            position.X += MathF.Cos(angle) * distance;
+            position.Y += MathF.Sin(angle) * distance;
+
+            if (!Create(name, look, botAbility, position, out var bot, out error))
                 break;
 
             created.Add(bot);
@@ -459,6 +485,87 @@ public class BotManager : Singleton<BotManager>
         }
 
         return created;
+    }
+
+    /// <summary>
+    /// Creates bots of the playable races where new characters of each race start, the way players arrive in the world.
+    /// They log in through the queue and act on their own from there.
+    /// </summary>
+    /// <param name="count">How many bots to create</param>
+    /// <param name="race">Race of the bots, or null to spread them over all playable races</param>
+    /// <param name="ability">Starting skill tree, or null for a random combat tree per bot</param>
+    /// <param name="error">Why it stopped early, when it did</param>
+    /// <returns>The bots that were created</returns>
+    public List<Bot> Seed(int count, Race? race, AbilityType? ability, out string error)
+    {
+        error = null;
+        var created = new List<Bot>();
+        var random = Random.Shared;
+
+        var races = race.HasValue ? [race.Value] : BotLooks.PlayableRaces.ToArray();
+        if (races.Length == 0)
+        {
+            error = "The game data has no faces to give bots, use populate next to a player instead";
+            return created;
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            // Round robin, so a small number of bots still covers every race
+            var botRace = races[i % races.Length];
+            var look = BotLooks.Pick(botRace, null, random);
+            if (look == null)
+            {
+                error = $"The game data has no face for race {botRace}";
+                break;
+            }
+
+            var name = FindFreeName(random);
+            if (name == null)
+            {
+                error = "Ran out of free names";
+                break;
+            }
+
+            WorldSpawnPosition position;
+            try
+            {
+                var start = CharacterManager.Instance.GetTemplate(look.Race, look.Gender).SpawnPosition;
+                position = start.Clone();
+            }
+            catch (KeyNotFoundException)
+            {
+                error = $"This server has no starting place for race {botRace}";
+                break;
+            }
+
+            // Spread out around the starting point, new characters would otherwise all stand in one spot
+            var angle = random.NextSingle() * MathF.Tau;
+            var distance = 1f + random.NextSingle() * SeedSpread;
+            position.X += MathF.Cos(angle) * distance;
+            position.Y += MathF.Sin(angle) * distance;
+
+            var botAbility = ability ?? s_combatAbilities[random.Next(s_combatAbilities.Length)];
+            if (!Create(name, look, botAbility, position, out var bot, out error))
+                break;
+
+            created.Add(bot);
+            QueueLogin(bot, true);
+        }
+
+        return created;
+    }
+
+    private static string FindFreeName(Random random)
+    {
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            var candidate = BotNames.Generate(random);
+            if (NameManager.Instance.ValidateCharacterName(candidate) == CharacterCreateError.Ok)
+                return candidate;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -677,13 +784,6 @@ public class BotManager : Singleton<BotManager>
         stream.Write(true); // back_holdable
         stream.Write(true); // cosplay
         stream.Write(true); // cosplay_backpack
-    }
-
-    private static UnitCustomModelParams CloneModelParams(UnitCustomModelParams source)
-    {
-        var clone = new UnitCustomModelParams();
-        clone.Read(new PacketStream(source.Write(new PacketStream()).GetBytes()));
-        return clone;
     }
 
     private void EnsureRosterLoaded()

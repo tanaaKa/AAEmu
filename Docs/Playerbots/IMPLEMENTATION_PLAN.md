@@ -235,6 +235,24 @@ Skill rotations. The user asked for data from archeage.fandom.com; the site answ
 
 Config under `Bots`: `UseRotations` (true), `HealBelowPercent` (50). Toggles and channeled skills are still not used.
 
+### Phase 8 part 1, written 2026-12-21 (untested in game)
+
+World population: bots of every playable race, each with its own face, starting where players of that race start. Parts 3 and 4 of phase 7 (route fix, duels, gear, rotations) are still untested as well.
+
+| Where | Job |
+| --- | --- |
+| `BotLooks` | Faces for bots, borrowed from NPC templates of the playable races (Nuian, Elf, Hariharan, Ferre) that carry a full face. Body parts marked NPC-only are left to the race default. Logs how many faces it found per race and gender |
+| `BotManager.Create(name, look, ability, position, ...)` | Creation now takes a look and an optional position; null means the race's starting place from the character template |
+| `BotManager.Seed` | `count` bots round robin over the playable races, at each race's starting place spread over 8 m, queued for login and set to act on their own |
+| `BotManager.Populate` | With `VaryLooks` (true) each bot gets a random gender and face of the reference character's race instead of being its twin |
+| `/bot seed <count> [race or all] [ability or random]` | New command. `/bot populate` no longer has its own limit of 50 per command, only `MaxBots` |
+
+Guesses to check in a client:
+
+1. Whether NPC faces look right on a player character, and how many the data has per race.
+2. Whether bots that start in the other faction's zones run into trouble (they are hostile to the GM's faction).
+3. Many bots share the same starter quests, so starter mobs may be contested.
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |

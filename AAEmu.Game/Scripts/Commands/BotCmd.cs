@@ -20,7 +20,7 @@ public class BotCmd : ICommand
 
     public string GetCommandLineHelp()
     {
-        return "<add||populate||remove||login||logout||here||follow||goto||stop||attack||grind||list> [name] [ability]";
+        return "<add||populate||seed||remove||login||logout||here||follow||goto||stop||attack||grind||list> [name] [ability]";
     }
 
     public string GetCommandHelpText()
@@ -28,6 +28,7 @@ public class BotCmd : ICommand
         return "Manages server-side player bots.\n" +
                "add <name> [ability] creates a bot that looks like you (or like your targeted player) and logs it in next to you.\n" +
                "populate <count> [ability||random] creates that many bots with made-up names around you and sets them hunting. remove <name||all> deletes bots for good.\n" +
+               "seed <count> [race||all] [ability||random] creates bots of the playable races where new characters of each race start, each with its own face.\n" +
                "login <name||all> and logout <name||all> bring existing bots into or out of the world.\n" +
                "here <name> moves an online bot to you. list shows every bot.\n" +
                "follow <name||all> makes a bot walk after you, goto <name||all> makes it walk to where you stand now, stop <name||all> makes it stand still.\n" +
@@ -76,6 +77,9 @@ public class BotCmd : ICommand
                 break;
             case "populate":
                 Populate(manager, character, name, args.Length > 2 ? args[2] : null, messageOutput);
+                break;
+            case "seed":
+                Seed(manager, name, args.Length > 2 ? args[2] : null, args.Length > 3 ? args[3] : null, messageOutput);
                 break;
             case "remove":
                 ForEachBot(manager, name, messageOutput, bot =>
@@ -223,6 +227,56 @@ public class BotCmd : ICommand
 
         CommandManager.SendNormalText(this, messageOutput,
             $"Created {created.Count} of {count} bots. They log in a few per second and start hunting.");
+        if (error != null)
+            CommandManager.SendErrorText(this, messageOutput, error);
+    }
+
+    private void Seed(BotManager manager, string countText, string raceName, string abilityName, IMessageOutput messageOutput)
+    {
+        var maxBots = AAEmu.Game.Models.AppConfiguration.Instance.Bots.MaxBots;
+        var room = maxBots - manager.GetBots().Count;
+        if (!int.TryParse(countText, out var count) || count < 1)
+        {
+            CommandManager.SendErrorText(this, messageOutput, "Give a number of bots, 1 or more");
+            return;
+        }
+
+        if (count > room)
+        {
+            CommandManager.SendErrorText(this, messageOutput,
+                $"There is room for {Math.Max(room, 0)} more bots: {manager.GetBots().Count} exist and the server's Bots.MaxBots is {maxBots}");
+            return;
+        }
+
+        Race? race = null;
+        if (raceName != null && !raceName.Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Enum.TryParse<Race>(raceName, true, out var parsedRace) || !BotLooks.PlayableRaces.Contains(parsedRace))
+            {
+                CommandManager.SendErrorText(this, messageOutput,
+                    $"Unknown race \"{raceName}\", use all or one of: {string.Join(", ", BotLooks.PlayableRaces)}");
+                return;
+            }
+
+            race = parsedRace;
+        }
+
+        AbilityType? ability = null;
+        if (abilityName != null && !abilityName.Equals("random", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Enum.TryParse<AbilityType>(abilityName, true, out var parsed) || parsed is AbilityType.General or AbilityType.None)
+            {
+                CommandManager.SendErrorText(this, messageOutput, $"Unknown ability \"{abilityName}\"");
+                return;
+            }
+
+            ability = parsed;
+        }
+
+        var created = manager.Seed(count, race, ability, out var error);
+        CommandManager.SendNormalText(this, messageOutput,
+            $"Created {created.Count} of {count} bots at the starting places of {(race.HasValue ? race.Value.ToString() : string.Join(", ", BotLooks.PlayableRaces))}. " +
+            "They log in a few per second and set out on their own.");
         if (error != null)
             CommandManager.SendErrorText(this, messageOutput, error);
     }

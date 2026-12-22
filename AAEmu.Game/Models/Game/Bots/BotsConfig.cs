@@ -32,6 +32,12 @@ namespace AAEmu.Game.Models.Game.Bots
         public int MaxBots { get; set; } = 50;
 
         /// <summary>
+        /// Bots made with populate each get a random gender and face of the reference character's race.
+        /// When false they are all copies of the reference character.
+        /// </summary>
+        public bool VaryLooks { get; set; } = true;
+
+        /// <summary>
         /// Log every known bot in again after a server start
         /// </summary>
         public bool AutoLogin { get; set; } = true;
