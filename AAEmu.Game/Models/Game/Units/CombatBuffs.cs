@@ -9,16 +9,21 @@ public class CombatBuffs(BaseUnit owner)
 {
     private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
     private readonly Dictionary<SkillHitType, List<CombatBuffTemplate>> _cbuffsByHitType = [];
+    // Buffs are added and removed from several threads, and a triggered buff can add combat buffs of its own
+    private readonly object _lock = new();
 
     public void AddCombatBuffs(uint buffId)
     {
         var buffsToAdd = SkillManager.Instance.GetCombatBuffs(buffId);
 
-        foreach (var buffToAdd in buffsToAdd)
+        lock (_lock)
         {
-            if (!_cbuffsByHitType.ContainsKey(buffToAdd.HitType))
-                _cbuffsByHitType.Add(buffToAdd.HitType, []);
-            _cbuffsByHitType[buffToAdd.HitType].Add(buffToAdd);
+            foreach (var buffToAdd in buffsToAdd)
+            {
+                if (!_cbuffsByHitType.ContainsKey(buffToAdd.HitType))
+                    _cbuffsByHitType.Add(buffToAdd.HitType, []);
+                _cbuffsByHitType[buffToAdd.HitType].Add(buffToAdd);
+            }
         }
     }
 
@@ -26,19 +31,30 @@ public class CombatBuffs(BaseUnit owner)
     {
         var buffsToRemove = SkillManager.Instance.GetCombatBuffs(buffId);
 
-        foreach (var buffToRemove in buffsToRemove)
+        lock (_lock)
         {
-            if (_cbuffsByHitType.TryGetValue(buffToRemove.HitType, out var value))
-                value.Remove(buffToRemove);
+            foreach (var buffToRemove in buffsToRemove)
+            {
+                if (_cbuffsByHitType.TryGetValue(buffToRemove.HitType, out var value))
+                    value.Remove(buffToRemove);
+            }
         }
     }
 
     public void TriggerCombatBuffs(BaseUnit attacker, BaseUnit receiver, SkillHitType type, bool isHeal)
     {
-        if (!_cbuffsByHitType.TryGetValue(type, out var buffs))
-            return;
         if (owner is not Unit unit)
             return;
+
+        // A copy, taken under the lock: adding a buff below can change the list, and must not run inside the lock
+        CombatBuffTemplate[] buffs;
+        lock (_lock)
+        {
+            if (!_cbuffsByHitType.TryGetValue(type, out var current) || current.Count == 0)
+                return;
+            buffs = current.ToArray();
+        }
+
         foreach (var cb in buffs)
         {
             // // var caster = unit;

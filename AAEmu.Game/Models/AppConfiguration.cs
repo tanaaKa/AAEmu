@@ -12,9 +12,26 @@ public partial class AppConfiguration
 {
     private static readonly AppConfiguration s_default = new();
 
-    public static AppConfiguration Instance =>
-        SingletonContainer.ServiceProvider?.GetService<IOptions<AppConfiguration>>()?.Value
-        ?? s_default;
+    private static AppConfiguration s_last;
+
+    public static AppConfiguration Instance
+    {
+        get
+        {
+            try
+            {
+                var current = SingletonContainer.ServiceProvider?.GetService<IOptions<AppConfiguration>>()?.Value;
+                if (current != null)
+                    s_last = current;
+                return current ?? s_default;
+            }
+            catch (ObjectDisposedException)
+            {
+                // The server is shutting down and threads that are still running ask for their settings
+                return s_last ?? s_default;
+            }
+        }
+    }
 
     public byte Id { get; set; }
     public byte[] AdditionalesId { get; set; } = [];

@@ -80,7 +80,44 @@ public class BotGatherer(Bot bot)
     private static long s_gatherableSeen;
 
     public static string Diagnostics => $"{s_scans} searches, {s_nodesSeen} found a node, {s_refused} casts refused; " +
-        $"objects looked at: {s_doodadsSeen}, of the world: {s_wildSeen}, to gather: {s_gatherableSeen}";
+        $"objects looked at: {s_doodadsSeen}, of the world: {s_wildSeen}, to gather: {s_gatherableSeen}; " +
+        $"{s_templatesSeen.Count} kinds of object, {s_gatherNoSkill} of them to gather but without a skill, most common uses: {TopFuncs()}";
+
+    // What the objects around bots can be used for, each kind of object counted once: shows why nothing is gathered
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, bool> s_templatesSeen = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> s_funcsSeen = new();
+    private static int s_gatherNoSkill;
+
+    private static string TopFuncs()
+    {
+        var top = s_funcsSeen.OrderByDescending(pair => pair.Value).Take(8)
+            .Select(pair => $"{pair.Key.Replace("DoodadFunc", "")} {pair.Value}").ToList();
+        return top.Count == 0 ? "none" : string.Join(", ", top);
+    }
+
+    private static void Note(Doodad doodad)
+    {
+        if (!s_templatesSeen.TryAdd(doodad.TemplateId, true))
+            return;
+
+        var funcs = doodad.CurrentFuncs;
+        if (funcs == null || funcs.Count == 0)
+        {
+            s_funcsSeen.AddOrUpdate("nothing", 1, (_, count) => count + 1);
+            return;
+        }
+
+        var gatherWithoutSkill = false;
+        foreach (var func in funcs)
+        {
+            var type = func.FuncType ?? "unknown";
+            s_funcsSeen.AddOrUpdate(func.SkillId > 0 ? type + "+skill" : type, 1, (_, count) => count + 1);
+            gatherWithoutSkill |= func.SkillId == 0 && IsGatherFunc(type);
+        }
+
+        if (gatherWithoutSkill)
+            Interlocked.Increment(ref s_gatherNoSkill);
+    }
 
     /// <summary>True while the bot is walking to a node or working on it</summary>
     public bool IsBusy => _node != null;
@@ -254,6 +291,7 @@ public class BotGatherer(Bot bot)
             if (!IsWild(doodad))
                 continue;
             Interlocked.Increment(ref s_wildSeen);
+            Note(doodad);
             if (_ignoredUntil.ContainsKey(doodad.ObjId))
                 continue;
 

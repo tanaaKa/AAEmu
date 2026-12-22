@@ -324,8 +324,10 @@ public class BotCmd : ICommand
             $"Route searches: {BotPathfinder.Searches}, without a route: {BotPathfinder.Failures} " +
             $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, error {BotPathfinder.Errors}).");
         CommandManager.SendNormalText(this, messageOutput,
-            $"Quests: {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known, {BotQuester.MovedOn} moves to a new area. Nodes gathered: {BotGatherer.Gathered} ({BotGatherer.Diagnostics}). " +
-            $"Items put on: {BotOutfitter.Equipped}, stacks thrown out: {BotOutfitter.Destroyed}, sold to merchants: {BotOutfitter.Sold}.");
+            $"Quests: {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known, {BotQuester.MovedOn} moves to a new area.");
+        CommandManager.SendNormalText(this, messageOutput, $"Nodes gathered: {BotGatherer.Gathered} ({BotGatherer.Diagnostics}).");
+        CommandManager.SendNormalText(this, messageOutput,
+            $"Items put on: {BotOutfitter.Equipped} ({BotOutfitter.GearDiagnostics}), stacks thrown out: {BotOutfitter.Destroyed}, sold to merchants: {BotOutfitter.Sold}.");
         CommandManager.SendNormalText(this, messageOutput,
             $"Skill rules matched: {(BotBrain.RotationRulesMatched < 0 ? "not checked yet" : BotBrain.RotationRulesMatched.ToString())} of {BotRotations.Rules.Count}. " +
             $"Sprints: {BotBrain.Sprints} ({BotBrain.SprintSkillInfo}). Chat: {BotChatter.Diagnostics}. Questions: {BotKnowledge.Diagnostics}. " +

@@ -39,6 +39,14 @@ public class BotOutfitter(Bot bot)
     public static int Destroyed => s_destroyed;
 
     private static int s_equipped;
+    private static int s_gearSeen;
+    private static int s_gearWrongKind;
+    private static int s_gearNotBetter;
+    private static int s_gearSwapRefused;
+
+    /// <summary>For the bot info: why gear in the bag was or was not put on</summary>
+    public static string GearDiagnostics =>
+        $"gear found in bags {s_gearSeen} times, {s_gearWrongKind} of another kind than what is worn, {s_gearNotBetter} no better, {s_gearSwapRefused} swaps refused";
     private static int s_destroyed;
     private static int s_sold;
 
@@ -126,32 +134,47 @@ public class BotOutfitter(Bot bot)
             EquipmentItemSlot? slot = null;
             var worn = (Item)null;
 
+            if (template is ArmorTemplate or WeaponTemplate)
+                Interlocked.Increment(ref s_gearSeen);
+
             if (template is ArmorTemplate armor && armor.WearableTemplate != null)
             {
                 slot = ArmorSlot(armor.WearableTemplate.SlotTypeId);
                 if (slot == null)
+                {
+                    Interlocked.Increment(ref s_gearWrongKind);
                     continue;
+                }
 
                 // Same armor type as what is worn there, a mage does not change into plate.
                 // An empty slot takes whatever fits.
                 worn = inventory.Equipment.GetItemBySlot((int)slot.Value);
                 if (worn != null && (worn.Template is not ArmorTemplate wornArmor
                                      || wornArmor.WearableTemplate?.TypeId != armor.WearableTemplate.TypeId))
+                {
+                    Interlocked.Increment(ref s_gearWrongKind);
                     continue;
+                }
             }
             else if (template is WeaponTemplate weapon && weapon.HoldableTemplate != null)
             {
                 // Only the same kind of weapon as the one in hand, so skills and attack range stay what they were
                 worn = inventory.Equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand);
                 if (worn?.Template is not WeaponTemplate wornWeapon || wornWeapon.HoldableTemplate?.Id != weapon.HoldableTemplate.Id)
+                {
+                    Interlocked.Increment(ref s_gearWrongKind);
                     continue;
+                }
                 slot = EquipmentItemSlot.Mainhand;
             }
 
             if (slot == null)
                 continue;
             if (worn != null && !IsUpgrade(template.Level, item.Grade, worn.Template?.Level ?? 0, worn.Grade))
+            {
+                Interlocked.Increment(ref s_gearNotBetter);
                 continue;
+            }
 
             var itemId = item.Id;
             var wornId = worn?.Id ?? 0;
@@ -171,6 +194,10 @@ public class BotOutfitter(Bot bot)
             {
                 Interlocked.Increment(ref s_equipped);
                 Logger.Info($"Bot {bot.Name} put on {template.Name} ({template.Id}) in slot {slot.Value}");
+            }
+            else
+            {
+                Interlocked.Increment(ref s_gearSwapRefused);
             }
 
             // The bag changed under the loop, the rest waits for the next check
