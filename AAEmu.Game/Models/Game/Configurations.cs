@@ -126,6 +126,13 @@ public class WorldConfig
     public bool NpcChaseRouteFixes { get; set; } = true;
 
     /// <summary>
+    /// How often an NPC that is not fighting looks around for enemies and for players to greet, in milliseconds.
+    /// The emulator looked on every pass, ten times a second, which is most of the work of a busy world.
+    /// With 0 NPCs look on every pass as the emulator had it.
+    /// </summary>
+    public int NpcLookIntervalMs { get; set; } = 400;
+
+    /// <summary>
     /// When false, heightmaps get loaded on-demand only. Should increase boot times and lower memory use
     /// </summary>
     // TODO: Also apply this to missionX.bai files

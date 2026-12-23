@@ -219,6 +219,9 @@ public abstract class Behavior
             return false;
         }
 
+        if (!Ai.LookDue(ref Ai._nextAggressionLook))
+            return false;
+
         var res = false;
         var nearbyUnits = WorldManager.GetAround<Unit>(Ai.Owner, Ai.Owner.Template.AttackStartRangeScale * 10f);
 
@@ -292,6 +295,9 @@ public abstract class Behavior
 
         // Don't do alerts if already in combat
         if (Ai.Owner.IsInBattle)
+            return false;
+
+        if (!Ai.LookDue(ref Ai._nextAlertLook))
             return false;
 
         var res = false;

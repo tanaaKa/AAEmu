@@ -83,6 +83,7 @@ public class HoldPositionBehavior : BaseCombatBehavior
     private void CheckForTalk()
     {
         if (Ai.GetCurrentBehavior() is TalkBehavior) return;
+        if (!Ai.LookDue(ref Ai._nextGreetLook)) return;
 
         var now = DateTime.UtcNow;
 

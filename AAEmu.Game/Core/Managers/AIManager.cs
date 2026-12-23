@@ -36,6 +36,9 @@ public class AIManager : Singleton<AIManager>, IAIManager
     /// <summary>How many NPCs the last pass went over</summary>
     public static int TickedCount { get; private set; }
 
+    /// <summary>How many of them had characters near and ran their behaviour</summary>
+    public static int AwakeCount { get; private set; }
+
     /// <summary>How many NPCs that left the world were taken off the list since the server started</summary>
     public static long Forgotten { get; private set; }
 
@@ -71,6 +74,7 @@ public class AIManager : Singleton<AIManager>, IAIManager
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var gone = 0;
+        var awakeBefore = NpcAi.Awake;
         foreach (var npcai in npcAis)
         {
             try
@@ -94,6 +98,7 @@ public class AIManager : Singleton<AIManager>, IAIManager
         }
 
         TickedCount = npcAis.Length - gone;
+        AwakeCount = (int)(NpcAi.Awake - awakeBefore);
         TickMs = TickMs * 0.9 + System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds * 0.1;
     }
 

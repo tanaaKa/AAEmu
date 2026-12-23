@@ -1,8 +1,10 @@
 ﻿using AAEmu.Game.Core.Managers;
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Packets.C2G;
+using AAEmu.Game.Core.Packets.G2C;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Items;
+using AAEmu.Game.Models.Game.Items.Actions;
 using AAEmu.Game.Models.Game.Items.Templates;
 using AAEmu.Game.Models.Game.NPChar;
 using AAEmu.Game.Models.Game.Quests.Templates;
@@ -46,7 +48,13 @@ public class BotOutfitter(Bot bot)
 
     /// <summary>For the bot info: why gear in the bag was or was not put on</summary>
     public static string GearDiagnostics =>
-        $"gear found in bags {s_gearSeen} times, {s_gearWrongKind} of another kind than what is worn, {s_gearNotBetter} no better, {s_gearSwapRefused} swaps refused";
+        $"gear found in bags {s_gearSeen} times, {s_gearWrongKind} of another kind than what is worn, {s_gearNotBetter} no better, {s_gearSwapRefused} swaps refused, "
+        + $"{s_repaired} worn items mended ({s_repairedBroken} of them were broken), {s_armed} weapons put into an empty hand, {s_unarmed} times a bot had no weapon to take";
+
+    private static int s_repaired;
+    private static int s_repairedBroken;
+    private static int s_armed;
+    private static int s_unarmed;
     private static int s_destroyed;
     private static int s_sold;
 
@@ -149,7 +157,9 @@ public class BotOutfitter(Bot bot)
 
         try
         {
-            if (Config.ManageGear)
+            if (Config.RepairGear)
+                MendGear(character);
+            if (Config.ManageGear && !ArmEmptyHand(character))
                 EquipUpgrades(character);
             if (Config.SellToMerchants)
                 SellJunk(character);
@@ -160,6 +170,88 @@ public class BotOutfitter(Bot bot)
         {
             Logger.Warn(e, $"Bot {bot.Name} could not sort out its bag");
         }
+    }
+
+    /// <summary>
+    /// Brings worn gear that is nearly or fully worn out back to full durability, as a blacksmith would
+    /// </summary>
+    private static void MendGear(Character character)
+    {
+        var tasks = new List<ItemTask>();
+        foreach (var item in character.Inventory.Equipment.Items.ToList())
+        {
+            if (item is not EquipItem { MaxDurability: > 0 } gear || gear.Durability * 100 >= gear.MaxDurability * Config.RepairGearBelowPercent)
+                continue;
+
+            var wasBroken = !gear.IsNotDestroyed;
+            var cost = gear.RepairCost;
+            if (cost > 0 && character.Money >= cost)
+                character.SubtractMoney(SlotType.Inventory, cost);
+
+            gear.Durability = gear.MaxDurability;
+            gear.IsDirty = true;
+            tasks.Add(new ItemUpdate(gear));
+            Interlocked.Increment(ref s_repaired);
+            if (!wasBroken)
+                continue;
+
+            // A broken item gave nothing, and players near the bot saw it as not worn
+            Interlocked.Increment(ref s_repairedBroken);
+            character.UpdateGearBonuses(gear, null);
+            character.BroadcastPacket(new SCUnitEquipmentsChangedPacket(character.ObjId, (byte)gear.Slot, gear), false);
+        }
+
+        if (tasks.Count > 0)
+            character.SendPacket(new SCItemTaskSuccessPacket(ItemTaskType.Repair, tasks, []));
+    }
+
+    /// <summary>
+    /// Puts the best weapon from the bag into an empty main hand. Upgrades only ever replace a weapon of the same
+    /// kind, so a bot that lost its weapon would otherwise fight with its fists for good.
+    /// </summary>
+    /// <returns>True when a weapon was put on</returns>
+    private bool ArmEmptyHand(Character character)
+    {
+        var inventory = character.Inventory;
+        if (inventory.Equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand) != null)
+            return false;
+
+        var weapon = inventory.Bag.Items
+            .Where(item => item.Template is WeaponTemplate { HoldableTemplate: not null } template
+                && template.LevelRequirement <= character.Level
+                && !BotFishingRules.IsRod(item.TemplateId, Config.FishingRodItemId)
+                && Items.Containers.EquipmentContainer
+                    .GetAllowedGearSlots((EquipmentItemSlotType)template.HoldableTemplate.SlotTypeId).Contains(EquipmentItemSlot.Mainhand))
+            .OrderByDescending(item => item.Template.Level)
+            .ThenByDescending(item => item.Grade)
+            .FirstOrDefault();
+        if (weapon == null)
+        {
+            Interlocked.Increment(ref s_unarmed);
+            return false;
+        }
+
+        var itemId = weapon.Id;
+        var fromSlot = (byte)weapon.Slot;
+        bot.Send<CSSwapItemsPacket>(stream =>
+        {
+            stream.Write(itemId);
+            stream.Write(0UL);
+            stream.Write((byte)SlotType.Inventory);
+            stream.Write(fromSlot);
+            stream.Write((byte)SlotType.Equipment);
+            stream.Write((byte)EquipmentItemSlot.Mainhand);
+        });
+
+        if (inventory.Equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand)?.Id != itemId)
+        {
+            Interlocked.Increment(ref s_gearSwapRefused);
+            return false;
+        }
+
+        Interlocked.Increment(ref s_armed);
+        Logger.Info($"Bot {bot.Name} had nothing in its main hand and took {weapon.Template.Name} ({weapon.TemplateId}) from its bag");
+        return true;
     }
 
     private void EquipUpgrades(Character character)

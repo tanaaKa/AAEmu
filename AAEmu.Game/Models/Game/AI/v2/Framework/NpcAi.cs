@@ -37,6 +37,37 @@ public abstract class NpcAi
     private Behavior _defaultBehavior;
     public DateTime _nextAlertCheckTime = DateTime.MinValue;
     public DateTime _alertEndTime = DateTime.MinValue;
+    public DateTime _nextAggressionLook = DateTime.MinValue;
+    public DateTime _nextAlertLook = DateTime.MinValue;
+    public DateTime _nextGreetLook = DateTime.MinValue;
+
+    /// <summary>How many times an NPC with characters near it ran its behaviour since the server started</summary>
+    public static long Awake;
+
+    /// <summary>How many times NPCs looked around for enemies or players since the server started</summary>
+    public static long Looks;
+
+    /// <summary>
+    /// Says whether a look around is due, and books the next one. NPCs start at different moments so that they
+    /// do not all look in the same pass.
+    /// </summary>
+    public bool LookDue(ref DateTime next)
+    {
+        var interval = AppConfiguration.Instance.World.NpcLookIntervalMs;
+        if (interval > 0)
+        {
+            var now = DateTime.UtcNow;
+            if (next == DateTime.MinValue)
+                next = now.AddMilliseconds(Owner.ObjId % (uint)interval);
+            if (now < next)
+                return false;
+
+            next = now.AddMilliseconds(interval);
+        }
+
+        Interlocked.Increment(ref Looks);
+        return true;
+    }
 
     #region ai_commands
     /// <summary>
@@ -148,6 +179,7 @@ $"Trying to set Npc {Owner.TemplateId}:{Owner.ObjId} current behavior, but it is
             || (Owner?.Region?.AreNeighborsEmpty() ?? false))*/
         if (HasPersistentAi() || (Owner?.Region?.HasPlayerActivity() ?? false))
         {
+            Awake++;
             _currentBehavior?.Tick(delta);
 
             // If aggro table is populated, check if current aggro targets need to be cleared

@@ -429,6 +429,17 @@ namespace AAEmu.Game.Models.Game.Bots
         public bool ManageGear { get; set; } = true;
 
         /// <summary>
+        /// Bots mend their worn gear before it breaks. Fights and deaths wear gear down, and a broken weapon is no
+        /// weapon at all. A bot pays the repair price when it has the money and is not held up when it has not.
+        /// </summary>
+        public bool RepairGear { get; set; } = true;
+
+        /// <summary>
+        /// Gear is mended once its durability is below this, in percent
+        /// </summary>
+        public int RepairGearBelowPercent { get; set; } = 30;
+
+        /// <summary>
         /// A bot whose bag is filling up sells its cheapest things to a merchant that is in sight, for money
         /// </summary>
         public bool SellToMerchants { get; set; } = true;

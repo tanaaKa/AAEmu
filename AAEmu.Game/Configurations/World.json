@@ -20,6 +20,7 @@
         "FloorPolicy": "ByZHint",
         "FloorDebug": false,
         "NpcChaseRouteFixes": true,
+        "NpcLookIntervalMs": 400,
         "PreLoadTerrain": false,
         "MaxInstances": 32,
         "TargetPhysicsTps": 25.0,
