@@ -1,7 +1,7 @@
 {
     "World": {
-        "MOTD": "Welcome to AAEmu!",
-        "LogoutMessage": "Hope to see you soon.",
+        "MOTD": "Welcome to COALITION Archeage!",
+        "LogoutMessage": "You didn't even say goodbye!",
         "AutoSaveInterval": 5.0,
         "ExpLossRateAtDeath": 0.05,
         "MinimumExpLossLevel": 10,
