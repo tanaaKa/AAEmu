@@ -461,35 +461,98 @@ public class NpcSpawner : Spawner<Npc>
         if (_playerInRadiusCache.TryGetValue((int)SpawnerId, out var cache))
         {
             // Если с момента последнего обновления прошло меньше 10 секунд, возвращаем кэшированное значение
-            if ((DateTime.UtcNow - cache.LastUpdate).TotalSeconds < 10)
+            // Not all spawners look again in the same second, the wait is spread over 10 to 14 seconds
+            if ((DateTime.UtcNow - cache.LastUpdate).TotalSeconds < 10 + SpawnerId % 5)
             {
                 return cache.IsPlayerInRadius;
             }
         }
 
-        // Если кэш устарел или отсутствует, выполняем проверку
-        var players = WorldManager.Instance.GetAllCharacters();
-        foreach (var player in players)
+        var found = AnyPlayerWithin(Position.X, Position.Y, Position.Z, testRadius);
+        _playerInRadiusCache[(int)SpawnerId] = new SpawnerPlayerInRadiusCache
         {
-            var distance = JVectorExtensions.DistanceSquared(player.Transform.World.Position, new JVector(Position.X, Position.Y, Position.Z));
-            if (distance <= testRadius)
+            IsPlayerInRadius = found,
+            LastUpdate = DateTime.UtcNow
+        };
+        return found;
+    }
+
+    private const float PlayerGridCell = 256f;
+    private static readonly object s_playerGridLock = new();
+    private static Dictionary<(int, int), List<JVector>> s_playerGrid = new();
+    private static DateTime s_playerGridAt;
+
+    /// <summary>
+    /// Where all characters are, sorted into squares and looked up again at most once a second.
+    /// Every spawner used to copy the whole list of characters for its own check.
+    /// </summary>
+    private static Dictionary<(int, int), List<JVector>> PlayerGrid()
+    {
+        var now = DateTime.UtcNow;
+        if ((now - s_playerGridAt).TotalSeconds < 1)
+            return s_playerGrid;
+
+        lock (s_playerGridLock)
+        {
+            if ((now - s_playerGridAt).TotalSeconds < 1)
+                return s_playerGrid;
+
+            var grid = new Dictionary<(int, int), List<JVector>>();
+            foreach (var player in WorldManager.Instance.GetAllCharacters())
             {
-                // Обновляем кэш
-                _playerInRadiusCache[(int)SpawnerId] = new SpawnerPlayerInRadiusCache
+                var position = player.Transform.World.Position;
+                var key = ((int)MathF.Floor(position.X / PlayerGridCell), (int)MathF.Floor(position.Y / PlayerGridCell));
+                if (!grid.TryGetValue(key, out var inCell))
+                    grid[key] = inCell = [];
+                inCell.Add(position);
+            }
+
+            s_playerGrid = grid;
+            s_playerGridAt = now;
+            return grid;
+        }
+    }
+
+    private static bool AnyPlayerWithin(float x, float y, float z, float radiusSquared)
+    {
+        var grid = PlayerGrid();
+        var center = new JVector(x, y, z);
+        var reach = MathF.Sqrt(radiusSquared);
+        var minX = (int)MathF.Floor((x - reach) / PlayerGridCell);
+        var maxX = (int)MathF.Floor((x + reach) / PlayerGridCell);
+        var minY = (int)MathF.Floor((y - reach) / PlayerGridCell);
+        var maxY = (int)MathF.Floor((y + reach) / PlayerGridCell);
+
+        // A radius that covers more squares than there are with players in them is quicker checked the other way around
+        if ((long)(maxX - minX + 1) * (maxY - minY + 1) > grid.Count)
+        {
+            foreach (var inCell in grid.Values)
+            {
+                foreach (var position in inCell)
                 {
-                    IsPlayerInRadius = true,
-                    LastUpdate = DateTime.UtcNow
-                };
-                return true;
+                    if (JVectorExtensions.DistanceSquared(position, center) <= radiusSquared)
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        for (var cellX = minX; cellX <= maxX; cellX++)
+        {
+            for (var cellY = minY; cellY <= maxY; cellY++)
+            {
+                if (!grid.TryGetValue((cellX, cellY), out var inCell))
+                    continue;
+
+                foreach (var position in inCell)
+                {
+                    if (JVectorExtensions.DistanceSquared(position, center) <= radiusSquared)
+                        return true;
+                }
             }
         }
 
-        // Обновляем кэш (игроков в радиусе нет)
-        _playerInRadiusCache[(int)SpawnerId] = new SpawnerPlayerInRadiusCache
-        {
-            IsPlayerInRadius = false,
-            LastUpdate = DateTime.UtcNow
-        };
         return false;
     }
 
