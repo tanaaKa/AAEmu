@@ -133,6 +133,13 @@ public class WorldConfig
     public int NpcLookIntervalMs { get; set; } = 400;
 
     /// <summary>
+    /// An NPC that is not fighting and that no player can see runs on one pass in this many, and makes up the
+    /// time it missed on that pass. Only bots are near such an NPC. An NPC near a player or in a fight runs on
+    /// every pass. With 1 every NPC runs on every pass as the emulator had it.
+    /// </summary>
+    public int NpcUnwatchedPassDivider { get; set; } = 4;
+
+    /// <summary>
     /// When false, heightmaps get loaded on-demand only. Should increase boot times and lower memory use
     /// </summary>
     // TODO: Also apply this to missionX.bai files

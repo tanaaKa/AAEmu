@@ -444,7 +444,7 @@ public class BotCmd : ICommand
         var gcPercent = uptime > 0 ? GC.GetTotalPauseDuration().TotalMilliseconds * 100.0 / uptime : 0;
         var npcColor = AAEmu.Game.Core.Managers.AIManager.TickMs < 80 ? GoodColor : BadColor;
         CommandManager.SendNormalText(this, messageOutput,
-            $"{TitleColor}Server|r  NPC pass {npcColor}{AAEmu.Game.Core.Managers.AIManager.TickMs:F0} ms|r of 100 over {AAEmu.Game.Core.Managers.AIManager.TickedCount} NPCs, {AAEmu.Game.Core.Managers.AIManager.AwakeCount} awake " +
+            $"{TitleColor}Server|r  NPC pass {npcColor}{AAEmu.Game.Core.Managers.AIManager.TickMs:F0} ms|r of 100 over {AAEmu.Game.Core.Managers.AIManager.TickedCount} NPCs, {AAEmu.Game.Core.Managers.AIManager.AwakeCount} run and {AAEmu.Game.Core.Managers.AIManager.PutOffCount} put off " +
             $"({AAEmu.Game.Core.Managers.AIManager.Forgotten} gone ones dropped), memory {GC.GetTotalMemory(false) / 1048576} MB, " +
             $"paused for memory cleanup {gcPercent:F1}% of the time ({GC.CollectionCount(2)} full cleanups)");
         CommandManager.SendNormalText(this, messageOutput,

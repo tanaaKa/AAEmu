@@ -183,7 +183,7 @@ $"Trying to set Npc {Owner.TemplateId}:{Owner.ObjId} current behavior, but it is
             _currentBehavior?.Tick(delta);
 
             // If aggro table is populated, check if current aggro targets need to be cleared
-            if (Owner?.AggroTable.Count <= 0)
+            if (Owner?.AggroTable.IsEmpty ?? false)
             {
                 if (Owner.IsDead || GetCurrentBehavior() is DeadBehavior)
                     return;

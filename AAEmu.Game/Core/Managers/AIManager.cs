@@ -39,6 +39,43 @@ public class AIManager : Singleton<AIManager>, IAIManager
     /// <summary>How many of them had characters near and ran their behaviour</summary>
     public static int AwakeCount { get; private set; }
 
+    /// <summary>How many NPCs the last pass left for a later one, as no player can see them</summary>
+    public static int PutOffCount { get; private set; }
+
+    private static readonly TimeSpan s_watchedRefresh = TimeSpan.FromSeconds(1);
+    private HashSet<Models.Game.World.Region> _watched = [];
+    private DateTime _watchedBuiltAt;
+    private uint _pass;
+
+    /// <summary>
+    /// Collects the regions a player can see into, which is two regions out from where the player stands.
+    /// </summary>
+    private void FindWatchedRegions(DateTime now)
+    {
+        if (now - _watchedBuiltAt < s_watchedRefresh)
+            return;
+
+        _watchedBuiltAt = now;
+        var watched = new HashSet<Models.Game.World.Region>();
+        foreach (var character in World.WorldManager.Instance.GetAllCharacters())
+        {
+            if (BotManager.IsBot(character) || character.Region == null)
+                continue;
+
+            foreach (var near in character.Region.GetNeighbors())
+            {
+                if (near == null || !watched.Add(near))
+                    continue;
+
+                foreach (var further in near.GetNeighbors())
+                    if (further != null)
+                        watched.Add(further);
+            }
+        }
+
+        _watched = watched;
+    }
+
     /// <summary>How many NPCs that left the world were taken off the list since the server started</summary>
     public static long Forgotten { get; private set; }
 
@@ -75,14 +112,35 @@ public class AIManager : Singleton<AIManager>, IAIManager
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var gone = 0;
         var awakeBefore = NpcAi.Awake;
+        var putOff = 0;
+        var divider = (uint)Math.Max(1, Models.AppConfiguration.Instance.World.NpcUnwatchedPassDivider);
+        if (divider > 1)
+            FindWatchedRegions(now);
+        _pass++;
         foreach (var npcai in npcAis)
         {
             try
             {
-                if (npcai.Owner != null)
-                    npcai.Tick(delta);
-                else
+                var owner = npcai.Owner;
+                if (owner == null)
+                {
                     gone++;
+                    continue;
+                }
+
+                if (divider > 1 && owner.AggroTable.IsEmpty && !owner.IsInBattle && !_watched.Contains(owner.Region))
+                {
+                    if ((owner.ObjId + _pass) % divider != 0)
+                    {
+                        putOff++;
+                        continue;
+                    }
+
+                    npcai.Tick(delta * divider);
+                    continue;
+                }
+
+                npcai.Tick(delta);
             }
             catch (Exception e)
             {
@@ -99,6 +157,7 @@ public class AIManager : Singleton<AIManager>, IAIManager
 
         TickedCount = npcAis.Length - gone;
         AwakeCount = (int)(NpcAi.Awake - awakeBefore);
+        PutOffCount = putOff;
         TickMs = TickMs * 0.9 + System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds * 0.1;
     }
 
