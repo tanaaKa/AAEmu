@@ -157,11 +157,31 @@ public static class BotSteering
         var points = path.ToList();
         var first = 0;
 
-        // A point is needless when the walker is already as near to the one after it as that point is
-        while (first < points.Count - 1 && Flat(from, points[first + 1]) <= Flat(points[first], points[first + 1]) + 0.5f)
+        while (first < points.Count - 1 && IsSideStep(from, points[first], points[first + 1]))
             first++;
 
         return new Queue<JVector>(points.Skip(first));
+    }
+
+    /// <summary>
+    /// Whether going to a point first, on the way to the one after it, is a step to the side or back. That is so when
+    /// the walker is already as near to the next point as the point is, or when the point lies well off the line to it.
+    /// </summary>
+    /// <param name="from">Where the walker stands</param>
+    /// <param name="via">The point in question</param>
+    /// <param name="next">The point after it</param>
+    public static bool IsSideStep(JVector from, JVector via, JVector next)
+    {
+        var toVia = Flat(from, via);
+        var toNext = Flat(from, next);
+        if (toVia < 1f || toNext <= Flat(via, next) + 0.5f)
+            return true;
+        if (toNext < 0.001f)
+            return false;
+
+        // More than 60 degrees between the way to the point and the way to the one after it
+        var dot = (via.X - from.X) * (next.X - from.X) + (via.Y - from.Y) * (next.Y - from.Y);
+        return dot / (toVia * toNext) < 0.5f;
     }
 
     private static float Flat(JVector a, JVector b)

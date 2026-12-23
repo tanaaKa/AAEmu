@@ -1335,6 +1335,55 @@ public partial class Npc : Unit
     private const float MaxDetourFactor = 1.5f;
     private const float MaxDetourSlack = 4f;
 
+    /// <summary>
+    /// Takes out of a searched route what makes an NPC run alongside its target in place of at it
+    /// </summary>
+    private void TidyChaseRoute()
+    {
+        // A search starts at the navigation point nearest to the NPC and ends at the one nearest to its target.
+        // In open country those lie well to the side.
+        var start = Ai.PathNode.StartPointPos;
+        var points = Ai.PathNode.FoundPath.ToList();
+        while (points.Count > 1 && IsSideStep(start, points[0], points[1]))
+            points.RemoveAt(0);
+        if (points.Count > 1)
+        {
+            var before = points.Count > 2 ? points[^3] : start;
+            if (IsSideStep(before, points[^2], points[^1]))
+                points.RemoveAt(points.Count - 2);
+        }
+
+        // A route far longer than the straight line is a detour over the navigation grid, not a way around a wall.
+        // The NPC then goes straight at its target, as it does without a route.
+        var straight = (Ai.PathNode.EndPointPos - start).Length();
+        var routeLength = 0f;
+        var previous = start;
+        foreach (var point in points)
+        {
+            routeLength += (point - previous).Length();
+            previous = point;
+        }
+
+        Ai.PathNode.FoundPath = routeLength > straight * MaxDetourFactor + MaxDetourSlack ? [] : new Queue<JVector>(points);
+    }
+
+    /// <summary>
+    /// Whether going to a point first, on the way to the one after it, is a step to the side or back
+    /// </summary>
+    private static bool IsSideStep(JVector from, JVector via, JVector next)
+    {
+        var toVia = MathUtil.CalculateDistance(from, via);
+        var toNext = MathUtil.CalculateDistance(from, next);
+        if (toVia < 1f || toNext <= MathUtil.CalculateDistance(via, next) + 0.5f)
+            return true;
+        if (toNext < 0.001f)
+            return false;
+
+        // More than 60 degrees between the way to the point and the way to the one after it
+        var dot = (via.X - from.X) * (next.X - from.X) + (via.Y - from.Y) * (next.Y - from.Y);
+        return dot / (toVia * toNext) < 0.5f;
+    }
+
     public void FindPath(Unit abuser)
     {
         Ai.PathNode.StartPointPos = new JVector(Ai.Owner.Transform.World.Position.X, Ai.Owner.Transform.World.Position.Y, Ai.Owner.Transform.World.Position.Z);
@@ -1347,19 +1396,8 @@ public partial class Npc : Unit
         // Path XY from A*; Z from NavSurface edge samples (not graph vertex Z). Floor seating stays in MoveTowards.
         Ai.PathNode.FoundPath = ParentWorld.Template.Floor.ApplyPathWaypointZ(reducedPath);
 
-        // A route far longer than the straight line is a detour over the navigation grid, not a way around a wall.
-        // The NPC then runs off to the side of its target, so it goes straight at it as it does without a route.
-        var straight = (Ai.PathNode.EndPointPos - Ai.PathNode.StartPointPos).Length();
-        var routeLength = 0f;
-        var previous = Ai.PathNode.StartPointPos;
-        foreach (var point in Ai.PathNode.FoundPath)
-        {
-            routeLength += (point - previous).Length();
-            previous = point;
-        }
-
-        if (routeLength > straight * MaxDetourFactor + MaxDetourSlack)
-            Ai.PathNode.FoundPath = [];
+        if (AppConfiguration.Instance.World.NpcChaseRouteFixes)
+            TidyChaseRoute();
 
         if (AppConfiguration.Instance.World.FloorDebug && abuser is Character player)
         {

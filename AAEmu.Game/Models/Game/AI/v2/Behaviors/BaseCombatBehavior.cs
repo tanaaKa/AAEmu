@@ -153,8 +153,11 @@ public abstract class BaseCombatBehavior : Behavior
             {
                 // If the target is no longer where the route ends (take model size error margin), then calculate a new route.
                 // The test used to be the other way around, which kept the route to where the target first stood.
-                var targetMoved = (Ai.PathNode.EndPointPos - target.Transform.World.Position).Length() > MathF.Max(1f, Ai.Owner.ModelSize);
-                if (targetMoved && DateTime.UtcNow >= _nextPathSearch)
+                var endToTarget = (Ai.PathNode.EndPointPos - target.Transform.World.Position).Length();
+                var searchAgain = AppConfiguration.Instance.World.NpcChaseRouteFixes
+                    ? endToTarget > MathF.Max(1f, Ai.Owner.ModelSize) && DateTime.UtcNow >= _nextPathSearch
+                    : endToTarget <= Ai.Owner.ModelSize;
+                if (searchAgain)
                 {
                     _nextPathSearch = DateTime.UtcNow + s_pathSearchInterval;
                     var stopWatch = new Stopwatch();

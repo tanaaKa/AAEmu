@@ -119,6 +119,13 @@ public class WorldConfig
     public bool FloorDebug { get; set; }
 
     /// <summary>
+    /// Changes to how an NPC runs at its target on a searched route: the route follows a target that moves, its first
+    /// and last point are left out when they lie off to the side, and a route that is a long way round is not used.
+    /// With false NPCs chase exactly as the emulator had it.
+    /// </summary>
+    public bool NpcChaseRouteFixes { get; set; } = true;
+
+    /// <summary>
     /// When false, heightmaps get loaded on-demand only. Should increase boot times and lower memory use
     /// </summary>
     // TODO: Also apply this to missionX.bai files
