@@ -38,15 +38,62 @@
         public int TravelTransferWaitSeconds { get; set; } = 60;
 
         /// <summary>
-        /// Bots use recall to get to their return point when that is the quickest way. The spell itself is not
-        /// cast: the bot stands for the cast time and is then moved there. Off by default.
+        /// Bots use recall to get to their return point when that is the quickest way
         /// </summary>
-        public bool TravelRecall { get; set; }
+        public bool TravelRecall { get; set; } = true;
 
         /// <summary>
-        /// How long a bot stands still for a recall, in seconds
+        /// Bots cast the recall spell for real, so players see the cast. With false the bot only stands for
+        /// the cast time and is then moved.
+        /// </summary>
+        public bool TravelRecallCast { get; set; } = true;
+
+        /// <summary>
+        /// The recall spell, by skill id
+        /// </summary>
+        public uint TravelRecallSkillId { get; set; } = 10594;
+
+        /// <summary>
+        /// How long a recall takes, in seconds
         /// </summary>
         public int TravelRecallCastSeconds { get; set; } = 10;
+
+        /// <summary>
+        /// Bots open a portal to a return point of their faction on long trips and step through it.
+        /// The portal stays open for a moment, so players near the bot can use it too.
+        /// </summary>
+        public bool TravelPortals { get; set; } = true;
+
+        /// <summary>
+        /// Lowest level a bot opens portals at
+        /// </summary>
+        public int TravelPortalMinLevel { get; set; } = 10;
+
+        /// <summary>
+        /// The spell that opens a portal, by skill id
+        /// </summary>
+        public uint TravelPortalSkillId { get; set; } = 11216;
+
+        /// <summary>
+        /// The item a portal burns, by item id. The default is the Hereafter Stone.
+        /// </summary>
+        public uint TravelPortalStoneItemId { get; set; } = 4052;
+
+        /// <summary>
+        /// A bot without Hereafter Stones is given them. With false only bots that own stones open portals.
+        /// </summary>
+        public bool TravelPortalGiveStones { get; set; } = true;
+
+        /// <summary>
+        /// A portal has to save a bot at least this much time on the road before it opens one, in seconds.
+        /// Lower values make bots teleport for shorter trips.
+        /// </summary>
+        public int TravelPortalMinSavedSeconds { get; set; } = 240;
+
+        /// <summary>
+        /// How long a bot waits between two portals, in minutes
+        /// </summary>
+        public int TravelPortalCooldownMinutes { get; set; } = 20;
 
         /// <summary>
         /// How long a bot waits between two recalls, in minutes

@@ -359,4 +359,29 @@ public class BotTravelRulesTests
         await Assert.That(map.Nearest(new JVector(0, 0, 0), BotTravelPurpose.QuestHub, 0, 5, 2000f).Id).IsEqualTo(0);
         await Assert.That(map.Nearest(new JVector(0, 0, 0), BotTravelPurpose.QuestHub, 50, 5, 2000f)).IsNull();
     }
+
+    [Test]
+    public async Task FindRoute_PortalPointNearTheGoal_OpensAPortalToTheNearestOne()
+    {
+        var map = Map(500f, []);
+        var options = s_onFoot with { PortalPoints = [new JVector(5000, 0, 0), new JVector(9000, 0, 0)], PortalSeconds = 250f };
+
+        var legs = map.FindRoute(new JVector(0, 0, 0), new JVector(9100, 0, 0), options);
+
+        await Assert.That(legs.Select(leg => leg.Kind)).IsEquivalentTo(new[] { BotTravelLegKind.Portal, BotTravelLegKind.Walk });
+        await Assert.That(legs[0].To).IsEqualTo(new JVector(9000, 0, 0));
+        await Assert.That(legs[1].From).IsEqualTo(new JVector(9000, 0, 0));
+    }
+
+    [Test]
+    public async Task FindRoute_WalkIsQuickerThanAPortal_Walks()
+    {
+        var map = Map(500f, []);
+        var options = s_onFoot with { PortalPoints = [new JVector(400, 0, 0)], PortalSeconds = 250f };
+
+        var legs = map.FindRoute(new JVector(0, 0, 0), new JVector(450, 0, 0), options);
+
+        await Assert.That(legs.Count).IsEqualTo(1);
+        await Assert.That(legs[0].Kind).IsEqualTo(BotTravelLegKind.Walk);
+    }
 }

@@ -62,6 +62,53 @@ public static class BotSteering
     }
 
     /// <summary>
+    /// The height a bot swims at where the water is too deep to wade through
+    /// </summary>
+    /// <param name="floorZ">Height of the ground under the water, 0 when unknown</param>
+    /// <param name="surfaceZ">Height of the water surface, null where there is no water</param>
+    /// <param name="minDepth">Water shallower than this is walked through, in meters</param>
+    /// <param name="submerge">How far below the surface a swimmer's feet are, in meters</param>
+    /// <returns>Null where the bot walks</returns>
+    public static float? SwimHeight(float floorZ, float? surfaceZ, float minDepth, float submerge)
+    {
+        if (!surfaceZ.HasValue || surfaceZ.Value - floorZ < minDepth)
+            return null;
+
+        return surfaceZ.Value - submerge;
+    }
+
+    /// <summary>
+    /// The next height of a swimmer on its way up or down to a wanted height
+    /// </summary>
+    public static float Approach(float currentZ, float wantedZ, float maxStep)
+    {
+        var gap = wantedZ - currentZ;
+        return MathF.Abs(gap) <= maxStep ? wantedZ : currentZ + MathF.Sign(gap) * maxStep;
+    }
+
+    /// <summary>
+    /// How deep a swimmer goes: it stays at the top unless what it is after lies below and it has the air for it
+    /// </summary>
+    /// <param name="swimZ">Height at the top of the water</param>
+    /// <param name="floorZ">Height of the ground under the water, 0 when unknown</param>
+    /// <param name="goalZ">Height of what the bot wants to reach, null when nothing is worth a dive</param>
+    public static float SwimDepth(float swimZ, float floorZ, float? goalZ, bool needsAir)
+    {
+        if (needsAir || !goalZ.HasValue || goalZ.Value >= swimZ - 1f)
+            return swimZ;
+
+        return floorZ != 0f ? MathF.Max(goalZ.Value, floorZ + 0.2f) : goalZ.Value;
+    }
+
+    /// <summary>
+    /// Whether a swimmer has to go up for air
+    /// </summary>
+    public static bool NeedsAir(bool underWater, uint breath, uint lungCapacity, int surfacePercent)
+    {
+        return underWater && lungCapacity > 0 && breath * 100UL < (ulong)lungCapacity * (ulong)Math.Max(0, surfacePercent);
+    }
+
+    /// <summary>
     /// Horizontal length of a route walked from a starting point through every waypoint
     /// </summary>
     public static float PathLength(JVector from, IEnumerable<JVector> path)

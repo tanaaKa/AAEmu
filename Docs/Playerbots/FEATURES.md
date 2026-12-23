@@ -116,6 +116,16 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - **Travel**: a map of towns and places built from the game data; long trips go from place to place instead of in a straight line (`Travel`).
 - **Level spread**: new bots can start at a range of levels, with skill trees, gear and a place that fits their level (`SpreadLevels`, `SeedMinLevel`, `SeedMaxLevel`; default is level 1).
 
+## Water and teleporting (untested)
+
+- Bots swim at the top of deep water instead of walking over the sea bed (`Swim`, `SwimSpeed`, `SwimMinDepth`), and leave their mount at the shore.
+- A bot dives only for the last stretch to a target or a goal under water, and goes back up for air when its breath runs low (`SwimSurfaceBreathPercent`).
+- Some bots go fishing at a shore near them: they take out a rod, cast the game's fishing skill into the water for a few minutes and put their weapon back (`Fishing`, `FishingPercent`, `FishingSessionMinutesMin/Max`, `FishingBreakMinutesMin/Max`, `FishingGiveGear`).
+- Recall is cast for real, with the cast bar players see (`TravelRecall`, `TravelRecallCast`).
+- On long trips a bot opens a portal to a return point of its faction with Hereafter Stones and steps through, and the portal stays open for players near it (`TravelPortals`, `TravelPortalMinSavedSeconds`, `TravelPortalCooldownMinutes`, `TravelPortalGiveStones`).
+- A bot the game teleported and then holds still, waiting for a client to confirm, is released after a few seconds.
+- `/bot info` shows a `Water:` line and counts recalls, portals and refused teleports on the `Travel:` line.
+
 ## PvP and survival (untested)
 
 - Run from a fight they are losing: low health, too many attackers or a much higher enemy (`Flee`).
@@ -161,7 +171,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 
 ## Not built yet
 
-- Ships and fishing.
+- Ships.
 - Crafting a trade pack at a workbench (bots are handed the pack).
 - Furniture inside a house (bots only decorate the garden).
 - Bounties, and spending honor at the honor shop.

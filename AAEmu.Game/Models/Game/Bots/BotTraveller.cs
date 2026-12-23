@@ -1,5 +1,13 @@
-﻿using AAEmu.Game.Core.Managers;
+﻿using System.Collections.Concurrent;
+
+using AAEmu.Game.Core.Managers;
+using AAEmu.Game.Core.Managers.World;
+using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.Models.Game.Char;
+using AAEmu.Game.Models.Game.Items.Actions;
+using AAEmu.Game.Models.Game.Skills;
+using AAEmu.Game.Models.Game.Skills.Static;
+using AAEmu.Game.Models.StaticValues;
 using Jitter2.LinearMath;
 
 using NLog;
@@ -11,7 +19,9 @@ namespace AAEmu.Game.Models.Game.Bots;
 /// to <see cref="BotRider"/>, which calls the mount on its own when the mover has far to go.
 /// Bots cannot board a carriage or an airship (the mover does not move a bot that stands on something), so a
 /// transport leg is a stand-in: the bot walks the carriage's road, or with Bots.TravelTransferTeleport it waits
-/// at the stop for the time of the ride and is then moved to the other stop. Recall is a stand-in of the same kind.
+/// at the stop for the time of the ride and is then moved to the other stop.
+/// Recall and portals are cast for real. The game then waits for a client to say it arrived, which the bot
+/// does by taking its place at the other end.
 /// </summary>
 public class BotTraveller(Bot bot)
 {
@@ -38,6 +48,20 @@ public class BotTraveller(Bot bot)
 
     private static readonly TimeSpan s_rideRetry = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long the effect of a finished cast may take to show</summary>
+    private static readonly TimeSpan s_spellGrace = TimeSpan.FromSeconds(6);
+
+    /// <summary>After a spell the game refused the bot travels without it for this long</summary>
+    private static readonly TimeSpan s_spellRetry = TimeSpan.FromMinutes(10);
+
+    /// <summary>How far in front of itself a bot opens a portal, in meters. The game allows 3.</summary>
+    private const float PortalDistance = 2f;
+
+    /// <summary>A trip to another continent burns this many stones</summary>
+    private const int PortalStones = 3;
+
+    private static readonly ConcurrentDictionary<FactionsEnum, (List<Portal> Portals, List<JVector> Points)> s_portalPoints = new();
+
     private static int s_trips;
     private static int s_arrived;
     private static int s_stuck;
@@ -47,6 +71,8 @@ public class BotTraveller(Bot bot)
     private static int s_transferWalks;
     private static int s_transferRides;
     private static int s_recalls;
+    private static int s_portals;
+    private static int s_spellsRefused;
     private static long s_nextErrorLog;
 
     private List<BotTravelLeg> _legs;
@@ -58,6 +84,9 @@ public class BotTraveller(Bot bot)
     private DateTime _lastUpdate;
     private DateTime _rideUntil;
     private DateTime _recallReadyAt;
+    private DateTime _portalReadyAt;
+    private DateTime _spellUntil;
+    private int _spellTries;
     private float _bestDistance;
     private bool _replanned;
 
@@ -66,7 +95,8 @@ public class BotTraveller(Bot bot)
     /// <summary>For the bot list: how the trips of all bots went since the server started, and what the map holds</summary>
     public static string Diagnostics =>
         $"{s_trips} trips, {s_arrived} arrived, {s_stuck} stuck, {s_late} too slow, {s_noRoute} without a route, {s_replans} planned again, "
-        + $"{s_transferWalks} carriage roads walked, {s_transferRides} rides, {s_recalls} recalls; map: {BotTravelGraph.Diagnostics}";
+        + $"{s_transferWalks} carriage roads walked, {s_transferRides} rides, {s_recalls} recalls, {s_portals} portals, "
+        + $"{s_spellsRefused} teleports refused; map: {BotTravelGraph.Diagnostics}";
 
     /// <summary>True from <see cref="TravelTo(JVector)"/> until the bot arrived or gave up</summary>
     public bool IsTravelling => _legs != null;
@@ -127,6 +157,7 @@ public class BotTraveller(Bot bot)
 
         _legs = null;
         _rideUntil = default;
+        _spellUntil = default;
         if (stop)
             bot.Mover.Stop();
     }
@@ -138,7 +169,9 @@ public class BotTraveller(Bot bot)
     {
         _legs = null;
         _rideUntil = default;
+        _spellUntil = default;
         _recallReadyAt = default;
+        _portalReadyAt = default;
         _lastUpdate = default;
         Arrived = false;
     }
@@ -162,6 +195,8 @@ public class BotTraveller(Bot bot)
                 _progressAt += gap;
                 if (_rideUntil != default)
                     _rideUntil += gap;
+                if (_spellUntil != default)
+                    _spellUntil += gap;
             }
 
             _lastUpdate = now;
@@ -176,8 +211,14 @@ public class BotTraveller(Bot bot)
             }
 
             var leg = _legs[_leg];
+            if (leg.Kind == BotTravelLegKind.Portal)
+                return Teleport(character, now, leg, true);
             if (leg.Kind == BotTravelLegKind.Recall)
-                return Ride(character, now, leg, Config.TravelRecallCastSeconds, true);
+            {
+                return Config.TravelRecallCast
+                    ? Teleport(character, now, leg, false)
+                    : Ride(character, now, leg, Config.TravelRecallCastSeconds, true);
+            }
             if (leg.Kind == BotTravelLegKind.Transfer && Config.TravelTransferTeleport)
                 return Ride(character, now, leg, leg.Seconds, false);
 
@@ -213,6 +254,15 @@ public class BotTraveller(Bot bot)
                 if (Config.TravelRecall && now >= _recallReadyAt)
                     options = options with { RecallPoint = RecallPoint(character), RecallSeconds = Config.TravelRecallCastSeconds };
 
+                if (MayOpenPortal(character, now))
+                {
+                    options = options with
+                    {
+                        PortalPoints = PortalPoints(character).Points,
+                        PortalSeconds = CastSeconds(Config.TravelPortalSkillId) + Math.Max(0, Config.TravelPortalMinSavedSeconds)
+                    };
+                }
+
                 legs = map.FindRoute(position, goal, options);
             }
         }
@@ -236,6 +286,8 @@ public class BotTraveller(Bot bot)
         _via = 0;
         _goal = goal;
         _rideUntil = default;
+        _spellUntil = default;
+        _spellTries = 0;
         _bestDistance = float.MaxValue;
         _progressAt = now;
         _lastUpdate = now;
@@ -316,7 +368,194 @@ public class BotTraveller(Bot bot)
 
     private static bool IsRide(BotTravelLeg leg)
     {
-        return leg.Kind == BotTravelLegKind.Recall || (leg.Kind == BotTravelLegKind.Transfer && Config.TravelTransferTeleport);
+        return leg.Kind is BotTravelLegKind.Recall or BotTravelLegKind.Portal
+            || (leg.Kind == BotTravelLegKind.Transfer && Config.TravelTransferTeleport);
+    }
+
+    private bool MayOpenPortal(Character character, DateTime now)
+    {
+        return Config.TravelPortals && now >= _portalReadyAt && character.Faction != null
+            && character.Level >= Config.TravelPortalMinLevel
+            && character.Transform.InstanceId == WorldManager.DefaultInstanceId
+            && (Config.TravelPortalGiveStones || CountStones(character) >= PortalStones);
+    }
+
+    /// <summary>
+    /// The return points of a bot's faction, which are the places it can open a portal to
+    /// </summary>
+    private static (List<Portal> Portals, List<JVector> Points) PortalPoints(Character character)
+    {
+        return s_portalPoints.GetOrAdd(character.Faction.Id, faction =>
+        {
+            var portals = PortalManager.Instance.GetReturnPointsOfFaction(faction)
+                .Where(portal => ZoneManager.Instance.GetZoneByKey(portal.ZoneId) is { Closed: false }
+                    && BotMover.InsideWorld(character, portal.X, portal.Y))
+                .ToList();
+            return (portals, portals.Select(portal => new JVector(portal.X, portal.Y, portal.Z)).ToList());
+        });
+    }
+
+    private static float CastSeconds(uint skillId)
+    {
+        return (SkillManager.Instance.GetSkillTemplate(skillId)?.CastingTime ?? 10000) / 1000f;
+    }
+
+    private static int CountStones(Character character)
+    {
+        var total = 0;
+        foreach (var item in character.Inventory.Bag.Items)
+        {
+            if (item.TemplateId == Config.TravelPortalStoneItemId)
+                total += item.Count;
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// Takes the bot to the end of a leg with the recall spell or through a portal it opens
+    /// </summary>
+    private bool Teleport(Character character, DateTime now, BotTravelLeg leg, bool portal)
+    {
+        _progressAt = now;
+        if (_spellUntil == default)
+        {
+            bot.Mover.Stop();
+
+            // Not from the saddle and not while something else is being cast
+            if (character.IsRiding)
+            {
+                bot.Brain.DismountLostMount(character);
+                return true;
+            }
+
+            if (character.IsInBattle || character.SkillTask != null || !bot.Mover.IsIdle)
+                return true;
+
+            var skillId = portal ? Config.TravelPortalSkillId : Config.TravelRecallSkillId;
+            var result = portal ? OpenPortal(character, leg, skillId) : CastOnSelf(character, skillId);
+            if (result != SkillResult.Success)
+                return WithoutSpell(character, now, portal, $"the game answered {result}");
+
+            _spellUntil = now + TimeSpan.FromSeconds(CastSeconds(skillId)) + s_spellGrace;
+            return true;
+        }
+
+        // The portal a bot opened stands right in front of it, stepping in is one packet
+        if (portal && !character.DisabledSetPosition && character.SkillTask == null)
+        {
+            var door = WorldManager.GetAround<Units.Portal>(character, PortalDistance + 6f).FirstOrDefault(npc => npc.OwnerId == character.Id);
+            if (door != null)
+            {
+                var doorId = door.ObjId;
+                bot.Send<CSUsePortalPacket>(stream =>
+                {
+                    stream.WriteBc(doorId);
+                    stream.Write(true);
+                });
+
+                if (!character.DisabledSetPosition)
+                    return WithoutSpell(character, now, true, "the portal did not let it in");
+            }
+        }
+
+        // The game has sent the character off and waits for its client to say that it arrived
+        if (character.DisabledSetPosition)
+        {
+            character.DisabledSetPosition = false;
+            _spellUntil = default;
+            if (!BotManager.Instance.Teleport(bot, leg.To.X, leg.To.Y, leg.To.Z))
+                return Finish(false);
+
+            if (portal)
+            {
+                _portalReadyAt = now + TimeSpan.FromMinutes(Math.Max(0, Config.TravelPortalCooldownMinutes));
+                Interlocked.Increment(ref s_portals);
+            }
+            else
+            {
+                _recallReadyAt = now + TimeSpan.FromMinutes(Math.Max(0, Config.TravelRecallCooldownMinutes));
+                Interlocked.Increment(ref s_recalls);
+            }
+
+            _leg++;
+            _via = 0;
+            _bestDistance = float.MaxValue;
+            return _leg < _legs.Count || Finish(true);
+        }
+
+        if (now < _spellUntil)
+            return true;
+
+        // The cast was broken off, by a hit or by something else the bot did. One more try, then on foot.
+        _spellUntil = default;
+        return ++_spellTries < 2 || WithoutSpell(character, now, portal, "the cast did not finish");
+    }
+
+    private static SkillResult CastOnSelf(Character character, uint skillId)
+    {
+        var template = SkillManager.Instance.GetSkillTemplate(skillId);
+        if (template == null)
+            return SkillResult.Failure;
+
+        return new Skill(template, character).Use(character, new SkillCasterUnit(character.ObjId),
+            new SkillCastUnitTarget(character.ObjId), SkillObject.GetByType(SkillObjectType.None), true, out _);
+    }
+
+    /// <summary>
+    /// Casts the portal spell the way a client does that picked a place from its teleport book
+    /// </summary>
+    private static SkillResult OpenPortal(Character character, BotTravelLeg leg, uint skillId)
+    {
+        var template = SkillManager.Instance.GetSkillTemplate(skillId);
+        var known = PortalPoints(character);
+        var index = known.Points.FindIndex(point => BotTravelRules.Distance(point, leg.To) < 1f);
+        if (template == null || index < 0)
+            return SkillResult.Failure;
+
+        var missing = PortalStones - CountStones(character);
+        if (missing > 0)
+        {
+            if (!Config.TravelPortalGiveStones)
+                return SkillResult.Failure;
+
+            var stones = ItemManager.Instance.Create(Config.TravelPortalStoneItemId, missing, 0);
+            if (stones == null || !character.Inventory.Bag.AddOrMoveExistingItem(ItemTaskType.Invalid, stones))
+                return SkillResult.Failure;
+        }
+
+        // A bot knows the return points of its faction without having walked to each of them
+        var destination = known.Portals[index];
+        character.Portals.DistrictPortals.TryAdd(destination.Id, destination);
+
+        var position = character.Transform.World.Position;
+        var facing = character.Transform.World.Rotation.Z + MathF.PI / 2f;
+        var info = (SkillObjectPortalInfo)SkillObject.GetByType(SkillObjectType.PortalInfo);
+        info.Type = 1;
+        info.Id = (int)destination.Id;
+        info.X = position.X + MathF.Cos(facing) * PortalDistance;
+        info.Y = position.Y + MathF.Sin(facing) * PortalDistance;
+        info.Z = position.Z;
+
+        return new Skill(template, character).Use(character, new SkillCasterUnit(character.ObjId),
+            new SkillCastUnitTarget(character.ObjId), info, true, out _);
+    }
+
+    /// <summary>
+    /// Plans the rest of the trip again without the spell that did not work
+    /// </summary>
+    private bool WithoutSpell(Character character, DateTime now, bool portal, string why)
+    {
+        if (Interlocked.Increment(ref s_spellsRefused) <= 10)
+            Logger.Warn($"Bot {bot.Name} could not {(portal ? "open a portal" : "recall")}, {why}");
+
+        if (portal)
+            _portalReadyAt = now + s_spellRetry;
+        else
+            _recallReadyAt = now + s_spellRetry;
+
+        _spellUntil = default;
+        return Plan(character, _goal, now) || Finish(false);
     }
 
     /// <summary>
@@ -371,6 +610,7 @@ public class BotTraveller(Bot bot)
     {
         _legs = null;
         _rideUntil = default;
+        _spellUntil = default;
         Arrived = arrived;
         if (arrived)
             Interlocked.Increment(ref s_arrived);

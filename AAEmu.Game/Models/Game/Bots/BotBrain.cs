@@ -88,6 +88,7 @@ public class BotBrain(Bot bot)
     private readonly BotPet _pet = new(bot);
     private readonly BotJustice _justice = new(bot);
     private readonly BotWarZone _warZone = new(bot);
+    private readonly BotFisher _fisher = new(bot);
     private readonly BotGrowth _growth = new(bot);
     private readonly BotTraveller _packTraveller = new(bot);
 
@@ -235,6 +236,8 @@ public class BotBrain(Bot bot)
                 return _land.Status;
             if (_warZone.IsLeaving)
                 return "leaving a zone at war";
+            if (_fisher.IsBusy)
+                return _fisher.Status;
             if (_resting)
                 return "resting";
             if (!Grind)
@@ -316,6 +319,8 @@ public class BotBrain(Bot bot)
         _growth.Reset();
         _justice.Reset();
         _warZone.Reset();
+        _fisher.Reset();
+        _arrivalPendingSince = default;
         _packTraveller.Reset();
         _packRunner.Reset();
         _pvp.Reset();
@@ -332,6 +337,37 @@ public class BotBrain(Bot bot)
     internal void DismountLostMount(Character character)
     {
         _rider.Dismount(character);
+    }
+
+    /// <summary>The game is given this long to be answered by whatever teleported the bot</summary>
+    private static readonly TimeSpan s_arrivalWait = TimeSpan.FromSeconds(4);
+    private DateTime _arrivalPendingSince;
+
+    /// <summary>
+    /// After a teleport the game holds a character still until its client says that it arrived. A bot that nothing
+    /// answered for would stand frozen for good, so the brain answers in the end.
+    /// </summary>
+    private void ConfirmArrival(Character character, DateTime now)
+    {
+        if (!character.DisabledSetPosition)
+        {
+            _arrivalPendingSince = default;
+            return;
+        }
+
+        if (_arrivalPendingSince == default)
+        {
+            _arrivalPendingSince = now;
+            return;
+        }
+
+        if (now - _arrivalPendingSince < s_arrivalWait)
+            return;
+
+        _arrivalPendingSince = default;
+        character.DisabledSetPosition = false;
+        var position = character.Transform.World.Position;
+        BotManager.Instance.Teleport(bot, position.X, position.Y, position.Z);
     }
 
     private const float SpreadRadius = 12f;
@@ -398,6 +434,8 @@ public class BotBrain(Bot bot)
             if (RescueFromOutside(character))
                 return;
 
+            ConfirmArrival(character, now);
+
             DropFarHunters(character, now);
 
             Step("social");
@@ -461,7 +499,9 @@ public class BotBrain(Bot bot)
                 LearnSkills(character);
                 UpdateResting(character);
                 Step("gear and bags");
-                _outfitter.Update(character, now);
+                // A fishing bot keeps its rod in hand, the outfitter would swap it for a weapon
+                if (!_fisher.IsBusy)
+                    _outfitter.Update(character, now);
                 Step("title, trees and upgrades");
                 if (_growth.Update(character, now))
                     _skillsLearnedAtLevel = -1;
@@ -493,6 +533,7 @@ public class BotBrain(Bot bot)
                 StopSprint(character);
                 if (character.IsRiding)
                     _rider.Dismount(character);
+                _fisher.Stop(character, now);
                 Step("fight");
                 _consumables.Update(character, now, true);
                 Fight(character, _target, now);
@@ -513,6 +554,7 @@ public class BotBrain(Bot bot)
                     Act(character, now);
                 Step("mount and sprint");
                 var mayRide = !_resting && !_gatherer.IsBusy && !character.IsInDuel && !character.IsInBattle && !_glider.IsAirborne
+                    && !bot.Mover.IsSwimming && !_fisher.IsBusy
                     && (!_packRunner.IsCarrying || Config.PackRideWhileCarrying);
                 _rider.Update(character, now, bot.Mover.RemainingDistance(character), mayRide);
                 if (!_packRunner.IsCarrying)
@@ -719,6 +761,14 @@ public class BotBrain(Bot bot)
             _home = _warZone.ArrivedAt;
             _warZone.ClearArrival();
             _quester.Reset();
+        }
+
+        Step("fishing");
+        if (_fisher.Update(character, now, Grind && !_resting && !_gatherer.IsBusy))
+        {
+            // At the water the bot leaves mobs alone unless one comes for it
+            _questBusy = true;
+            return;
         }
 
         Step("level move");

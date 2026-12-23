@@ -170,4 +170,63 @@ public class BotSteeringTests
     {
         await Assert.That(BotSteering.HeadingToYawDeg(heading)).IsEqualTo(expectedYaw).Within(0.001f);
     }
+
+    [Test]
+    public async Task SwimHeight_DeepWater_IsJustBelowTheSurface()
+    {
+        await Assert.That(BotSteering.SwimHeight(90f, 100f, 1.4f, 1.1f)).IsEqualTo(98.9f);
+    }
+
+    [Test]
+    public async Task SwimHeight_ShallowWater_IsWalked()
+    {
+        await Assert.That(BotSteering.SwimHeight(99f, 100f, 1.4f, 1.1f)).IsNull();
+    }
+
+    [Test]
+    public async Task SwimHeight_NoWater_IsWalked()
+    {
+        await Assert.That(BotSteering.SwimHeight(90f, null, 1.4f, 1.1f)).IsNull();
+    }
+
+    [Test]
+    public async Task Approach_FarFromWantedHeight_MovesOneStep()
+    {
+        await Assert.That(BotSteering.Approach(80f, 99f, 0.3f)).IsEqualTo(80.3f).Within(0.001f);
+        await Assert.That(BotSteering.Approach(99f, 80f, 0.3f)).IsEqualTo(98.7f).Within(0.001f);
+    }
+
+    [Test]
+    public async Task Approach_CloseToWantedHeight_LandsOnIt()
+    {
+        await Assert.That(BotSteering.Approach(98.9f, 99f, 0.3f)).IsEqualTo(99f);
+    }
+
+    [Test]
+    public async Task SwimDepth_NothingBelow_StaysAtTheTop()
+    {
+        await Assert.That(BotSteering.SwimDepth(99f, 80f, null, false)).IsEqualTo(99f);
+        await Assert.That(BotSteering.SwimDepth(99f, 80f, 98.5f, false)).IsEqualTo(99f);
+    }
+
+    [Test]
+    public async Task SwimDepth_GoalBelow_DivesButNotIntoTheGround()
+    {
+        await Assert.That(BotSteering.SwimDepth(99f, 80f, 90f, false)).IsEqualTo(90f);
+        await Assert.That(BotSteering.SwimDepth(99f, 80f, 70f, false)).IsEqualTo(80.2f).Within(0.001f);
+    }
+
+    [Test]
+    public async Task SwimDepth_OutOfAir_StaysAtTheTop()
+    {
+        await Assert.That(BotSteering.SwimDepth(99f, 80f, 90f, true)).IsEqualTo(99f);
+    }
+
+    [Test]
+    public async Task NeedsAir_BreathBelowTheLimit_IsTrueOnlyUnderWater()
+    {
+        await Assert.That(BotSteering.NeedsAir(true, 20000, 60000, 40)).IsTrue();
+        await Assert.That(BotSteering.NeedsAir(true, 30000, 60000, 40)).IsFalse();
+        await Assert.That(BotSteering.NeedsAir(false, 20000, 60000, 40)).IsFalse();
+    }
 }

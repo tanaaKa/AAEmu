@@ -27,7 +27,10 @@ public enum BotTravelLegKind
     Transfer,
 
     /// <summary>The recall spell to the bot's return point</summary>
-    Recall
+    Recall,
+
+    /// <summary>A portal the bot opens to a return point and steps through</summary>
+    Portal
 }
 
 /// <summary>One thing of interest: an NPC, a mailbox or a stop</summary>
@@ -100,6 +103,12 @@ public readonly record struct BotTravelOptions
 
     /// <summary>What the recall spell costs: its cast time, in seconds</summary>
     public float RecallSeconds { get; init; }
+
+    /// <summary>The places the traveller can open a portal to, null when it may not</summary>
+    public IReadOnlyList<JVector> PortalPoints { get; init; }
+
+    /// <summary>What a portal costs: its cast time and what the traveller counts for the stones it burns, in seconds</summary>
+    public float PortalSeconds { get; init; }
 }
 
 /// <summary>
@@ -442,7 +451,9 @@ public sealed class BotTravelMap
         var start = count;
         var goal = count + 1;
         var recall = count + 2;
-        var total = count + 3;
+        var firstPortal = count + 3;
+        var portals = options.PortalPoints ?? [];
+        var total = firstPortal + portals.Count;
 
         var cost = new float[total];
         var previous = new int[total];
@@ -457,6 +468,8 @@ public sealed class BotTravelMap
                 return Nodes[vertex].Position;
             if (vertex == start)
                 return from;
+            if (vertex >= firstPortal)
+                return portals[vertex - firstPortal];
             return vertex == goal ? to : options.RecallPoint ?? to;
         }
 
@@ -514,6 +527,12 @@ public sealed class BotTravelMap
             if (current == start && options.RecallPoint.HasValue)
                 Relax(current, recall, MathF.Max(0f, options.RecallSeconds), null);
 
+            if (current == start)
+            {
+                for (var i = 0; i < portals.Count; i++)
+                    Relax(current, firstPortal + i, MathF.Max(0f, options.PortalSeconds), null);
+            }
+
             if (current < count && _linksFrom.TryGetValue(current, out var links))
             {
                 foreach (var link in links)
@@ -540,6 +559,10 @@ public sealed class BotTravelMap
             else if (vertex == recall)
             {
                 legs.Add(new BotTravelLeg(BotTravelLegKind.Recall, a, b, MathF.Max(0f, options.RecallSeconds), toNode, []));
+            }
+            else if (vertex >= firstPortal)
+            {
+                legs.Add(new BotTravelLeg(BotTravelLegKind.Portal, a, b, MathF.Max(0f, options.PortalSeconds), toNode, []));
             }
             else
             {

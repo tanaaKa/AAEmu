@@ -84,6 +84,30 @@ public class BotMover(Bot bot)
     private Units.Mate _mount;
     private DateTime _pausedUntil;
 
+    /// <summary>How far below the surface a swimming bot's feet are, in meters</summary>
+    private const float SwimSubmerge = 1.1f;
+
+    /// <summary>A goal under water is dived for once the bot is this close to it, in meters</summary>
+    private const float DiveRange = 15f;
+
+    /// <summary>A bot that came up for air stays up this long</summary>
+    private static readonly TimeSpan s_airTime = TimeSpan.FromSeconds(15);
+
+    /// <summary>How often a standing bot looks whether it stands in deep water</summary>
+    private static readonly TimeSpan s_floatCheck = TimeSpan.FromSeconds(1);
+
+    private static int s_swims;
+    private static int s_airTrips;
+    private bool _swimming;
+    private DateTime _airUntil;
+    private DateTime _nextFloatCheck;
+
+    /// <summary>True while the bot is in water too deep to stand in</summary>
+    public bool IsSwimming => _swimming;
+
+    /// <summary>For /bot info</summary>
+    public static string WaterDiagnostics => $"{s_swims} swims, {s_airTrips} trips up for air";
+
     public BotMoveMode Mode { get; private set; }
 
     /// <summary>
@@ -173,6 +197,19 @@ public class BotMover(Bot bot)
     }
 
     /// <summary>
+    /// Turns a standing bot towards a point
+    /// </summary>
+    public void Look(JVector point)
+    {
+        lock (_lock)
+        {
+            var character = bot.Character;
+            if (character != null && !_moving)
+                Face(character, point);
+        }
+    }
+
+    /// <summary>
     /// How far the bot still has to go to the place or the character it is walking to, in meters.
     /// Zero when it stands still or is chasing a target in a fight.
     /// </summary>
@@ -231,6 +268,9 @@ public class BotMover(Bot bot)
         _chaseTarget = null;
         Mode = BotMoveMode.None;
         _moving = false;
+        _swimming = false;
+        _airUntil = default;
+        _nextFloatCheck = default;
     }
 
     /// <summary>
@@ -266,6 +306,7 @@ public class BotMover(Bot bot)
                 ?? (Mode == BotMoveMode.Follow && _followTarget != null ? _followTarget.Transform.World.Position : _destination);
             if (_mount == null && bot.Brain.Glider.TryStep(character, deltaSeconds, glideGoal, out var glide))
             {
+                _swimming = false;
                 Send(character, BotGlider.ToMoveType(glide));
                 _moving = !glide.Landed;
                 _path = null;
@@ -275,6 +316,8 @@ public class BotMover(Bot bot)
             if ((chase == null && Mode == BotMoveMode.None) || !CanMove(character, _mount) || DateTime.UtcNow < _pausedUntil)
             {
                 Halt(character);
+                if (CanMove(character, _mount))
+                    Float(character, deltaSeconds, chase);
                 return;
             }
 
@@ -287,7 +330,8 @@ public class BotMover(Bot bot)
                 stopRange = _chaseRange;
                 if (!_moving && MathUtil.CalculateDistance(position, _destination) <= stopRange + ChaseRestartMargin)
                 {
-                    Face(character, _destination);
+                    if (!Float(character, deltaSeconds, chase))
+                        Face(character, _destination);
                     return;
                 }
             }
@@ -340,11 +384,15 @@ public class BotMover(Bot bot)
                 }
 
                 if (!_moving && targetDistance <= stopRange + FollowRestartMargin)
+                {
+                    Float(character, deltaSeconds, null);
                     return;
+                }
             }
 
             var distance = MathUtil.CalculateDistance(position, _destination);
-            var speed = _mount != null ? Config.MountSpeed * _mount.MoveSpeedMul : Config.RunSpeed * character.MoveSpeedMul;
+            var speed = _mount != null ? Config.MountSpeed * _mount.MoveSpeedMul
+                : (_swimming ? Config.SwimSpeed : Config.RunSpeed) * character.MoveSpeedMul;
             var maxStep = speed * MathF.Min(deltaSeconds, coarse ? MaxCoarseSeconds : MaxTickSeconds);
 
             // Far goals are walked along a route, waypoint by waypoint. Reaching a waypoint is not arriving.
@@ -369,7 +417,34 @@ public class BotMover(Bot bot)
             if (step.Travelled > 0f)
             {
                 var floor = WorldManager.Instance.GetHeight(character.Transform.ZoneId, step.X, step.Y, position.Z);
-                var z = BotSteering.ResolveHeight(position.Z, stepGoal.Z, floor, step.Travelled, stepDistance);
+                var swimZ = SwimHeightAt(character, step.X, step.Y, floor, position.Z);
+                if (swimZ.HasValue && _mount != null)
+                {
+                    // A mount is left at the shore, the bot goes on swimming on the next tick
+                    Halt(character);
+                    bot.Brain.DismountLostMount(character);
+                    _mount = null;
+                    return;
+                }
+
+                if (swimZ.HasValue && !_swimming)
+                    Interlocked.Increment(ref s_swims);
+                _swimming = swimZ.HasValue;
+
+                float z;
+                if (swimZ.HasValue)
+                {
+                    // Only the last stretch to a goal under water is dived, the way there is swum at the top
+                    float? diveFor = chase != null ? _destination.Z
+                        : !viaWaypoint && distance <= DiveRange && _destination.Z > 0f ? _destination.Z : null;
+                    var wanted = BotSteering.SwimDepth(swimZ.Value, floor, diveFor, NeedsAir(character));
+                    z = BotSteering.Approach(position.Z, wanted, maxStep);
+                }
+                else
+                {
+                    z = BotSteering.ResolveHeight(position.Z, stepGoal.Z, floor, step.Travelled, stepDistance);
+                }
+
                 SendMove(character, step.X, step.Y, z, step.HeadingDeg, speed);
                 _moving = true;
             }
@@ -456,6 +531,83 @@ public class BotMover(Bot bot)
         }
 
         return _path.Count > 0 ? _path.Peek() : null;
+    }
+
+    /// <summary>
+    /// The height of the water surface over a place, null where there is no water
+    /// </summary>
+    /// <param name="floorZ">Height of the ground there, 0 when unknown</param>
+    /// <param name="fallbackZ">Height to look at where the ground is unknown</param>
+    internal static float? WaterSurface(Character character, float x, float y, float floorZ, float fallbackZ)
+    {
+        var world = character.ParentWorld;
+        if (world == null)
+            return null;
+
+        var probe = new JVector(x, y, floorZ != 0f ? floorZ + 0.3f : fallbackZ);
+        if (!world.IsWater(probe))
+            return null;
+
+        return world.Water?.GetWaterSurface(probe, out _) ?? world.Template.OceanLevel;
+    }
+
+    private static float? SwimHeightAt(Character character, float x, float y, float floorZ, float currentZ)
+    {
+        if (!Config.Swim)
+            return null;
+
+        return BotSteering.SwimHeight(floorZ, WaterSurface(character, x, y, floorZ, currentZ), Config.SwimMinDepth, SwimSubmerge);
+    }
+
+    /// <summary>
+    /// Whether the bot has to stay at the top of the water for now
+    /// </summary>
+    private bool NeedsAir(Character character)
+    {
+        var now = DateTime.UtcNow;
+        if (now < _airUntil)
+            return true;
+        if (!BotSteering.NeedsAir(character.IsUnderWater, character.Breath, character.LungCapacity, Config.SwimSurfaceBreathPercent))
+            return false;
+
+        _airUntil = now + s_airTime;
+        Interlocked.Increment(ref s_airTrips);
+        return true;
+    }
+
+    /// <summary>
+    /// Brings a bot that stands still in deep water up to where it can breathe, or down to what it fights
+    /// </summary>
+    /// <returns>True when the bot was moved</returns>
+    private bool Float(Character character, float deltaSeconds, Unit chase)
+    {
+        if (!Config.Swim || _mount != null || character.IsDead || character.DisabledSetPosition || character.Transform.Parent != null)
+            return false;
+
+        var now = DateTime.UtcNow;
+        if (!_swimming && now < _nextFloatCheck)
+            return false;
+        _nextFloatCheck = now + s_floatCheck;
+
+        var position = character.Transform.World.Position;
+        var floor = WorldManager.Instance.GetHeight(character.Transform.ZoneId, position.X, position.Y, position.Z);
+        var swimZ = SwimHeightAt(character, position.X, position.Y, floor, position.Z);
+        if (swimZ.HasValue && !_swimming)
+            Interlocked.Increment(ref s_swims);
+        _swimming = swimZ.HasValue;
+        if (!swimZ.HasValue)
+            return false;
+
+        var wanted = BotSteering.SwimDepth(swimZ.Value, floor, chase?.Transform.World.Position.Z, NeedsAir(character));
+        if (MathF.Abs(wanted - position.Z) < 0.3f)
+            return false;
+
+        var z = BotSteering.Approach(position.Z, wanted, Config.SwimSpeed * MathF.Min(deltaSeconds, MaxTickSeconds));
+        var moveType = CreateMoveType(character, position.X, position.Y, z);
+        moveType.RotationZ = character.Transform.Local.ToRollPitchYawSBytesMovement().Item3;
+        moveType.Flags = (z == wanted ? MoveTypeFlags.Stopping : MoveTypeFlags.Moving) | (character.IsInBattle ? MoveTypeFlags.InCombat : 0);
+        Send(character, moveType);
+        return true;
     }
 
     private static int s_edgeStops;
@@ -611,6 +763,12 @@ public class BotMover(Bot bot)
 
     private void Send(Character character, UnitMoveType moveType)
     {
+        if (_swimming && _mount == null)
+        {
+            moveType.Stance = GameStanceType.Swim;
+            moveType.ActorFlags = (byte)MoveTypeActorFlags.None;
+        }
+
         // Same body a client writes: who moves, which movement layout, then the movement itself
         var movedObjId = _mount?.ObjId ?? character.ObjId;
         bot.Send<CSMoveUnitPacket>(stream =>

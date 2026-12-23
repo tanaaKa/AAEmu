@@ -113,6 +113,29 @@ public class PortalManager(ILocalizationManager localizationManager, IWorldManag
             select point.Value.ReturnPointId).FirstOrDefault();
     }
 
+    /// <summary>
+    /// The return points of every district a faction may return to
+    /// </summary>
+    public List<Portal> GetReturnPointsOfFaction(FactionsEnum factionId)
+    {
+        var points = new List<Portal>();
+        if (_districtReturnPoints == null)
+            return points;
+
+        var seen = new HashSet<uint>();
+        foreach (var point in _districtReturnPoints.Values)
+        {
+            if (point.FactionId != factionId || !seen.Add(point.ReturnPointId))
+                continue;
+
+            var portal = GetRecallById(point.ReturnPointId);
+            if (portal != null)
+                points.Add(portal);
+        }
+
+        return points;
+    }
+
     public void Load()
     {
         _openPortalInlandReagents = [];
