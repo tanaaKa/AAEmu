@@ -229,4 +229,45 @@ public class BotSteeringTests
         await Assert.That(BotSteering.NeedsAir(true, 30000, 60000, 40)).IsFalse();
         await Assert.That(BotSteering.NeedsAir(false, 20000, 60000, 40)).IsFalse();
     }
+
+    [Test]
+    public async Task IsReasonablePath_RouteMoreThanTwiceTheStraightLine_IsRejected()
+    {
+        // The route a mob took in game: 27 m as the crow flies, 68 m over the navigation grid
+        var path = new List<JVector> { new(-7, -22, 0), new(-11, -22, 0), new(-21, -16, 0), new(-23, 13, 0) };
+
+        await Assert.That(BotSteering.IsReasonablePath(new JVector(0, 0, 0), new JVector(-23, 13, 0), path)).IsFalse();
+    }
+
+    [Test]
+    public async Task SkipNeedlessStart_FirstPointBehindTheWalker_IsLeftOut()
+    {
+        var path = new List<JVector> { new(-5, 0, 0), new(20, 0, 0), new(40, 5, 0) };
+
+        var pruned = BotSteering.SkipNeedlessStart(new JVector(0, 0, 0), path);
+
+        await Assert.That(pruned.Count).IsEqualTo(2);
+        await Assert.That(pruned.Peek()).IsEqualTo(new JVector(20, 0, 0));
+    }
+
+    [Test]
+    public async Task SkipNeedlessStart_RouteThatLeadsAhead_IsKept()
+    {
+        var path = new List<JVector> { new(10, 0, 0), new(20, 10, 0), new(40, 10, 0) };
+
+        await Assert.That(BotSteering.SkipNeedlessStart(new JVector(0, 0, 0), path).Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task SkipNeedlessStart_OnePoint_IsKept()
+    {
+        await Assert.That(BotSteering.SkipNeedlessStart(new JVector(0, 0, 0), [new JVector(-5, 0, 0)]).Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task HeadingDifference_AcrossTheZeroMark_IsTheShortWay()
+    {
+        await Assert.That(BotSteering.HeadingDifference(170f, -170f)).IsEqualTo(20f).Within(0.001f);
+        await Assert.That(BotSteering.HeadingDifference(0f, 180f)).IsEqualTo(180f).Within(0.001f);
+    }
 }

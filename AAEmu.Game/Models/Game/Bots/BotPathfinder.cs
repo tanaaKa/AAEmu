@@ -107,7 +107,7 @@ public static class BotPathfinder
             if (endAtGoal)
                 raw.Add(goal);
             var reduced = template.GeoData.ReducePath(raw, 10);
-            var path = template.Floor != null ? template.Floor.ApplyPathWaypointZ(reduced) : reduced;
+            var path = BotSteering.SkipNeedlessStart(start, template.Floor != null ? template.Floor.ApplyPathWaypointZ(reduced) : reduced);
 
             // The search gives up after a number of steps and then returns wherever it got to.
             // A route that wanders far more than the straight line is such a leftover, walking straight looks better.

@@ -137,7 +137,47 @@ public static class BotSteering
         var dx = goal.X - from.X;
         var dy = goal.Y - from.Y;
         var straight = MathF.Sqrt(dx * dx + dy * dy);
-        return PathLength(from, path) <= straight * 2.5f + 20f;
+        return PathLength(from, path) <= straight * MaxDetourFactor + MaxDetourSlack;
+    }
+
+    /// <summary>A route may be this many times as long as the straight line</summary>
+    public const float MaxDetourFactor = 1.8f;
+
+    /// <summary>What a route may be longer than that, in meters</summary>
+    public const float MaxDetourSlack = 10f;
+
+    /// <summary>
+    /// Leaves out the first points of a route that the walker has no need to visit. A search starts at the navigation
+    /// point nearest to the walker, which often lies beside or behind it, and walking there first is a step back.
+    /// </summary>
+    /// <param name="from">Where the walker stands</param>
+    /// <param name="path">The route as the search returned it</param>
+    public static Queue<JVector> SkipNeedlessStart(JVector from, IEnumerable<JVector> path)
+    {
+        var points = path.ToList();
+        var first = 0;
+
+        // A point is needless when the walker is already as near to the one after it as that point is
+        while (first < points.Count - 1 && Flat(from, points[first + 1]) <= Flat(points[first], points[first + 1]) + 0.5f)
+            first++;
+
+        return new Queue<JVector>(points.Skip(first));
+    }
+
+    private static float Flat(JVector a, JVector b)
+    {
+        var dx = a.X - b.X;
+        var dy = a.Y - b.Y;
+        return MathF.Sqrt(dx * dx + dy * dy);
+    }
+
+    /// <summary>
+    /// The angle between two headings, in degrees from 0 to 180
+    /// </summary>
+    public static float HeadingDifference(float a, float b)
+    {
+        var difference = MathF.Abs(a - b) % 360f;
+        return difference > 180f ? 360f - difference : difference;
     }
 
     /// <summary>

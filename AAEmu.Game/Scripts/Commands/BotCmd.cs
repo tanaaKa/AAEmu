@@ -30,7 +30,7 @@ public class BotCmd : ICommand
                "populate <count> [ability||random] creates that many bots with made-up names around you and sets them hunting. remove <name||all> deletes bots for good.\n" +
                "seed <count> [race||all] [ability||random] creates bots of the playable races where new characters of each race start, each with its own face.\n" +
                "login <name||all> and logout <name||all> bring existing bots into or out of the world.\n" +
-               "here <name> moves an online bot to you. list shows every bot, info shows the counters of all bots, info <name> shows everything about one.\n" +
+               "here <name> moves an online bot to you. list shows every bot, info shows how the bots are doing, info <topic> the counters of one part (info all for every part), info <name> everything about one bot.\n" +
                "follow <name||all> makes a bot walk after you, goto <name||all> makes it walk to where you stand now, stop <name||all> makes it stand still.\n" +
                "attack <name||all> makes a bot fight your target, grind <name||all> [on||off] makes it hunt hostile NPCs around it. stop ends both.\n" +
                "Examples:\n" +
@@ -57,9 +57,9 @@ public class BotCmd : ICommand
         }
 
         // Without a name: the counters of all bots
-        if (action == "info" && name == null)
+        if (action == "info" && (name == null || IsInfoTopic(name)))
         {
-            Status(manager, messageOutput);
+            Status(manager, messageOutput, name);
             return;
         }
 
@@ -313,53 +313,141 @@ public class BotCmd : ICommand
         }
     }
 
+    private const string TitleColor = "|cFFFFD200";
+    private const string GoodColor = "|cFF7FFF7F";
+    private const string BadColor = "|cFFFF6060";
+    private const string DimColor = "|cFFA0A0A0";
+
     /// <summary>
-    /// What all bots did since the server started, and what the bot loops cost
+    /// The topics of /bot info, each with the counters of one part of the bot code
     /// </summary>
-    private void Status(BotManager manager, IMessageOutput messageOutput)
+    private static readonly (string Key, string Title, Func<string> Text)[] s_topics =
+    [
+        ("routes", "Route searches", () => $"{BotPathfinder.Searches} searches, {BotPathfinder.Failures} without a route " +
+            $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, led back {BotPathfinder.Backtracks}, error {BotPathfinder.Errors})"),
+        ("travel", "Travel", () => $"{BotTraveller.Diagnostics}, stopped at the map edge {BotMover.EdgeStops}, put back on the map {BotMover.Rescues}, turned back and forth {BotMover.Dithers}"),
+        ("quests", "Quests", () => $"{BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known, {BotQuester.MovedOn} moves to a new area"),
+        ("gathering", "Gathering", () => $"{BotGatherer.Gathered} nodes gathered ({BotGatherer.Diagnostics})"),
+        ("gear", "Gear", () => $"{BotOutfitter.Equipped} items put on ({BotOutfitter.GearDiagnostics}), {BotOutfitter.Destroyed} stacks thrown out, {BotOutfitter.Sold} sold to merchants"),
+        ("skills", "Skills", () => $"{(BotBrain.RotationRulesMatched < 0 ? "not checked yet" : BotBrain.RotationRulesMatched.ToString())} of {BotRotations.Rules.Count} skill rules matched, {BotBrain.Sprints} sprints ({BotBrain.SprintSkillInfo})"),
+        ("fights", "Fights", () => BotCombatRules.Diagnostics),
+        ("tactics", "Tactics", () => BotTactics.Diagnostics),
+        ("deaths", "Deaths", () => BotDeaths.Diagnostics),
+        ("flee", "Flee", () => BotFlee.Diagnostics),
+        ("consumables", "Consumables", () => BotConsumables.Diagnostics),
+        ("mounts", "Mounts", () => BotRider.Diagnostics),
+        ("pets", "Pets", () => BotPet.Diagnostics),
+        ("gliders", "Gliders", () => BotGlider.Diagnostics),
+        ("water", "Water", () => $"{BotMover.WaterDiagnostics}, {BotFisher.Diagnostics}"),
+        ("chat", "Chat", () => $"{BotChatter.Diagnostics}. Questions: {BotKnowledge.Diagnostics}"),
+        ("parties", "Parties", () => BotParty.Diagnostics),
+        ("orders", "Orders", () => BotOrders.Diagnostics),
+        ("expeditions", "Expeditions", () => BotExpeditions.Diagnostics),
+        ("auction", "Auction house", () => BotTrader.Diagnostics),
+        ("errands", "Errands", () => BotErrands.Diagnostics),
+        ("crafting", "Crafting", () => BotCrafter.Diagnostics),
+        ("farming", "Farming", () => BotFarmer.Diagnostics),
+        ("land", "Land", () => BotLand.Diagnostics),
+        ("packs", "Pack runs", () => BotPackRunner.Diagnostics),
+        ("pvp", "PvP", () => BotPvp.Diagnostics),
+        ("arena", "Arena", () => BotArena.Diagnostics),
+        ("justice", "Justice", () => BotJustice.Diagnostics),
+        ("warzones", "War zones", () => BotWarZone.Diagnostics),
+        ("character", "Character", () => $"{BotGrowth.Diagnostics}, {BotErrands.Songs} songs played"),
+        ("levels", "Levels", () => $"{BotLeveler.Diagnostics}. {BotPopulationRules.Diagnostics}"),
+    ];
+
+    /// <summary>
+    /// Whether a word after /bot info names a topic and not a bot
+    /// </summary>
+    private static bool IsInfoTopic(string word)
     {
+        return word.Equals("all", StringComparison.OrdinalIgnoreCase)
+            || s_topics.Any(topic => topic.Key.Equals(word, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Cuts a line of counters into its parts and leaves out the ones that count nothing, so what is left can be read.
+    /// What stands in brackets stays in one piece.
+    /// </summary>
+    internal static string WithoutZeros(string text)
+    {
+        var parts = new List<string>();
+        var depth = 0;
+        var start = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c == '(')
+                depth++;
+            else if (c == ')')
+                depth = Math.Max(0, depth - 1);
+
+            var ends = depth == 0 && (c is ',' or ';' or '.') && (i + 1 == text.Length || text[i + 1] == ' ');
+            if (!ends)
+                continue;
+
+            parts.Add(text[start..i].Trim());
+            start = i + 1;
+        }
+
+        if (start < text.Length)
+            parts.Add(text[start..].Trim());
+
+        var kept = parts.Where(part => part.Length > 0 && !CountsNothing(part)).ToList();
+        return kept.Count == 0 ? "nothing yet" : string.Join(", ", kept);
+    }
+
+    private static bool CountsNothing(string part)
+    {
+        var outside = part.IndexOf('(') is var bracket and >= 0 ? part[..bracket].Trim() : part;
+        return outside.StartsWith("0 ", StringComparison.Ordinal) || outside.EndsWith(" 0", StringComparison.Ordinal) || outside == "0";
+    }
+
+    private void Section(IMessageOutput messageOutput, string title, string text)
+    {
+        CommandManager.SendNormalText(this, messageOutput, $"{TitleColor}{title}|r  {WithoutZeros(text)}");
+    }
+
+    /// <summary>
+    /// What all bots did since the server started, and what the bot loops cost.
+    /// Without a topic the few numbers that say whether the bots are well, with one the counters of that part.
+    /// </summary>
+    private void Status(BotManager manager, IMessageOutput messageOutput, string topic = null)
+    {
+        if (topic != null)
+        {
+            foreach (var (key, title, text) in s_topics)
+            {
+                if (topic.Equals("all", StringComparison.OrdinalIgnoreCase) || topic.Equals(key, StringComparison.OrdinalIgnoreCase))
+                    Section(messageOutput, title, text());
+            }
+
+            return;
+        }
+
+        var config = AAEmu.Game.Models.AppConfiguration.Instance.Bots;
         var bots = manager.GetBots();
+        var movePercent = manager.MoveTickMs;
+        var brainPercent = manager.BrainTickMs / 2.5;
+        var load = Math.Max(movePercent, brainPercent);
+        var loadColor = load < 60 ? GoodColor : BadColor;
+
         CommandManager.SendNormalText(this, messageOutput,
-            $"{bots.Count(b => b.IsOnline)} of {bots.Count} bots online, {manager.QueuedLogins} waiting to log in. " +
-            $"Route searches: {BotPathfinder.Searches}, without a route: {BotPathfinder.Failures} " +
-            $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, led back {BotPathfinder.Backtracks}, error {BotPathfinder.Errors}).");
+            $"{TitleColor}Bots|r  {bots.Count(b => b.IsOnline)} of {bots.Count} online (limit {config.OnlineTarget}, target {config.TargetPopulation}), " +
+            $"{manager.QueuedLogins} waiting to log in, {manager.SeedBacklogCount} still to make, {manager.SessionsEnded} sessions ended");
         CommandManager.SendNormalText(this, messageOutput,
-            $"Quests: {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known, {BotQuester.MovedOn} moves to a new area.");
-        CommandManager.SendNormalText(this, messageOutput, $"Nodes gathered: {BotGatherer.Gathered} ({BotGatherer.Diagnostics}).");
+            $"{TitleColor}Load|r  {loadColor}{load:F0}%|r (movement {manager.MoveTickMs:F0} ms of 100, decisions {manager.BrainTickMs:F0} ms of 250), " +
+            $"unwatched bots at {manager.ActivityPercent:F0}% pace" +
+            (manager.StuckLoops == null ? "" : $"  {BadColor}STUCK: {manager.StuckLoops}|r"));
         CommandManager.SendNormalText(this, messageOutput,
-            $"Items put on: {BotOutfitter.Equipped} ({BotOutfitter.GearDiagnostics}), stacks thrown out: {BotOutfitter.Destroyed}, sold to merchants: {BotOutfitter.Sold}.");
+            $"{TitleColor}Quests|r  {BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up");
+        Section(messageOutput, "Deaths", BotDeaths.Diagnostics);
         CommandManager.SendNormalText(this, messageOutput,
-            $"Skill rules matched: {(BotBrain.RotationRulesMatched < 0 ? "not checked yet" : BotBrain.RotationRulesMatched.ToString())} of {BotRotations.Rules.Count}. " +
-            $"Sprints: {BotBrain.Sprints} ({BotBrain.SprintSkillInfo}). Chat: {BotChatter.Diagnostics}. Questions: {BotKnowledge.Diagnostics}. " +
-            $"Auction house: {BotTrader.Diagnostics}. Mounts: {BotRider.Diagnostics}.");
+            $"{TitleColor}Moving|r  {BotPathfinder.Searches} route searches ({BotPathfinder.Failures} without a route), " +
+            $"{BotMover.Dithers} bots turned back and forth, {BotMover.EdgeStops} stopped at the map edge, {BotMover.Rescues} put back on the map");
         CommandManager.SendNormalText(this, messageOutput,
-            $"Gliders: {BotGlider.Diagnostics}. Flee: {BotFlee.Diagnostics}. PvP: {BotPvp.Diagnostics}. " +
-            $"Pack runs: {BotPackRunner.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Deaths: {BotDeaths.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Parties: {BotParty.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Tactics: {BotTactics.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Fights: {BotCombatRules.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Population: {BotPopulationRules.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Arena: {BotArena.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Orders: {BotOrders.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Crafting: {BotCrafter.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Land: {BotLand.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Character: {BotGrowth.Diagnostics}, {BotErrands.Songs} songs played.");
-        CommandManager.SendNormalText(this, messageOutput, $"Pets: {BotPet.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Justice: {BotJustice.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"War zones: {BotWarZone.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Water: {BotMover.WaterDiagnostics}, {BotFisher.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Consumables: {BotConsumables.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput,
-            $"Travel: {BotTraveller.Diagnostics}, stopped at the map edge {BotMover.EdgeStops}, put back on the map {BotMover.Rescues}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Errands: {BotErrands.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Farming: {BotFarmer.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Levels: {BotLeveler.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput, $"Expeditions: {BotExpeditions.Diagnostics}.");
-        CommandManager.SendNormalText(this, messageOutput,
-            $"Population: target {AAEmu.Game.Models.AppConfiguration.Instance.Bots.TargetPopulation}, {manager.SeedBacklogCount} still to make, online limit {AAEmu.Game.Models.AppConfiguration.Instance.Bots.OnlineTarget}, {manager.SessionsEnded} sessions ended. " +
-            $"Tick cost: movement {manager.MoveTickMs:F1} ms of 100, decisions {manager.BrainTickMs:F1} ms of 250, pace of unwatched bots {manager.ActivityPercent:F0}%" +
-            (manager.StuckLoops == null ? "" : $". STUCK: {manager.StuckLoops}"));
+            $"{DimColor}More with /bot info <topic> or /bot info all. Topics: {string.Join(", ", s_topics.Select(t => t.Key))}|r");
     }
 
     /// <summary>

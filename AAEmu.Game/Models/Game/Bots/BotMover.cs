@@ -1,4 +1,6 @@
-﻿using AAEmu.Game.Core.Managers;
+﻿using System.Runtime.CompilerServices;
+
+using AAEmu.Game.Core.Managers;
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.Models.Game.Char;
@@ -25,6 +27,8 @@ public enum BotMoveMode
 /// </summary>
 public class BotMover(Bot bot)
 {
+    private static NLog.Logger Logger { get; } = NLog.LogManager.GetCurrentClassLogger();
+
     /// <summary>How close to a goto point counts as arrived, in meters</summary>
     private const float GotoStopRange = 0.3f;
 
@@ -84,6 +88,30 @@ public class BotMover(Bot bot)
     private Units.Mate _mount;
     private DateTime _pausedUntil;
 
+    /// <summary>A change of heading by more than this counts as turning around, in degrees</summary>
+    private const float TurnAngle = 110f;
+
+    /// <summary>This many turns in a short time on a small patch of ground are a bot that cannot make up its mind</summary>
+    private const int TurnsForDither = 4;
+
+    private const float DitherPatch = 20f;
+    private static readonly TimeSpan s_ditherWindow = TimeSpan.FromSeconds(20);
+
+    /// <summary>After turning back and forth a bot walks straight, without routes, for this long</summary>
+    private static readonly TimeSpan s_ditherStraight = TimeSpan.FromSeconds(45);
+
+    private static int s_dithers;
+    private readonly (DateTime At, JVector To, string By)[] _orders = new (DateTime, JVector, string)[6];
+    private int _orderCount;
+    private bool _hasHeading;
+    private float _lastHeading;
+    private int _turns;
+    private DateTime _turnsSince;
+    private JVector _turnsAt;
+
+    /// <summary>How often a bot was caught turning back and forth on one spot, for /bot info</summary>
+    public static int Dithers => s_dithers;
+
     /// <summary>How far below the surface a swimming bot's feet are, in meters</summary>
     private const float SwimSubmerge = 1.1f;
 
@@ -120,10 +148,17 @@ public class BotMover(Bot bot)
     /// <summary>
     /// Walk to a world position and stop there
     /// </summary>
-    public void Goto(JVector destination)
+    public void Goto(JVector destination, [CallerFilePath] string file = "", [CallerMemberName] string member = "")
     {
         lock (_lock)
         {
+            // Kept for the report on a bot that turns back and forth
+            if (Mode != BotMoveMode.Goto || MathUtil.CalculateDistance(_destination, destination) > 3f)
+            {
+                _orders[_orderCount++ % _orders.Length] =
+                    (DateTime.UtcNow, destination, $"{Path.GetFileNameWithoutExtension(file)}.{member}");
+            }
+
             _destination = destination;
             _followTarget = null;
             _path = null;
@@ -269,6 +304,8 @@ public class BotMover(Bot bot)
         Mode = BotMoveMode.None;
         _moving = false;
         _swimming = false;
+        _hasHeading = false;
+        _turns = 0;
         _airUntil = default;
         _nextFloatCheck = default;
     }
@@ -447,6 +484,8 @@ public class BotMover(Bot bot)
 
                 SendMove(character, step.X, step.Y, z, step.HeadingDeg, speed);
                 _moving = true;
+                if (chase == null && !character.IsInBattle)
+                    WatchTurns(character, position, step.HeadingDeg, viaWaypoint);
             }
 
             if (viaWaypoint || !step.Arrived)
@@ -458,6 +497,48 @@ public class BotMover(Bot bot)
             if (chase != null)
                 Face(character, _destination);
         }
+    }
+
+    /// <summary>
+    /// Notices a bot that keeps turning around on one patch of ground, reports who sent it where and has it walk straight
+    /// </summary>
+    private void WatchTurns(Character character, JVector position, float heading, bool viaWaypoint)
+    {
+        var turned = _hasHeading && BotSteering.HeadingDifference(heading, _lastHeading) > TurnAngle;
+        _hasHeading = true;
+        _lastHeading = heading;
+        if (!turned)
+            return;
+
+        var now = DateTime.UtcNow;
+        if (now - _turnsSince > s_ditherWindow || MathUtil.CalculateDistance(position, _turnsAt) > DitherPatch)
+        {
+            _turns = 0;
+            _turnsSince = now;
+            _turnsAt = position;
+        }
+
+        if (++_turns < TurnsForDither)
+            return;
+
+        _turns = 0;
+        _turnsSince = now;
+
+        // The first few are worth a line in the log, after that the count in the bot list is enough
+        if (Interlocked.Increment(ref s_dithers) <= 40)
+        {
+            var orders = string.Join("; ", _orders
+                .Where(order => order.By != null && now - order.At < TimeSpan.FromSeconds(60))
+                .OrderBy(order => order.At)
+                .Select(order => $"{(now - order.At).TotalSeconds:0}s ago {order.By} to {order.To.X:0},{order.To.Y:0}"));
+            Logger.Warn($"Bot {bot.Name} turns back and forth at {position.X:0},{position.Y:0},{position.Z:0} in zone {character.Transform.ZoneId} "
+                + $"while {bot.Brain.Activity}, mode {Mode}, going to {_destination.X:0},{_destination.Y:0}, "
+                + $"{(viaWaypoint ? $"on a route with {_path?.Count ?? 0} points left" : "walking straight")}, "
+                + $"swimming {_swimming}, sent by: {(orders.Length > 0 ? orders : "nothing in the last minute")}");
+        }
+
+        _path = null;
+        _pathRetryAt = now + s_ditherStraight;
     }
 
     /// <summary>
