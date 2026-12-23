@@ -27,6 +27,9 @@ public abstract class BaseCombatBehavior : Behavior
     protected Queue<AiSkill> _skillQueue;
     private bool _startingSkillAlreadyUsed;
 
+    private static readonly TimeSpan s_pathSearchInterval = TimeSpan.FromMilliseconds(500);
+    private DateTime _nextPathSearch;
+
     public void MoveInRange(BaseUnit target, TimeSpan delta)
     {
         if (Ai?.Owner == null)
@@ -148,9 +151,12 @@ public abstract class BaseCombatBehavior : Behavior
         {
             if (Ai.PathNode?.EndPointPos != null && Ai.PathNode != null)
             {
-                // If not at target position (take model size error margin), then calculate new target route position
-                if (Math.Abs((Ai.PathNode.EndPointPos - target.Transform.World.Position).Length()) <= Ai.Owner.ModelSize)
+                // If the target is no longer where the route ends (take model size error margin), then calculate a new route.
+                // The test used to be the other way around, which kept the route to where the target first stood.
+                var targetMoved = (Ai.PathNode.EndPointPos - target.Transform.World.Position).Length() > MathF.Max(1f, Ai.Owner.ModelSize);
+                if (targetMoved && DateTime.UtcNow >= _nextPathSearch)
                 {
+                    _nextPathSearch = DateTime.UtcNow + s_pathSearchInterval;
                     var stopWatch = new Stopwatch();
                     stopWatch.Start();
                     Ai.Owner.FindPath((Unit)target);

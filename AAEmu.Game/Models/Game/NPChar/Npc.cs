@@ -1332,6 +1332,9 @@ public partial class Npc : Unit
         Ai.AlreadyTargeted = other != null;
     }
 
+    private const float MaxDetourFactor = 1.5f;
+    private const float MaxDetourSlack = 4f;
+
     public void FindPath(Unit abuser)
     {
         Ai.PathNode.StartPointPos = new JVector(Ai.Owner.Transform.World.Position.X, Ai.Owner.Transform.World.Position.Y, Ai.Owner.Transform.World.Position.Z);
@@ -1343,7 +1346,22 @@ public partial class Npc : Unit
         var reducedPath = ParentWorld.Template.GeoData.ReducePath(resList, 10);
         // Path XY from A*; Z from NavSurface edge samples (not graph vertex Z). Floor seating stays in MoveTowards.
         Ai.PathNode.FoundPath = ParentWorld.Template.Floor.ApplyPathWaypointZ(reducedPath);
-        if (abuser is Character player)
+
+        // A route far longer than the straight line is a detour over the navigation grid, not a way around a wall.
+        // The NPC then runs off to the side of its target, so it goes straight at it as it does without a route.
+        var straight = (Ai.PathNode.EndPointPos - Ai.PathNode.StartPointPos).Length();
+        var routeLength = 0f;
+        var previous = Ai.PathNode.StartPointPos;
+        foreach (var point in Ai.PathNode.FoundPath)
+        {
+            routeLength += (point - previous).Length();
+            previous = point;
+        }
+
+        if (routeLength > straight * MaxDetourFactor + MaxDetourSlack)
+            Ai.PathNode.FoundPath = [];
+
+        if (AppConfiguration.Instance.World.FloorDebug && abuser is Character player)
         {
             player.SendMessage($"Aggro from {Ai.Owner.ObjId}, getting attack path in {Ai.PathNode.FoundPath.Count}/{resList.Count} steps");
             foreach (var v3 in Ai.PathNode.FoundPath)
