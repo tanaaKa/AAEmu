@@ -31,6 +31,7 @@
         "ActabilityRate": 1.0,
         "UsePersistentHouseDoodads": false,
         "PvpHonorRate": 1.0,
+        "ConflictKillRate": 5,
         "TagShareEnabled": false,
 		"GladiatorKillScore": 30,
         "GladiatorAssistScore": 15

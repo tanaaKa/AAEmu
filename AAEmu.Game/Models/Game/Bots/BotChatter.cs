@@ -448,6 +448,15 @@ public class BotChatter(Bot bot)
 
         if (type == ChatType.Whisper)
         {
+            // An answer to a call for a group, that comes before small talk
+            var facts = Slots(character, sender.Name);
+            if (bot.Brain.Outing.Ask(character, sender, message, now, facts) is { } join)
+            {
+                Schedule(now + TimeSpan.FromSeconds(random.Next(2, 5)), ChatType.Whisper, sender.Name, BotChatLines.Pick(BotChatLines.JoinAnswers[join], facts, random));
+                Interlocked.Increment(ref s_saidReplies);
+                return;
+            }
+
             if (Config.ChatAnswerQuestions && BotKnowledge.TryAnswer(sender, message, out var known))
             {
                 Schedule(now + TimeSpan.FromSeconds(random.Next(3, 8)), ChatType.Whisper, sender.Name, known);

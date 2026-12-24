@@ -545,6 +545,26 @@ public static class BotGroups
         if (owner == null || guest == null)
             return;
 
+        var teamId = Invite(leader, guest);
+        member.Send<CSReplyToJoinTeamPacket>(stream =>
+        {
+            stream.Write(teamId);
+            stream.Write(true); // is party
+            stream.Write(owner.Id);
+            stream.Write(false); // is reject
+            stream.Write(guest.Name);
+            stream.Write(false); // is area invite
+        });
+    }
+
+    /// <summary>
+    /// Invites somebody into the party of a bot. A player gets the usual window to accept it.
+    /// </summary>
+    /// <returns>The team they are invited to, 0 while there is none yet</returns>
+    public static uint Invite(Bot leader, Character guest)
+    {
+        var owner = leader.Character;
+
         // Each stream is written in the field order of its packet
         var team = TeamManager.Instance.GetActiveTeamByUnit(owner.Id);
         var teamId = team?.Id ?? 0u;
@@ -557,15 +577,6 @@ public static class BotGroups
             stream.Write(true); // is party
             stream.Write(guest.Name);
         });
-
-        member.Send<CSReplyToJoinTeamPacket>(stream =>
-        {
-            stream.Write(teamId);
-            stream.Write(true); // is party
-            stream.Write(owner.Id);
-            stream.Write(false); // is reject
-            stream.Write(guest.Name);
-            stream.Write(false); // is area invite
-        });
+        return teamId;
     }
 }

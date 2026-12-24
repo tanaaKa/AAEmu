@@ -409,6 +409,15 @@ Blocked until the emulator has them: bounties, castles and sieges, the who list.
 | `BotWorldNews.cs` | Looks at the rifts, the state of the zones, the world bosses and who dies in the open world every three seconds, and has a bot of each side that has a player online talk about it. One thing every 25 to 60 seconds, what happens where a player is comes first, and nothing older than two minutes. |
 | `BotChatter.cs` | Lines that name a zone work now. The name was looked up in a column that does not exist, so bots never used any of those lines. The same went for the zone in answers to "where is" questions. |
 
+### Battles and joining in, written 2026-12-24 (tried offline on the real server code, untested in game)
+
+| File | What it does |
+| --- | --- |
+| `BotBattle.cs` | Two raids meet in a contested zone. `BotBattleGrounds` finds the middle of roads between villages on another thread. `BotBattleSide` says whom a fighter goes for and when a raid is beaten. `BotWarRaid` is what the leader does. The rules are in `BotBattleRules`. |
+| `BotOuting.cs` | Calls battles, lets both sides go to a rift, takes players along who whisper to a bot of the group, and brings bots home that went far away. |
+| `BotTraveller.cs` | A bot that others wait for takes the quickest way. Before, some of them walked for miles because they were in the mood for a carriage. |
+| `CharacterCombat.cs`, `ZoneConflict.cs`, `ZoneManager.cs` | Faults of the emulator. Kills between players were only counted once a zone was in conflict, where they are ignored, so no zone ever got there by kills. Every contested zone was put into conflict at the start of the server, a leftover from testing. |
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |

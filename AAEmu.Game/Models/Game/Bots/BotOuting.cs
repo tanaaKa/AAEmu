@@ -7,6 +7,7 @@ using AAEmu.Game.Models.Game.Faction;
 using AAEmu.Game.Models.Game.NPChar;
 using AAEmu.Game.Models.Game.TowerDefs;
 using AAEmu.Game.Models.Game.Units;
+using AAEmu.Game.Models.StaticValues;
 using Jitter2.LinearMath;
 
 using NLog;
@@ -48,7 +49,7 @@ public abstract class BotOutingTask(Bot bot, int partySize)
 
     private static readonly TimeSpan s_tripInterval = TimeSpan.FromSeconds(15);
 
-    private readonly BotTraveller _traveller = new(bot);
+    private readonly BotTraveller _traveller = new(bot) { IsInHurry = true };
     private DateTime _nextTrip;
     private DateTime _waitSince;
 
@@ -109,13 +110,13 @@ public abstract class BotOutingTask(Bot bot, int partySize)
     protected void StopTravel() => _traveller.Cancel();
 
     /// <summary>
-    /// The leader goes on once everybody is there, alive and well, or when that takes too long
+    /// The leader goes on once everybody is there, alive and well, or when that takes too long. Players who came along are not waited for.
     /// </summary>
     /// <param name="joinBy">Until then somebody who is missing may still be on the way into the party</param>
     protected bool IsPartyReady(Character character, DateTime now, DateTime joinBy)
     {
         var place = character.Transform.World.Position;
-        var members = bot.Party.Members(character);
+        var members = bot.Party.Members(character).FindAll(BotManager.IsBot);
         var isReady = IsRested(character) && members.TrueForAll(member => !member.IsDead && IsRested(member)
             && BotDungeonRules.IsNear(member.Transform.World.Position, place, PartyRange, FloorHeight));
         if (members.Count < partySize - 1 && now < joinBy)
@@ -208,6 +209,52 @@ public static class BotOutingRules
             return false;
         return isTimeUp ? there >= minSize : null;
     }
+
+    private static readonly HashSet<string> s_joinWords = new(StringComparer.Ordinal)
+        { "inv", "invite", "lfg", "group", "raid", "party", "join", "in", "me", "coming", "omw", "sure", "yes", "yep", "ok", "dps", "healer", "tank", "rift", "boss", "war" };
+
+    /// <summary>
+    /// Whether a whisper to a bot that is looking for more people answers its call
+    /// </summary>
+    /// <param name="message">What the player wrote</param>
+    public static bool WantsToJoin(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return false;
+        return message.Contains("+1", StringComparison.Ordinal) || BotChatLines.Words(message).Overlaps(s_joinWords);
+    }
+
+    /// <summary>
+    /// What a player who wants to come along is told
+    /// </summary>
+    /// <param name="takesPlayers">The group has room for players</param>
+    /// <param name="level">Level of the player</param>
+    /// <param name="minLevel">Lowest level that is of use there</param>
+    /// <param name="hasTeam">The player is in a party already</param>
+    /// <param name="isGathering">The group has not set off yet</param>
+    public static BotJoinAnswer AnswerJoin(bool takesPlayers, int level, int minLevel, bool hasTeam, bool isGathering)
+    {
+        if (!takesPlayers)
+            return BotJoinAnswer.Full;
+        if (level < minLevel)
+            return BotJoinAnswer.TooLow;
+        if (hasTeam)
+            return BotJoinAnswer.HasTeam;
+        return isGathering ? BotJoinAnswer.Later : BotJoinAnswer.Now;
+    }
+}
+
+/// <summary>What a player hears who wants to come along with a group of bots</summary>
+public enum BotJoinAnswer
+{
+    /// <summary>The invite comes as soon as the group sets off</summary>
+    Later,
+
+    /// <summary>The invite is on its way</summary>
+    Now,
+    TooLow,
+    HasTeam,
+    Full
 }
 
 /// <summary>
@@ -226,6 +273,19 @@ public sealed class BotOuting(string name, JVector meeting, IEnumerable<Bot> mem
     private readonly object _lock = new();
     private readonly List<Bot> _members = [.. members];
     private readonly HashSet<Bot> _there = [];
+    private readonly List<Character> _guests = [];
+
+    /// <summary>Lowest level of a player who comes along</summary>
+    public int MinLevel { get; init; }
+
+    /// <summary>Whether players can come along</summary>
+    public bool TakesPlayers { get; init; }
+
+    /// <summary>The bots go home once it is over</summary>
+    public bool ReturnsHome { get; init; }
+
+    /// <summary>The raid this is in a battle, null for anything else</summary>
+    public BotBattleSide Side { get; init; }
 
     public string Name => name;
     public JVector Meeting => meeting;
@@ -331,6 +391,51 @@ public sealed class BotOuting(string name, JVector meeting, IEnumerable<Bot> mem
         lock (_lock)
             return _members.Contains(bot);
     }
+
+    public int Count(Func<Bot, bool> predicate)
+    {
+        lock (_lock)
+            return _members.Count(predicate);
+    }
+
+    /// <summary>Where the living members are</summary>
+    public List<JVector> Places()
+    {
+        lock (_lock)
+            return _members.Select(member => member.Character).Where(character => character is { IsDead: false })
+                .Select(character => character.Transform.World.Position).ToList();
+    }
+
+    /// <summary>
+    /// A player wants to come along
+    /// </summary>
+    public BotJoinAnswer Ask(Character player)
+    {
+        lock (_lock)
+        {
+            var answer = BotOutingRules.AnswerJoin(TakesPlayers && Stage != BotOutingStage.Over, player.Level, MinLevel,
+                TeamManager.Instance.GetActiveTeamByUnit(player.Id) != null, Stage == BotOutingStage.Gathering);
+            if (answer is BotJoinAnswer.Later or BotJoinAnswer.Now && !_guests.Contains(player))
+                _guests.Add(player);
+            return answer;
+        }
+    }
+
+    /// <summary>
+    /// The players who asked and wait for an invite now
+    /// </summary>
+    public List<Character> TakeGuests()
+    {
+        lock (_lock)
+        {
+            if (_guests.Count == 0)
+                return [];
+
+            var guests = _guests.ToList();
+            _guests.Clear();
+            return guests;
+        }
+    }
 }
 
 /// <summary>
@@ -350,16 +455,32 @@ public class BotOutingPart(Bot bot)
     /// <summary>A bot that did not end up in the party after this long goes its own way</summary>
     private static readonly TimeSpan s_joinLimit = TimeSpan.FromSeconds(30);
 
-    private readonly BotTraveller _traveller = new(bot);
+    /// <summary>The leader of a raid that still fights waits this long for somebody to revive it</summary>
+    private static readonly TimeSpan s_reviveLimit = TimeSpan.FromMinutes(3);
+
+    /// <summary>A bot that ended up nearer to home than this stays where it is, in meters</summary>
+    private const float NearHome = 2500f;
+
+    private static int s_playersInvited;
+
+    private readonly BotTraveller _traveller = new(bot) { IsInHurry = true };
     private volatile BotOuting _outing;
     private volatile BotOutingTask _task;
     private JVector _spot;
+    private JVector? _cameFrom;
+    private JVector? _homeward;
     private bool _isThere;
     private int _tries;
     private DateTime _nextTry;
 
-    /// <summary>True from the moment the bot agreed to come until it is over</summary>
-    public bool IsBusy => _outing != null;
+    /// <summary>True from the moment the bot agreed to come until it is over and the bot is home again</summary>
+    public bool IsBusy => _outing != null || _homeward.HasValue;
+
+    /// <summary>For /bot info</summary>
+    public static string Diagnostics => $"{s_playersInvited} players invited";
+
+    /// <summary>The raid the bot fights for in a battle, null outside of one</summary>
+    public BotBattleSide Side => _outing?.Side;
 
     /// <summary>True while the bot takes its party along</summary>
     public bool IsLeading => _task != null;
@@ -375,6 +496,8 @@ public class BotOutingPart(Bot bot)
             if (_task is { } task)
                 return task.Status;
             var name = _outing?.Name;
+            if (name == null)
+                return "on the way back home";
             return _isThere ? $"waiting for others to go to {name}" : $"on the way to {name}";
         }
     }
@@ -388,6 +511,8 @@ public class BotOutingPart(Bot bot)
         _isThere = false;
         _tries = 0;
         _nextTry = default;
+        _cameFrom = outing.ReturnsHome ? bot.Character?.Transform.World.Position : null;
+        _homeward = null;
         var angle = Random.Shared.NextSingle() * MathF.Tau;
         var distance = 2f + Random.Shared.NextSingle() * 4f;
         _spot = new JVector(outing.Meeting.X + MathF.Cos(angle) * distance, outing.Meeting.Y + MathF.Sin(angle) * distance, outing.Meeting.Z);
@@ -402,7 +527,7 @@ public class BotOutingPart(Bot bot)
     {
         var outing = _outing;
         if (outing == null)
-            return false;
+            return GoHome(character, now);
 
         switch (outing.Stage)
         {
@@ -422,6 +547,80 @@ public class BotOutingPart(Bot bot)
         }
 
         return _outing != null;
+    }
+
+    /// <summary>
+    /// Takes the bot back to where it was before it went far away
+    /// </summary>
+    /// <returns>True while it is on its way</returns>
+    private bool GoHome(Character character, DateTime now)
+    {
+        if (_homeward is not { } home)
+            return false;
+
+        if (_traveller.IsTravelling)
+        {
+            if (_traveller.Update(character, now))
+                return true;
+        }
+        else if (BotDungeonRules.Flat(character.Transform.World.Position, home) > NearHome && _traveller.TravelTo(character, home, now))
+        {
+            return true;
+        }
+
+        // There, or there is no way back and it settles here
+        _homeward = null;
+        return false;
+    }
+
+    /// <summary>
+    /// A player asks the bot whether they can come along to where it goes
+    /// </summary>
+    /// <param name="facts">What the answer can mention</param>
+    /// <returns>Null when the bot goes nowhere or the player wants something else</returns>
+    public BotJoinAnswer? Ask(Character character, Character player, string message, DateTime now, Dictionary<string, string> facts)
+    {
+        var outing = _outing;
+        if (outing is not { Stage: not BotOutingStage.Over } || !BotOutingRules.WantsToJoin(message)
+            || character.GetRelationStateTo(player) == RelationState.Hostile)
+            return null;
+
+        facts["event"] = outing.Name;
+        facts["level"] = outing.MinLevel.ToString();
+        facts["minutes"] = Math.Max(1, (int)Math.Ceiling((outing.GatherUntil - now).TotalMinutes)).ToString();
+        var zone = ZoneManager.Instance.GetZoneByKey(WorldManager.Instance.GetZoneId(character.ParentWorld?.Template, outing.Meeting.X, outing.Meeting.Y));
+        if (zone != null)
+            facts["zone"] = BotChatter.ZoneName(zone.GroupId);
+        return outing.Ask(player);
+    }
+
+    /// <summary>
+    /// Whether the bot stays down after it died. The leader of a raid waits for a healer as long as the battle goes on.
+    /// </summary>
+    public bool StaysDown(DateTime diedAt, DateTime now)
+    {
+        return IsLeading && now - diedAt < s_reviveLimit && Side is { IsBeaten: false, Battle.Stage: BotBattleStage.Fighting };
+    }
+
+    /// <summary>
+    /// The bot came back at a return point. In a battle that means that it is out of it.
+    /// </summary>
+    public void Released(Character character, DateTime now)
+    {
+        var outing = _outing;
+        if (outing is not { Side: not null, Stage: BotOutingStage.Underway })
+            return;
+
+        BotBattle.CountFallen();
+        if (_task != null)
+        {
+            _task.Stop("lost its leader");
+            Finish(character, outing, now);
+            return;
+        }
+
+        Quit();
+        bot.Social.LeaveGroup(character);
     }
 
     /// <summary>
@@ -476,11 +675,23 @@ public class BotOutingPart(Bot bot)
 
     private void Lead(Character character, BotOuting outing, DateTime now)
     {
+        foreach (var guest in outing.TakeGuests())
+        {
+            if (!guest.IsOnline || TeamManager.Instance.GetActiveTeamByUnit(guest.Id) != null)
+                continue;
+            BotGroups.Invite(bot, guest);
+            Interlocked.Increment(ref s_playersInvited);
+            Logger.Info($"Outing to {outing.Name}: {bot.Name} invites {guest.Name}");
+        }
+
         if (now >= outing.EndsAt)
             _task.Stop("ran out of time");
-        if (_task.Update(character, now))
-            return;
+        if (!_task.Update(character, now))
+            Finish(character, outing, now);
+    }
 
+    private void Finish(Character character, BotOuting outing, DateTime now)
+    {
         var result = _task.Result ?? "done";
         BotOutings.Count(result);
         Logger.Info($"Outing to {outing.Name}: {outing.MemberNames} are back after {(now - outing.StartedAt).TotalMinutes:0} minutes, {result}");
@@ -501,6 +712,8 @@ public class BotOutingPart(Bot bot)
         _outing = null;
         _task = null;
         _isThere = false;
+        _homeward = _cameFrom;
+        _cameFrom = null;
         _traveller.Reset();
     }
 
@@ -510,6 +723,7 @@ public class BotOutingPart(Bot bot)
     public void Reset()
     {
         Quit();
+        _homeward = null;
     }
 }
 
@@ -530,6 +744,12 @@ public sealed record BotOutingPlan(string Name, JVector Meeting, int MinLevel, i
 {
     /// <summary>What else a bot needs to come along</summary>
     public Predicate<Character> MayCome { get; init; } = _ => true;
+
+    /// <summary>Players who answer the call are taken along</summary>
+    public bool TakesPlayers { get; init; } = true;
+
+    /// <summary>The raid the bots are in a battle</summary>
+    public BotBattleSide Side { get; init; }
 }
 
 /// <summary>
@@ -552,10 +772,14 @@ public static class BotOutings
     private static readonly List<BotOuting> s_dungeons = [];
     private static readonly List<BotOuting> s_bosses = [];
     private static readonly List<BotOuting> s_rifts = [];
-    private static readonly Dictionary<uint, DateTime> s_riftCalled = [];
+    private static readonly List<BotOuting> s_raids = [];
+    private static readonly List<BotBattle> s_battles = [];
+    private static readonly Dictionary<(uint Rift, FactionsEnum Side), DateTime> s_riftCalled = [];
     private static DateTime s_nextPass;
     private static DateTime s_nextDungeon;
     private static DateTime s_nextBoss;
+    private static DateTime s_nextBattle;
+    private static uint s_wantedZone;
     private static int s_planned;
     private static int s_calledOff;
     private static readonly Dictionary<string, int> s_results = [];
@@ -570,7 +794,7 @@ public static class BotOutings
             string results;
             lock (s_results)
                 results = string.Concat(s_results.Select(entry => $", {entry.Value} {entry.Key}"));
-            return $"{s_planned} planned, {s_calledOff} called off{results}. {BotDungeonRun.Diagnostics}. {BotBossHunt.Diagnostics}. {BotRiftFight.Diagnostics}";
+            return $"{s_planned} planned, {s_calledOff} called off{results}. {BotDungeonRun.Diagnostics}. {BotBossHunt.Diagnostics}. {BotRiftFight.Diagnostics}. {BotOutingPart.Diagnostics}";
         }
     }
 
@@ -585,21 +809,30 @@ public static class BotOutings
     /// </summary>
     public static void Upkeep(DateTime now)
     {
-        if (now < s_nextPass)
-            return;
-        s_nextPass = now + s_interval;
-
         try
         {
+            // A battle is over within minutes, so it is looked at more often
+            foreach (var battle in s_battles)
+                battle.Update(now);
+
+            if (now < s_nextPass)
+                return;
+            s_nextPass = now + s_interval;
+
             Check(s_dungeons, now);
             Check(s_bosses, now);
             Check(s_rifts, now);
+            Check(s_raids, now);
+            lock (s_battles)
+                s_battles.RemoveAll(battle => battle.Stage == BotBattleStage.Over);
             if (Config.Dungeons && s_dungeons.Count < Config.DungeonRuns && now >= s_nextDungeon)
                 s_nextDungeon = now + (PlanDungeon(now) ? TimeSpan.FromMinutes(Math.Max(1, Config.DungeonRunMinutes)) : s_lookAgain);
             if (s_bosses.Count < Config.BossHunts && now >= s_nextBoss)
                 s_nextBoss = now + (PlanBossHunt(now) ? TimeSpan.FromMinutes(Math.Max(1, Config.BossHuntMinutes)) : s_lookAgain);
             if (s_rifts.Count < Config.RiftGroups)
                 PlanRift(now);
+            if (s_battles.Count < Config.WarRaids && now >= s_nextBattle)
+                s_nextBattle = now + PlanBattle(now);
         }
         catch (Exception e)
         {
@@ -667,9 +900,10 @@ public static class BotOutings
                 Config.DungeonRadius, TimeSpan.FromMinutes(Math.Max(5, Config.DungeonMaxMinutes)), BotChatEvent.OutingCall,
                 (leader, size) => new BotDungeonRun(leader, dungeon, size))
             {
+                TakesPlayers = false,
                 MayCome = character => IndunManager.Instance.CheckEntryAttemptCount(character.Id, dungeon.ZoneGroupId, zone, false)
             };
-            if (Call(plan, FittingBots(plan, free), s_dungeons, now))
+            if (Call(plan, FittingBots(plan, free), s_dungeons, now) != null)
                 return true;
         }
 
@@ -699,7 +933,7 @@ public static class BotOutings
             // The way there is looked up on another thread, the hunt is called on one of the next looks
             if (boss.Meeting == null)
                 boss.FindWay(WorldManager.Instance.MainWorld);
-            else if (Call(plan, fitting, s_bosses, now))
+            else if (Call(plan, fitting, s_bosses, now) != null)
                 return true;
         }
 
@@ -707,16 +941,17 @@ public static class BotOutings
     }
 
     /// <summary>
-    /// Asks bots near a rift that opens soon to come and fight what comes out of it
+    /// Asks bots near a rift that opens soon to come and fight what comes out of it. A rift nobody goes to yet comes first,
+    /// the other side sends a group of its own when there is one to spare.
     /// </summary>
     private static void PlanRift(DateTime now)
     {
         var hour = TimeManager.Instance.GetTime;
         var running = TowerDefManager.Instance.Running;
-        foreach (var site in TowerDefManager.Instance.Sites)
+        foreach (var site in TowerDefManager.Instance.Sites.OrderBy(site => s_riftCalled.Count(call => call.Key.Rift == site.Id && now < call.Value)))
         {
             var openFor = running.FirstOrDefault(rift => rift.Site.Id == site.Id) is { } open ? now - open.StartedAt : (TimeSpan?)null;
-            if (!BotRiftRules.IsTime(TowerDefRules.HoursUntil(hour, site.StartHour), openFor) || now < s_riftCalled.GetValueOrDefault(site.Id))
+            if (!BotRiftRules.IsTime(TowerDefRules.HoursUntil(hour, site.StartHour), openFor))
                 continue;
 
             var places = BotRifts.Places(site).Where(place => !place.IsOutOfReach).ToList();
@@ -731,12 +966,137 @@ public static class BotOutings
             var plan = new BotOutingPlan(site.Title, goal.Meeting.Value, BotRiftRules.MinLevel(site.Level), BotRiftRules.MaxLevel(site.Level), size, minSize,
                 Config.RiftRadius, TimeSpan.FromSeconds(site.MaxSeconds) + s_riftSpare, BotChatEvent.RiftCall,
                 (leader, count) => new BotRiftFight(leader, site, goal, count));
-            if (!Call(plan, FittingBots(plan, FreeBots()), s_rifts, now))
+            foreach (var side in Sides(plan, FreeBots()))
+            {
+                var key = (site.Id, side[0].Character.Faction?.MotherId ?? 0);
+                if (now < s_riftCalled.GetValueOrDefault(key) || Call(plan, side, s_rifts, now) == null)
+                    continue;
+
+                s_riftCalled[key] = now + s_riftAgain;
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Has a game master see a battle in the zone they are in, as soon as there are enough bots for one
+    /// </summary>
+    /// <returns>What comes of it</returns>
+    public static string CallBattle(Character character)
+    {
+        if (Config.WarRaids <= 0)
+            return "Battles are off (Bots.WarRaids in the config)";
+
+        var state = BotWarZone.StateAt(character.Transform.ZoneId, out var zoneGroupId);
+        if (!BotBattleRules.MayMeet(state))
+            return $"There are no battles in a zone that is {(state == null ? "not contested" : "at peace")}";
+
+        if (BotBattleGrounds.Get(WorldManager.Instance.MainWorld, zoneGroupId) is { } grounds)
+        {
+            if (grounds.Count == 0)
+                return $"The bots know no place for a battle in {BotChatter.ZoneName(zoneGroupId)}";
+            var (_, _, _, fighters) = Muster(grounds[0], FreeBots());
+            if (fighters < WarRaidMinSize)
+                return $"Not enough bots are free for a battle here. It takes {WarRaidMinSize} on each side, from level {grounds[0].MinLevel} and of about the same level";
+        }
+
+        s_wantedZone = zoneGroupId;
+        s_nextBattle = default;
+        return $"The next battle is in {BotChatter.ZoneName(zoneGroupId)}, the raids need a few minutes to get there";
+    }
+
+    private static int WarRaidSize => Math.Clamp(Config.WarRaidSize, 2, 25);
+    private static int WarRaidMinSize => Math.Clamp(Config.WarRaidMinSize, 2, WarRaidSize);
+
+    /// <summary>
+    /// Looks who could fight whom at a place
+    /// </summary>
+    /// <returns>The bots of two hostile sides, the lowest level that takes part and how many each side brings, 0 when there is nobody to fight</returns>
+    private static (List<(Bot Bot, Character Character)> First, List<(Bot Bot, Character Character)> Second, int Level, int Fighters) Muster(
+        BotBattleGround ground, List<(Bot Bot, Character Character)> free)
+    {
+        var sides = free.GroupBy(entry => entry.Character.Faction?.MotherId ?? 0).OrderByDescending(side => side.Count()).Select(side => side.ToList()).ToList();
+        var first = sides.FirstOrDefault();
+        var second = first == null ? null : sides.Find(side => side[0].Character.GetRelationStateTo(first[0].Character) == RelationState.Hostile);
+        if (second == null)
+            return (null, null, 0, 0);
+
+        var (level, fighters) = BotBattleRules.PickBand(first.ConvertAll(entry => (int)entry.Character.Level),
+            second.ConvertAll(entry => (int)entry.Character.Level), ground.MinLevel, WarRaidSize);
+        return (first, second, level, fighters);
+    }
+
+    /// <summary>What battles are going on, for /bot info</summary>
+    public static string Battles
+    {
+        get
+        {
+            List<BotBattle> current;
+            lock (s_battles)
+                current = [.. s_battles];
+            var battles = current.Select(battle => $", {battle.Stage.ToString().ToLowerInvariant()} in {BotChatter.ZoneName(battle.Ground.ZoneGroupId)} "
+                + $"at x{battle.Ground.Place.X:0} y{battle.Ground.Place.Y:0} with {battle.First.Standing} against {battle.Second.Standing}");
+            return BotBattle.Diagnostics + string.Concat(battles);
+        }
+    }
+
+    /// <summary>
+    /// Has a raid of each side meet in a contested zone. Zones in open war come first. After them comes the one with the most kills,
+    /// so that one zone heats up until there is war in it.
+    /// </summary>
+    /// <returns>When to look again</returns>
+    private static TimeSpan PlanBattle(DateTime now)
+    {
+        var world = WorldManager.Instance.MainWorld;
+
+        // The zones out at sea never get peace and have no roads
+        var zones = ZoneManager.Instance.GetConflicts()
+            .Where(zone => !zone.Closed && zone.PeaceMin > 0 && BotBattleRules.MayMeet(zone.CurrentZoneState))
+            .OrderByDescending(zone => zone.ZoneGroupId == s_wantedZone)
+            .ThenByDescending(zone => BotBattleRules.IsOpenWar(zone.CurrentZoneState))
+            .ThenByDescending(zone => zone.KillCount)
+            .ThenBy(_ => Random.Shared.Next()).ToList();
+        var free = FreeBots();
+        foreach (var zone in zones)
+        {
+            // Nobody knows the zone yet, it is looked at on another thread
+            if (BotBattleGrounds.Get(world, zone.ZoneGroupId) is not { } grounds)
+                return s_interval;
+            if (grounds.Count == 0)
                 continue;
 
-            s_riftCalled[site.Id] = now + s_riftAgain;
-            return;
+            var ground = grounds[Random.Shared.Next(grounds.Count)];
+            var (first, second, level, fighters) = Muster(ground, free);
+            if (fighters < WarRaidMinSize)
+                continue;
+
+            // Nobody should have to walk through the camp of the others
+            if (Nearest(first, ground.First) + Nearest(second, ground.Second) > Nearest(first, ground.Second) + Nearest(second, ground.First))
+                ground = ground with { First = ground.Second, Second = ground.First };
+
+            var battle = new BotBattle(ground);
+            CallRaid(battle.First, first, level, fighters, now);
+            CallRaid(battle.Second, second, level, fighters, now);
+            lock (s_battles)
+                s_battles.Add(battle);
+            s_wantedZone = 0;
+            return BotBattleRules.Pause(Config.WarRaidMinutes, zones.Exists(other => BotBattleRules.IsOpenWar(other.CurrentZoneState)));
         }
+
+        return s_lookAgain;
+    }
+
+    private static float Nearest(List<(Bot Bot, Character Character)> side, JVector place)
+    {
+        return side.Min(entry => BotDungeonRules.Flat(entry.Character.Transform.World.Position, place));
+    }
+
+    private static void CallRaid(BotBattleSide side, List<(Bot Bot, Character Character)> free, int level, int size, DateTime now)
+    {
+        var length = TimeSpan.FromMinutes(Math.Max(1, Config.WarRaidMaxMinutes) + Math.Max(1, Config.OutingGatherMinutes) + 2);
+        var plan = new BotOutingPlan(BotChatter.ZoneName(side.Battle.Ground.ZoneGroupId), side.Meeting, level, level + BotBattleRules.LevelBand, size, WarRaidMinSize,
+            float.MaxValue, length, BotChatEvent.WarCall, (leader, count) => new BotWarRaid(leader, side, count)) { Side = side };
+        side.Outing = Call(plan, FittingBots(plan, free), s_raids, now);
     }
 
     /// <summary>
@@ -744,28 +1104,42 @@ public static class BotOutings
     /// </summary>
     private static List<(Bot Bot, Character Character)> FittingBots(BotOutingPlan plan, List<(Bot Bot, Character Character)> free)
     {
+        return Sides(plan, free).FirstOrDefault() ?? [];
+    }
+
+    /// <summary>
+    /// The bots that could go somewhere, those of each side on their own and the larger side first
+    /// </summary>
+    private static List<List<(Bot Bot, Character Character)>> Sides(BotOutingPlan plan, List<(Bot Bot, Character Character)> free)
+    {
         return free.Where(entry => entry.Character.Level >= plan.MinLevel && entry.Character.Level <= plan.MaxLevel
                 && entry.Bot.Brain.IsFreeToGo(entry.Character)
                 && BotDungeonRules.Flat(entry.Character.Transform.World.Position, plan.Meeting) <= plan.Radius
                 && IsWelcome(entry.Character, plan.Meeting) && plan.MayCome(entry.Character))
             .GroupBy(entry => entry.Character.Faction?.MotherId ?? 0)
-            .MaxBy(group => group.Count())?.ToList() ?? [];
+            .Select(side => side.ToList()).OrderByDescending(side => side.Count).ToList();
     }
 
     /// <summary>
     /// Has a party of the bots that could go meet for it
     /// </summary>
-    /// <returns>False when there are not enough</returns>
-    private static bool Call(BotOutingPlan plan, List<(Bot Bot, Character Character)> fitting, List<BotOuting> outings, DateTime now)
+    /// <returns>Null when there are not enough</returns>
+    private static BotOuting Call(BotOutingPlan plan, List<(Bot Bot, Character Character)> fitting, List<BotOuting> outings, DateTime now)
     {
         if (fitting.Count < plan.MinSize)
-            return false;
+            return null;
 
         var candidates = fitting.Select(entry => (entry.Bot.Party.Role(entry.Character), (int)entry.Character.Level,
             BotDungeonRules.Flat(entry.Character.Transform.World.Position, plan.Meeting))).ToList();
         var party = BotOutingRules.PickParty(candidates, plan.Size).Select(index => fitting[index]).ToList();
         var outing = new BotOuting(plan.Name, plan.Meeting, party.Select(entry => entry.Bot), plan.MinSize,
-            now + TimeSpan.FromMinutes(Math.Max(1, Config.OutingGatherMinutes)), plan.Length, plan.CreateTask);
+            now + TimeSpan.FromMinutes(Math.Max(1, Config.OutingGatherMinutes)), plan.Length, plan.CreateTask)
+        {
+            MinLevel = plan.MinLevel,
+            TakesPlayers = plan.TakesPlayers,
+            ReturnsHome = plan.Side != null,
+            Side = plan.Side
+        };
         foreach (var entry in party)
             entry.Bot.Brain.Outing.Join(outing);
 
@@ -774,6 +1148,6 @@ public static class BotOutings
         var (leaderBot, leaderCharacter) = party[0];
         leaderBot.Social.Chatter.React(leaderCharacter, plan.Call, plan.Name, 100, ChatType.Ally);
         Logger.Info($"Outing to {plan.Name}: {outing.MemberNames} are asked to come, {fitting.Count} could");
-        return true;
+        return outing;
     }
 }

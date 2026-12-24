@@ -156,9 +156,9 @@ public class ZoneManager(IWorldManager worldManager) : Singleton<ZoneManager>, I
                             _conflicts.Add(zoneGroupId, template);
 
                             // Only do intial setup when the zone isn't closed
-                            if (!template.Closed)
-                                template.SetState(ZoneConflictType
-                                    .Conflict); // Set to Conflict for testing, normally it should start at Tension
+                            // Zones that count kills start at Tension, the others change by time alone and start at Conflict
+                            if (!template.Closed && !template.CountsKills)
+                                template.SetState(ZoneConflictType.Conflict);
                         }
                         else
                             Logger.Warn("ZoneGroupId: {0} doesn't exist for conflict", zoneGroupId);

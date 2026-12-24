@@ -32,6 +32,11 @@ public class ZoneConflict(ZoneGroup owner)
     public uint KillCount { get; protected set; }
 
     /// <summary>
+    /// False for zones that go from conflict to war and back by time alone
+    /// </summary>
+    public bool CountsKills => NumKills.Any(kills => kills != 0);
+
+    /// <summary>
     /// Call this function if a PvP kill happens in a zone
     /// </summary>
     public void AddZoneKill(uint NumberOfKills = 1)

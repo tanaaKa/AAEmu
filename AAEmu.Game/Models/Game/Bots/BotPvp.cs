@@ -262,6 +262,9 @@ public class BotPvp(Bot bot)
         return target is Character other && !character.IsInDuel && SameTeam(character, other);
     }
 
+    /// <summary>How often the bot says something about a fight, in percent. In a battle everybody would talk at once.</summary>
+    private int ChatPercent => bot.Brain.Outing.Side == null ? Config.PvpChatPercent : Config.PvpChatPercent / 8;
+
     /// <summary>
     /// Forgets who the bot was after, for when it dies or leaves the world
     /// </summary>
@@ -389,7 +392,7 @@ public class BotPvp(Bot bot)
                 _defendingObjId = best.ObjId;
                 Interlocked.Increment(ref s_defended);
                 if (best.ObjId != _preyObjId)
-                    Say(AttackedLines, best.Name, Config.PvpChatPercent / 2);
+                    Say(AttackedLines, best.Name, ChatPercent / 2);
             }
 
             return best;
@@ -515,7 +518,7 @@ public class BotPvp(Bot bot)
         if (player.IsDead)
         {
             Interlocked.Increment(ref s_kills);
-            Say(KillLines, player.Name, Config.PvpChatPercent);
+            Say(KillLines, player.Name, ChatPercent);
         }
 
         Reset();
@@ -536,7 +539,7 @@ public class BotPvp(Bot bot)
                     continue;
 
                 Interlocked.Increment(ref s_deaths);
-                Say(DeathLines, player.Name, Config.PvpChatPercent);
+                Say(DeathLines, player.Name, ChatPercent);
                 return;
             }
         }

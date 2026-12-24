@@ -50,7 +50,15 @@ public enum BotChatEvent
 
     /// <summary>Asks others to come to a rift that opens soon</summary>
     RiftCall,
-    RiftDone
+    RiftDone,
+
+    /// <summary>Asks others to come and fight a raid of the other side</summary>
+    WarCall,
+    WarWon,
+    WarLost,
+
+    /// <summary>The raid was there and the other one was not</summary>
+    WarNoShow
 }
 
 /// <summary>
@@ -578,10 +586,60 @@ public static class BotChatLines
             "{name} closed, gg all", "gg", "and it stays closed. until next time", "gg wp everyone", "that was a lot of monsters", "my bags are full, worth it", "nice raid, ty",
             "same time tomorrow?", "we held it!", "ty all, good group", "repair bill says hi", "easy. ok not easy", "who else is out of potions", "grats all"
         ],
+        [BotChatEvent.WarCall] =
+        [
+            "raid forming, whisper me", "LFM pvp raid, {name}", "going to {name} to pick a fight, who is in?", "they have a raid in {name}, we need one too",
+            "pvp in {name}, need healers", "{name} is ours. come help me explain it to them", "who wants some honor? raid to {name}, whisper me",
+            "LFM raid {name}, bring [potions|friends|a spare shield]", "war raid forming, all classes welcome", "need more swords for {name}",
+            "they started it. {name}, now", "raid to {name} in 10, last call", "bored of [boars|turnips|crafting]? come to {name} and hit someone who hits back",
+            "{name} raid, stick together this time please", "forming up for {name}, healers get free compliments"
+        ],
+        [BotChatEvent.WarWon] =
+        [
+            "gg, {name} is ours", "and dont come back", "gg wp", "we held together, for once", "that is how it is done", "good fight all", "grats raid",
+            "somebody tell them the way home", "honor for everyone", "clean win. do not check how often i died", "healers carried, as usual", "{name}, population us",
+            "they had a plan. we had [healers|more healers|no plan at all]"
+        ],
+        [BotChatEvent.WarLost] =
+        [
+            "ok they were better", "gg, we got rolled", "who was healing", "that was a massacre", "we go again", "well fought i guess", "regroup and next time stick together",
+            "i blame the lag", "{name} is theirs for now", "it is just honor, it grows back", "repair bill, here we come", "remind me why we do this"
+        ],
+        [BotChatEvent.WarNoShow] =
+        [
+            "nobody showed up", "they chickened out", "so we win? i guess we win", "all dressed up and no one to fight", "{name} is empty, going home",
+            "easiest win ever", "they must have seen us coming", "that was a nice walk at least"
+        ],
         [BotChatEvent.CloseCall] =
         [
             "that was close", "phew", "ok that was too close", "1 hp and a dream", "never in doubt", "i meant to do that",
             "need a breather", "clutch", "my heart", "calculated", "who needs health anyway", "survived on pure vibes"
+        ]
+    };
+
+    /// <summary>What a bot answers to a player who wants to come along to a rift, a boss or a battle</summary>
+    public static readonly IReadOnlyDictionary<BotJoinAnswer, IReadOnlyList<string>> JoinAnswers = new Dictionary<BotJoinAnswer, IReadOnlyList<string>>
+    {
+        [BotJoinAnswer.Later] =
+        [
+            "sure, we meet in {zone}, inv when we go", "yes! come to {zone}, we go in {minutes} min or so, i will inv", "ok, inv comes when everyone is there. meeting in {zone}",
+            "nice, {minutes} min until we start. head to {zone}", "you are in {name}, get to {zone}, inv in a few"
+        ],
+        [BotJoinAnswer.Now] =
+        [
+            "sure, inv coming, we are in {zone}", "yes, sending inv", "inv on the way {name}, hurry, we started already", "ok, inviting you. we are in {zone}"
+        ],
+        [BotJoinAnswer.TooLow] =
+        [
+            "sorry, you should be {level} for this one", "need at least level {level} there, sorry", "come back at {level}, it would hurt a lot"
+        ],
+        [BotJoinAnswer.HasTeam] =
+        [
+            "leave your party first, then whisper me again", "you are still in a group, i cant inv you", "cant inv, you have a party already"
+        ],
+        [BotJoinAnswer.Full] =
+        [
+            "sorry, we are full", "group is full already, next time", "no spot left, sorry {name}"
         ]
     };
 
@@ -789,7 +847,7 @@ public static class BotChatLines
         return BotChatTopic.None;
     }
 
-    private static HashSet<string> Words(string message)
+    internal static HashSet<string> Words(string message)
     {
         var words = new HashSet<string>(StringComparer.Ordinal);
         var word = new StringBuilder();

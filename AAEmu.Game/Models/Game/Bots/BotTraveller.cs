@@ -110,6 +110,9 @@ public class BotTraveller(Bot bot)
         + $"{s_transferWalks} carriage roads walked, {s_transferRides} rides, {s_recalls} recalls, {s_portals} portals, "
         + $"{s_spellsRefused} teleports refused; map: {BotTravelGraph.Diagnostics}";
 
+    /// <summary>Others wait for the bot, so it takes the quickest way and never a ride for the fun of it</summary>
+    public bool IsInHurry { get; init; }
+
     /// <summary>True from <see cref="TravelTo(JVector)"/> until the bot arrived or gave up</summary>
     public bool IsTravelling => _legs != null;
 
@@ -147,7 +150,7 @@ public class BotTraveller(Bot bot)
         try
         {
             _replanned = false;
-            _wantsRide = Random.Shared.Next(100) < Config.TravelRidePercent;
+            _wantsRide = !IsInHurry && Random.Shared.Next(100) < Config.TravelRidePercent;
             if (!Plan(character, goal, now))
                 return false;
 

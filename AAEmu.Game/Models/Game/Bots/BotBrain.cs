@@ -580,7 +580,7 @@ public class BotBrain(Bot bot)
 
             Step("target check");
             if (_target != null && (!IsValidTarget(character, _target) || BotDeaths.SendHomeIfStray(_target)
-                                    || !_pvp.MayKeep(character, _target)
+                                    || !_pvp.MayKeep(character, _target) || _outing.Side?.MayKeep(character, _target) == false
                                     || (!bot.Arena.InGame && !bot.Orders.MayFight(character))))
             {
                 // A target that died was most likely killed by the bot, its loot is picked up a moment later
@@ -1116,6 +1116,8 @@ public class BotBrain(Bot bot)
             return;
         if (now - _diedAt < TimeSpan.FromSeconds(Config.PartyReviveWaitSeconds) && bot.Party.HasReviver(character, ReviverRange))
             return;
+        if (_outing.StaysDown(_diedAt, now))
+            return;
 
         _diedAt = default;
         if (isInside)
@@ -1133,6 +1135,7 @@ public class BotBrain(Bot bot)
         Logger.Info($"Bot {bot.Name} revived");
 
         Recover(character);
+        _outing.Released(character, now);
 
         var revivePoint = new JVector(portal.X, portal.Y, portal.Z);
         var verdict = _deaths.Revived(now, revivePoint);
@@ -1862,6 +1865,10 @@ public class BotBrain(Bot bot)
         // A leader can tell a bot not to fight, or not to fight far from the leader
         if (!bot.Orders.MayFight(character))
             return null;
+
+        // In a battle between two raids the others come before anything else
+        if (_outing.Side?.FindFoe(character, bot.Social.Leader) is { } foe && IsValidTarget(character, foe))
+            return foe;
 
         // In a party the leader's fight comes first
         var assist = bot.Social.GetAssistTarget();

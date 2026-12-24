@@ -59,6 +59,12 @@ public class WorldConfig
     public double PvpHonorRate { get; set; } = 1.0;
 
     /// <summary>
+    /// How much one kill between players counts for on the way of a zone to its next conflict. The game asks for
+    /// 250 kills in one zone, which takes a full server.
+    /// </summary>
+    public int ConflictKillRate { get; set; } = 1;
+
+    /// <summary>
     /// Server-side Vocation Badge multiplier (on top of buffs)
     /// </summary>
     public double VocationRate { get; set; } = 1.0;

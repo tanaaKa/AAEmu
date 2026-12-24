@@ -210,6 +210,9 @@ public partial class Character
     /// </summary>
     private void AwardPvpHonor(Character killer, Zone victimZone, ZoneConflict conflictData, ZoneConflictType zoneState)
     {
+        // Kills count before a conflict, they are what leads up to it
+        conflictData?.AddZoneKill((uint)Math.Max(0, AppConfiguration.Instance.World.ConflictKillRate));
+
         int soloHonor, killerShareHonor, assistShareHonor;
         switch (zoneState)
         {
@@ -227,9 +230,6 @@ public partial class Character
                 // No honor outside Conflict/War zones
                 return;
         }
-
-        // Register zone kill (drives zone state escalation)
-        conflictData?.AddZoneKill();
 
         var pvpRate = AppConfiguration.Instance.World.PvpHonorRate;
         var assistIds = CollectAssists(killer);

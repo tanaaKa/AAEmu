@@ -782,6 +782,9 @@ public class BotSocial(Bot bot)
         };
     }
 
+    /// <summary>Has the bot leave the party or raid it is in</summary>
+    public void LeaveGroup(Character character) => LeaveTeam(character);
+
     private void LeaveTeam(Character character)
     {
         var team = TeamManager.Instance.GetActiveTeamByUnit(character.Id);

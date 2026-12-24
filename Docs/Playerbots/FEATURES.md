@@ -2,7 +2,7 @@
 
 What the server-side player bots can do, as of 2026-12-24.
 
-Items marked **verified** were tried on a running server. Items marked **untested** build and pass their unit tests but have not been tried in game yet. The dungeons, boss hunts, rifts, wagons, sport fishing and ships were also played through by bots in a test program that runs the real server code and maps without a client or a database.
+Items marked **verified** were tried on a running server. Items marked **untested** build and pass their unit tests but have not been tried in game yet. The dungeons, boss hunts, rifts, wagons, sport fishing, ships and battles were also played through by bots in a test program that runs the real server code and maps without a client or a database.
 
 ## Foundation (verified)
 
@@ -88,7 +88,11 @@ A group of bots that fit together, a tank and healers first, meets, travels to t
 
 - **Dungeons** (`Dungeons`, `DungeonRuns`, `DungeonRunMinutes`, `DungeonMaxMinutes`, `DungeonMaxDeaths`, `DungeonRadius`). Five bots enter a dungeon through its portal like players and clear it up to its boss. They know Palace Cellar and Sharpwind Mines (level 20 to 30), Hadir Farm (45 to 50) and Howling Abyss (46 to 50).
 - **World bosses** (`BossHunts`, `BossHuntMinutes`, `BossMaxMinutes`, `BossMaxDeaths`, `BossRadius`). A raid goes after a boss of the open world. A boss they kill stays away for hours, for players too. `BossHunts` 0 turns the hunts off.
-- **Rifts** (`RiftGroups`, `RiftMaxDeaths`, `RiftRadius`). Raids go to a rift that is about to open and fight its waves. They win some and lose the harder ones. `RiftGroups` 0 keeps bots away.
+- **Rifts** (`RiftGroups`, `RiftMaxDeaths`, `RiftRadius`). Raids go to a rift that is about to open and fight its waves. They win some and lose the harder ones. Two groups go at a time, since the Crimson Rift opens in two zones at once. With a higher `RiftGroups` the other side sends a raid as well, and 0 keeps bots away.
+- **Battles** (`WarRaids`, `WarRaidMinutes`, `WarRaidSize`, `WarRaidMinSize`, `WarRaidMaxMinutes`). A raid of each side meets on a road in a contested zone and fights until one of them is down to a third. Bots from the other continent come by portal and go home afterwards. A bot that falls and is not revived is out of it. Zones in open war come first, then the one with the most kills, and nobody fights in a zone at peace. It takes `WarRaidMinSize` free bots on each side at the level of the zone, which is 30 or more. `WarRaids` 0 turns battles off.
+- Raids leave other players alone unless those join the enemy raid, attack first, or `Pvp` is on. An area spell can still hit somebody who stands in the middle.
+- **Players can come along** to rifts, world bosses and battles. Whisper "inv" or "can i join" to a bot that calls for one. It says where the group meets and sends an invite when it sets off, or at once when it is under way.
+- `/bot battle` makes the next battle happen in the zone you are in, and `/bot info warzones` shows where one is going on. `/zonestate 6` puts your zone at war.
 - Rifts are new on the server itself and open for players as well, at their time of the game day (`World.TowerDefEvents`, `World.TowerDefMonstersPerPlace`). `/towerdef list`, `/towerdef open <id>` and `/towerdef close <id>` control them. The goals shown by the original client are off, since nobody tried those packets yet (`World.TowerDefPackets`).
 
 ## Chat (untested)
@@ -167,6 +171,7 @@ A group of bots that fit together, a tank and healers first, meets, travels to t
 - **Trial chat**: faction chat goes off at every stage of a trial. `TrialChatPercent` of the faction's bots, at most `TrialChatMaxLines` per stage, shout things like "GUILTY", "free <name>" and remarks about the jail time, spread over most of a minute. The bot on trial complains about its arrest, its sentence, its time in jail (every `JailChatMinutes`) and its release, and jurors remark on their vote (`TrialChat`, `TrialChatOwnPercent`).
 - **Theft**: `ThiefPercent` of bots also harvest what others planted on open ground, which leaves footprints. They only rob other bots unless `ThievesRobPlayers` is on.
 - **War zones**: when the zone a bot is in goes to war, `WarZoneLeavePercent` of the bots that do not fight players walk to the nearest place of their level outside the war. Bots that fight players, and bots above level `WarZoneStayAboveLevel`, stay (`WarZones`). Honor for kills and the honor lost on a death in a war zone are the game's own rules and apply to bots as they are.
+- **Kills lead to war**. Kills between players count in contested zones now and push them from tension towards a conflict, a war and then peace. `World.ConflictKillRate` says how much one kill counts for. The game asks for 250 kills in one zone, with 5 it takes about 50. Contested zones start at tension after a server start, before they all went to war at once.
 
 ## Expeditions and families (untested)
 
@@ -187,7 +192,7 @@ A group of bots that fit together, a tank and healers first, meets, travels to t
 ## Admin tools
 
 - `/bot list`: every bot and what it is doing.
-- `/bot info`: counters (in several messages) for routes, quests, gathering, gear, skills, chat, auctions, mounts, gliders, flee, PvP, pack runs, deaths, parties, tactics, travel, errands, farming, levels, expeditions, population and tick cost.
+- `/bot info`: counters (in several messages) for routes, quests, gathering, gear, skills, chat, auctions, mounts, gliders, flee, PvP, battles, pack runs, deaths, parties, tactics, travel, errands, farming, levels, expeditions, population and tick cost.
 - `/bot info <name>`: everything about one bot.
 - `/bot info server`: how long the server loops take, their worst pass of the last minute, and what they waited for (untested).
 - `/bot login`, `logout`, `here`, `follow`, `goto`, `stop`, `attack`, `grind`.

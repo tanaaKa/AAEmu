@@ -20,7 +20,7 @@ public class BotCmd : ICommand
 
     public string GetCommandLineHelp()
     {
-        return "<add||populate||seed||remove||login||logout||here||follow||goto||stop||attack||grind||list||info> [name] [ability]";
+        return "<add||populate||seed||remove||login||logout||here||follow||goto||stop||attack||grind||battle||list||info> [name] [ability]";
     }
 
     public string GetCommandHelpText()
@@ -33,6 +33,7 @@ public class BotCmd : ICommand
                "here <name> moves an online bot to you. list shows every bot, info shows how the bots are doing, info <topic> the counters of one part (info all for every part), info <name> everything about one bot.\n" +
                "follow <name||all> makes a bot walk after you, goto <name||all> makes it walk to where you stand now, stop <name||all> makes it stand still.\n" +
                "attack <name||all> makes a bot fight your target, grind <name||all> [on||off] makes it hunt hostile NPCs around it. stop ends both.\n" +
+               "battle has a raid of bots from each side meet in the contested zone you are in.\n" +
                "Examples:\n" +
                CommandManager.CommandPrefix + CommandNames[0] + " add Tester Fight\n" +
                CommandManager.CommandPrefix + CommandNames[0] + " logout all";
@@ -53,6 +54,12 @@ public class BotCmd : ICommand
         if (action == "list")
         {
             List(manager, messageOutput);
+            return;
+        }
+
+        if (action == "battle")
+        {
+            CommandManager.SendNormalText(this, messageOutput, BotOutings.CallBattle(character));
             return;
         }
 
@@ -357,7 +364,7 @@ public class BotCmd : ICommand
         ("arena", "Arena", () => BotArena.Diagnostics),
         ("dungeons", "Dungeons", () => $"{BotDungeon.Diagnostics}. {BotOutings.Diagnostics}"),
         ("justice", "Justice", () => BotJustice.Diagnostics),
-        ("warzones", "War zones", () => BotWarZone.Diagnostics),
+        ("warzones", "War zones", () => $"{BotWarZone.Diagnostics}. {BotOutings.Battles}"),
         ("character", "Character", () => $"{BotGrowth.Diagnostics}, {BotErrands.Songs} songs played, {BotChair.Sat} times on a chair"),
         ("levels", "Levels", () => $"{BotLeveler.Diagnostics}. {BotPopulationRules.Diagnostics}"),
     ];

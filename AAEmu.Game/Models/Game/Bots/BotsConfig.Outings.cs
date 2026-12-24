@@ -59,9 +59,10 @@
         public float BossRadius { get; set; } = 4000f;
 
         /// <summary>
-        /// How many groups of bots go to rifts at a time, 0 for none. The rifts themselves open with TowerDefEvents in the world settings.
+        /// How many groups of bots go to rifts at a time, 0 for none. The Crimson Rift opens in two zones at once. With more groups than
+        /// open rifts the other side sends one as well. The rifts themselves open with TowerDefEvents in the world settings.
         /// </summary>
-        public int RiftGroups { get; set; } = 1;
+        public int RiftGroups { get; set; } = 2;
 
         /// <summary>
         /// A group of bots gives a rift up once its leader has died this often
@@ -72,6 +73,32 @@
         /// Only bots this near to a rift are asked to come along, in meters
         /// </summary>
         public float RiftRadius { get; set; } = 5000f;
+
+        /// <summary>
+        /// How many battles between a raid of each side go on at a time, 0 for none, see <see cref="BotBattle"/>.
+        /// Players outside of the two raids are only attacked first with <see cref="Pvp"/> on.
+        /// </summary>
+        public int WarRaids { get; set; } = 1;
+
+        /// <summary>
+        /// Shortest time between the start of two battles, in minutes. While a zone is in conflict or at war it is half as long.
+        /// </summary>
+        public int WarRaidMinutes { get; set; } = 30;
+
+        /// <summary>
+        /// Bots in each raid of a battle
+        /// </summary>
+        public int WarRaidSize { get; set; } = 10;
+
+        /// <summary>
+        /// With fewer bots than this on one side there is no battle
+        /// </summary>
+        public int WarRaidMinSize { get; set; } = 5;
+
+        /// <summary>
+        /// A battle nobody has won ends after this long, in minutes
+        /// </summary>
+        public int WarRaidMaxMinutes { get; set; } = 10;
 
         /// <summary>
         /// Bots that go somewhere together have this long to get to the place where they meet, in minutes
