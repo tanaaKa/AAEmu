@@ -11,7 +11,9 @@ using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Items.Actions;
 using AAEmu.Game.Models.Game.Skills.Buffs;
 using AAEmu.Game.Models.Game.Units;
+using AAEmu.Game.Models.Game.Units.Static;
 using AAEmu.Game.Models.Game.World;
+using AAEmu.Game.Models.Tasks.Mate;
 
 using NLog;
 
@@ -26,6 +28,9 @@ public class MateManager(WorldInstance parentWorldInstance)
     private readonly object _activeMatesLock = new();
 
     private static readonly TimeSpan s_idReuseDelay = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long the owner's client gets to learn about its pet before the pet appears</summary>
+    private static readonly TimeSpan s_spawnDelay = TimeSpan.FromMilliseconds(50);
 
     /// <summary>
     /// Frees the ids of a pet that is gone after a while. Freed at once, the next pet called gets the same object id,
@@ -282,10 +287,34 @@ public class MateManager(WorldInstance parentWorldInstance)
 
         owner.SendPacket(new SCItemTaskSuccessPacket(ItemTaskType.UpdateSummonMateItem, [new ItemUpdate(item)], [])); // TODO - maybe update details
         owner.SendPacket(new SCMateSpawnedPacket(mate));
-        Thread.Sleep(50);
-        mate.Spawn();
 
-        Logger.Debug($"Mount spawned. ownerObjId: {owner.ObjId}, tlId: {mate.TlId}, mateObjId: {mate.ObjId}");
+        // A task shows the pet a moment later, waiting here held up everything else the calling thread had to do
+        TaskManager.Instance.Schedule(new DelayedMateSpawnTask(this, mate), s_spawnDelay);
+    }
+
+    /// <summary>
+    /// Shows a pet that was called a moment ago, unless it was sent away meanwhile
+    /// </summary>
+    /// <param name="mate"></param>
+    public void SpawnCalledMate(Mate mate)
+    {
+        if (!IsActive(mate))
+            return;
+
+        mate.Spawn();
+        mate.PostUpdateCurrentHp(mate, 0, mate.Hp, KillReason.Unknown);
+
+        // Sent away at the very moment it appeared
+        if (!IsActive(mate))
+            mate.Delete();
+
+        Logger.Debug($"Mount spawned. ownerObjId: {mate.OwnerObjId}, tlId: {mate.TlId}, mateObjId: {mate.ObjId}");
+    }
+
+    private bool IsActive(Mate mate)
+    {
+        lock (_activeMatesLock)
+            return _activeMates.TryGetValue(mate.OwnerId, out var activeMateList) && activeMateList.Contains(mate);
     }
 
     /// <summary>

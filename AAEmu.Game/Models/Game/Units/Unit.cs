@@ -69,9 +69,11 @@ public class Unit : BaseUnit, IUnit
     {
         get
         {
-            if (MaxHp <= 0)
+            // Read once, for characters and NPCs a formula runs every time
+            var maxHp = MaxHp;
+            if (maxHp <= 0)
                 return 0;
-            return Math.Clamp((int)Math.Ceiling(Hp * 100f / MaxHp), 0, 100);
+            return Math.Clamp((int)Math.Ceiling(Hp * 100f / maxHp), 0, 100);
         }
     }
 

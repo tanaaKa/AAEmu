@@ -180,7 +180,7 @@ public class BotConsumables(Bot bot)
         try
         {
             var health = character.Hpp;
-            var mana = character.MaxMp > 0 ? (int)(character.Mp * 100L / character.MaxMp) : 100;
+            var mana = BotBrain.ManaPercent(character);
 
             if (WantsPotion(true, fighting, health, Config.PotionBelowPercent) && Use(character, now, BotConsumableKind.HealthPotion))
                 return false;

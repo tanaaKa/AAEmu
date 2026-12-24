@@ -443,9 +443,12 @@ public class BotFlee(Bot bot)
             return false;
         _nextCheck = now + s_checkInterval;
 
+        if (target == null && !character.IsInBattle)
+            return false;
+
         // A bot that is not hurt never runs, which saves looking around for most of them
         var health = character.Hpp;
-        if (health >= 95 || (target == null && !character.IsInBattle))
+        if (health >= 95)
             return false;
 
         Interlocked.Increment(ref s_checks);
@@ -454,7 +457,7 @@ public class BotFlee(Bot bot)
             return false;
 
         var enemy = target is { IsDead: false } ? target : worst;
-        var mana = character.MaxMp > 0 ? (int)(character.Mp * 100L / character.MaxMp) : 100;
+        var mana = BotBrain.ManaPercent(character);
         var limits = new BotFleeLimits(Config.FleeHealthPercent, Config.FleeMaxAttackers, Config.FleeLevelGap);
         var inParty = bot.Social.Leader != null;
         if (!ShouldFlee(health, mana, _attackers, enemy?.Hpp ?? 100, (enemy?.Level ?? character.Level) - character.Level,

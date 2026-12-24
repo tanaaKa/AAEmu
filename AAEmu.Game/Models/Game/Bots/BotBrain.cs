@@ -333,14 +333,19 @@ public class BotBrain(Bot bot)
     }
 
     /// <summary>
-    /// Puts a bot that stands outside the map back at its starting place, where no step would ever be allowed again
-    /// </summary>
-    /// <summary>
     /// Takes the bot off a mount that is no longer in the world
     /// </summary>
     internal void DismountLostMount(Character character)
     {
         _rider.Dismount(character);
+    }
+
+    /// <summary>
+    /// Takes the bot off its mount where it has to swim on
+    /// </summary>
+    internal void LeaveMountAtShore(Character character)
+    {
+        _rider.LeaveAtShore(character);
     }
 
     /// <summary>The game is given this long to be answered by whatever teleported the bot</summary>
@@ -429,12 +434,14 @@ public class BotBrain(Bot bot)
             var now = DateTime.UtcNow;
             if (character.IsDead)
             {
+                Step("death");
                 HandleDeath(character, now);
                 return;
             }
 
             _diedAt = default;
 
+            Step("safety");
             if (RescueFromOutside(character))
                 return;
 
@@ -586,20 +593,21 @@ public class BotBrain(Bot bot)
             return;
 
         var remaining = bot.Mover.RemainingDistance(character);
-        var manaPercent = character.MaxMp > 0 ? character.Mp * 100L / character.MaxMp : 0;
 
         // A flight is short and the bot may be low on mana, neither stops a bot that runs for its life
         var fleeing = _flee.IsFleeing;
         if (character.Buffs.CheckBuff((uint)BuffConstants.Dash))
         {
-            if (!fleeing && (remaining < SprintStopDistance || manaPercent < Config.SprintStopManaPercent || _gatherer.IsBusy || character.IsRiding))
+            if (!fleeing && (remaining < SprintStopDistance || _gatherer.IsBusy || character.IsRiding || ManaPercent(character, 0) < Config.SprintStopManaPercent))
                 StopSprint(character);
             return;
         }
 
-        if (character.IsRiding || (!fleeing && (remaining < Config.SprintMinDistance || manaPercent < Config.SprintStartManaPercent)))
+        if (character.IsRiding || _gatherer.IsBusy || now < _nextSprintTry || character.SkillTask != null)
             return;
-        if ((!fleeing && _resting) || _gatherer.IsBusy || now < _nextSprintTry || character.SkillTask != null)
+
+        // The mana comes last because it takes the most work
+        if (!fleeing && (_resting || remaining < Config.SprintMinDistance || ManaPercent(character, 0) < Config.SprintStartManaPercent))
             return;
 
         var template = SprintSkill();
@@ -975,13 +983,21 @@ public class BotBrain(Bot bot)
     /// </summary>
     private void UpdateResting(Character character)
     {
-        var health = character.Hpp;
-        var mana = character.MaxMp > 0 ? character.Mp * 100 / character.MaxMp : 100;
-
         if (_resting)
-            _resting = health < Config.RestUntilPercent || mana < Config.RestUntilPercent;
+            _resting = character.Hpp < Config.RestUntilPercent || ManaPercent(character) < Config.RestUntilPercent;
         else
-            _resting = health < Config.RestBelowPercent;
+            _resting = character.Hpp < Config.RestBelowPercent;
+    }
+
+    /// <summary>
+    /// The mana of a character in percent. Every read of the maximum runs a formula over all its gear and buffs.
+    /// </summary>
+    /// <param name="character">The character to look at</param>
+    /// <param name="whenNone">The answer for a character without any mana</param>
+    internal static int ManaPercent(Character character, int whenNone = 100)
+    {
+        var maxMp = character.MaxMp;
+        return maxMp > 0 ? (int)(character.Mp * 100L / maxMp) : whenNone;
     }
 
     /// <summary>
@@ -1270,7 +1286,7 @@ public class BotBrain(Bot bot)
 
         RefreshKit(character);
         SkillCastTarget self = null;
-        var manaPercent = character.MaxMp > 0 ? (int)(character.Mp * 100L / character.MaxMp) : 0;
+        var manaPercent = ManaPercent(character, 0);
 
         // Without an enemy only the skills that help the party are looked at
         var fighting = castTarget != null;

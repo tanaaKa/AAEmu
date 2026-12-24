@@ -42,6 +42,9 @@ public class PortalManager(ILocalizationManager localizationManager, IWorldManag
     private Dictionary<uint, OpenPortalReagents> _openPortalOutlandReagents;
     private Dictionary<uint, DistrictReturnPoints> _districtReturnPoints;
 
+    /// <summary>The factions each return point belongs to, every revive needs them for all points</summary>
+    private ILookup<uint, FactionsEnum> _returnPointFactions;
+
     public List<Portal> GetRecallBySubZoneId(uint subZoneId)
     {
         return _recalls != null && _recalls.TryGetValue(subZoneId, out var recall)
@@ -302,6 +305,8 @@ public class PortalManager(ILocalizationManager localizationManager, IWorldManag
                 }
             }
         }
+
+        _returnPointFactions = _districtReturnPoints.Values.ToLookup(d => d.ReturnPointId, d => d.FactionId);
         Logger.Info("Loaded Portal Info");
         #endregion
     }
@@ -493,14 +498,10 @@ public class PortalManager(ILocalizationManager localizationManager, IWorldManag
         foreach (var (_, value) in _respawns)
         {
             // Check against district specific faction respawns
-            var districts = _districtReturnPoints.Values.Where(d => d.ReturnPointId == value.Id).ToList();
-            if (districts.Count > 0)
+            var factions = _returnPointFactions[value.Id];
+            if (factions.Any() && !factions.Contains(character.Faction.MotherId) && !factions.Contains(character.Faction.Id))
             {
-                var factions = districts.Select(d => d.FactionId).Distinct().ToList();
-                if (factions.Count > 0 && !factions.Contains(character.Faction.MotherId) && !factions.Contains(character.Faction.Id))
-                {
-                    continue;
-                }
+                continue;
             }
 
             // Check if it's a closed zone (for non-admins)

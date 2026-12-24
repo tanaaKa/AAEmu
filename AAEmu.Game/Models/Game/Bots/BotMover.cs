@@ -459,7 +459,7 @@ public class BotMover(Bot bot)
                 {
                     // A mount is left at the shore, the bot goes on swimming on the next tick
                     Halt(character);
-                    bot.Brain.DismountLostMount(character);
+                    bot.Brain.LeaveMountAtShore(character);
                     _mount = null;
                     return;
                 }

@@ -1,4 +1,5 @@
-﻿using System.Drawing;
+﻿using System.Collections.Concurrent;
+using System.Drawing;
 using System.Numerics;
 
 using AAEmu.Commons.Utils;
@@ -55,8 +56,8 @@ public class HousingManager(
     private const int MaxHeavyTaxCounted = 10; // Maximum number of heavy tax buildings to take into account for tax calculation
     private const int HoursForFailedTaxToReturnHouse = 22;
     private const double CopperPerCertificate = 1000000.0; // For older versions of AA, 1 sale certificate / 100g
-    private Dictionary<uint, House> _houses = [];
-    private Dictionary<ushort, House> _housesTl = []; // TODO or so mb tlId is id in the active zone? or type of house
+    private ConcurrentDictionary<uint, House> _houses = [];
+    private ConcurrentDictionary<ushort, House> _housesTl = []; // TODO or so mb tlId is id in the active zone? or type of house
     private List<uint> _removedHousings = [];
     private bool _isCheckingTaxTiming;
 
@@ -197,8 +198,8 @@ public class HousingManager(
                         house.SellToPlayerId = reader.GetUInt32("sell_to");
                         house.SellPrice = reader.GetUInt32("sell_price");
                         house.AllowRecover = reader.GetBoolean("allow_recover");
-                        _houses.Add(house.Id, house);
-                        _housesTl.Add(house.TlId, house);
+                        _houses.TryAdd(house.Id, house);
+                        _housesTl.TryAdd(house.TlId, house);
 
                         // Manually placed houses (or after upgrading MySQL), will get 2 weeks for free as to not immediately trigger them into demolition
                         if (house.PlaceDate == house.ProtectionEndDate)
@@ -603,8 +604,8 @@ public class HousingManager(
         house.AllowRecover = true;
         house.PlaceDate = DateTime.UtcNow;
         house.ProtectionEndDate = DateTime.UtcNow.AddDays(AppConfiguration.Instance.World.DaysForTaxPayment);
-        _houses.Add(house.Id, house);
-        _housesTl.Add(house.TlId, house);
+        _houses.TryAdd(house.Id, house);
+        _housesTl.TryAdd(house.TlId, house);
         connection.ActiveChar.SendPacket(new SCMyHousePacket(house));
         house.Spawn();
         UpdateTaxInfo(house);
@@ -717,8 +718,8 @@ public class HousingManager(
     {
         // Remove house from housing tables
         _removedHousings.Add(house.Id);
-        _houses.Remove(house.Id);
-        _housesTl.Remove(house.TlId);
+        _houses.TryRemove(house.Id, out _);
+        _housesTl.TryRemove(house.TlId, out _);
         housingTldManager.ReleaseId(house.TlId);
         housingIdManager.ReleaseId(house.Id);
         // TODO: not sure how to handle this, just instant delete it for now

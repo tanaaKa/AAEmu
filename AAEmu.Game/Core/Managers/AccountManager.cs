@@ -16,12 +16,64 @@ public class AccountManager(ITickManager tickManager, ITimedRewardsManager timed
 {
     private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
 
+    /// <summary>How often changed labor and divine clocks are written to the database</summary>
+    private static readonly TimeSpan s_saveInterval = TimeSpan.FromSeconds(30);
+
     private readonly ConcurrentDictionary<uint, GameConnection> _accounts = new();
     private readonly Dictionary<uint, object> _locks = [];
+    private readonly PendingAccountValues _pending = new();
+    private readonly object _saveLock = new();
 
     public void Initialize()
     {
-        tickManager.OnTick.Subscribe(RemoveDeadConnections, TimeSpan.FromSeconds(30));
+        var onTick = tickManager.OnTick;
+        onTick.Subscribe(RemoveDeadConnections, TimeSpan.FromSeconds(30));
+        onTick.Subscribe(_ => SaveChanges(), s_saveInterval, true);
+    }
+
+    /// <summary>
+    /// Writes the labor and divine clocks that changed since the last time, all in one transaction
+    /// </summary>
+    public void SaveChanges()
+    {
+        lock (_saveLock)
+        {
+            var changes = _pending.TakeChanges();
+            try
+            {
+                if (changes.Count > 0)
+                    WriteChanges(changes);
+                _pending.ForgetUnused(Contains);
+            }
+            catch (Exception e)
+            {
+                _pending.PutBack(changes);
+                Logger.Error($"{e.Message}\n{e.StackTrace}");
+            }
+        }
+    }
+
+    private static void WriteChanges(List<AccountChange> changes)
+    {
+        using var connection = MySQL.CreateConnection();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE accounts SET labor = COALESCE(@labor, labor), last_labor_tick = COALESCE(@last_labor_tick, last_labor_tick), " +
+                              "divine_clock_time = COALESCE(@divine_clock_time, divine_clock_time), divine_clock_taken = COALESCE(@divine_clock_taken, divine_clock_taken) " +
+                              "WHERE account_id = @account_id";
+        foreach (var change in changes)
+        {
+            command.Parameters.Clear();
+            command.Parameters.AddWithValue("@account_id", change.AccountId);
+            command.Parameters.AddWithValue("@labor", change.Labor);
+            command.Parameters.AddWithValue("@last_labor_tick", change.LastLaborTick);
+            command.Parameters.AddWithValue("@divine_clock_time", change.DivineClockTime);
+            command.Parameters.AddWithValue("@divine_clock_taken", change.DivineClockTaken);
+            command.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
     }
 
     public void Add(GameConnection connection)
@@ -85,6 +137,7 @@ public class AccountManager(ITickManager tickManager, ITimedRewardsManager timed
                 res.LastLaborTick = reader.GetDateTime("last_labor_tick");
                 res.LastCreditsTick = reader.GetDateTime("last_credits_tick");
                 res.LastLoyaltyTick = reader.GetDateTime("last_loyalty_tick");
+                _pending.ApplyTo(accountId, ref res);
                 return res;
             }
 
@@ -214,34 +267,14 @@ public class AccountManager(ITickManager tickManager, ITimedRewardsManager timed
         }
     }
 
+    /// <summary>
+    /// Sets the labor of an account, <see cref="SaveChanges"/> writes it to the database a little later
+    /// </summary>
+    /// <param name="accountId"></param>
+    /// <param name="laborPower"></param>
     public void UpdateLabor(uint accountId, short laborPower)
     {
-        object accLock;
-        lock (_locks)
-        {
-            if (!_locks.TryGetValue(accountId, out accLock))
-            {
-                accLock = new object();
-                _locks.Add(accountId, accLock);
-            }
-        }
-        lock (accLock)
-        {
-            try
-            {
-                using var connection = MySQL.CreateConnection();
-                using var command = connection.CreateCommand();
-                command.CommandText = "UPDATE accounts SET labor = @labor WHERE account_id = @account_id";
-                command.Parameters.AddWithValue("@account_id", accountId);
-                command.Parameters.AddWithValue("@labor", laborPower);
-                command.Prepare();
-                command.ExecuteNonQuery();
-            }
-            catch (Exception e)
-            {
-                Logger.Error($"{e.Message}\n{e.StackTrace}");
-            }
-        }
+        _pending.SetLabor(accountId, laborPower);
     }
 
     /// <summary>
@@ -287,7 +320,7 @@ public class AccountManager(ITickManager tickManager, ITimedRewardsManager timed
     }
 
     /// <summary>
-    /// Updates tick timer in DB, do not set more than one flag at a time
+    /// Updates tick timer in DB, do not set more than one flag at a time. The one for labor is written together with the labor.
     /// </summary>
     /// <param name="accountId"></param>
     /// <param name="newTime"></param>
@@ -296,6 +329,12 @@ public class AccountManager(ITickManager tickManager, ITimedRewardsManager timed
     /// <param name="updateLoyalty"></param>
     public void UpdateTickTimes(uint accountId, DateTime newTime, bool updateLabor, bool updateCredits, bool updateLoyalty)
     {
+        if (updateLabor && !updateCredits && !updateLoyalty)
+        {
+            _pending.SetLastLaborTick(accountId, newTime);
+            return;
+        }
+
         object accLock;
         lock (_locks)
         {
@@ -313,8 +352,6 @@ public class AccountManager(ITickManager tickManager, ITimedRewardsManager timed
                 using var connection = MySQL.CreateConnection();
                 using var command = connection.CreateCommand();
                 var updateFieldName = "error";
-                if (updateLabor)
-                    updateFieldName = "last_labor_tick";
                 if (updateCredits)
                     updateFieldName = "last_credits_tick";
                 if (updateLoyalty)
@@ -333,40 +370,14 @@ public class AccountManager(ITickManager tickManager, ITimedRewardsManager timed
     }
 
     /// <summary>
-    /// Updates the divine_clock_time and divine_clock_taken values for given account
+    /// Updates the divine_clock_time and divine_clock_taken values for given account, <see cref="SaveChanges"/> writes them to the database a little later
     /// </summary>
     /// <param name="accountId"></param>
     /// <param name="timeElapsed"></param>
     /// <param name="timesTaken"></param>
     public void UpdateDivineClock(uint accountId, uint timeElapsed, uint timesTaken)
     {
-        object accLock;
-        lock (_locks)
-        {
-            if (!_locks.TryGetValue(accountId, out accLock))
-            {
-                accLock = new object();
-                _locks.Add(accountId, accLock);
-            }
-        }
-        lock (accLock)
-        {
-            try
-            {
-                using var connection = MySQL.CreateConnection();
-                using var command = connection.CreateCommand();
-                command.CommandText = "UPDATE accounts SET divine_clock_time = @divine_clock_time , divine_clock_taken = @divine_clock_taken WHERE account_id = @account_id";
-                command.Parameters.AddWithValue("@account_id", accountId);
-                command.Parameters.AddWithValue("@divine_clock_time", timeElapsed);
-                command.Parameters.AddWithValue("@divine_clock_taken", timesTaken);
-                command.Prepare();
-                command.ExecuteNonQuery();
-            }
-            catch (Exception e)
-            {
-                Logger.Error($"{e.Message}\n{e.StackTrace}");
-            }
-        }
+        _pending.SetDivineClock(accountId, timeElapsed, timesTaken);
     }
 
     /// <summary>
@@ -376,6 +387,9 @@ public class AccountManager(ITickManager tickManager, ITimedRewardsManager timed
     /// <returns></returns>
     public (uint, uint) GetDivineClock(uint accountId)
     {
+        if (_pending.DivineClock(accountId) is { } known)
+            return known;
+
         var timeElapsed = 0u;
         var timesTaken = 0u;
         object accLock;
@@ -401,6 +415,7 @@ public class AccountManager(ITickManager tickManager, ITimedRewardsManager timed
                 {
                     timeElapsed = reader.GetUInt32("divine_clock_time");
                     timesTaken = reader.GetUInt32("divine_clock_taken");
+                    (timeElapsed, timesTaken) = _pending.RememberDivineClock(accountId, timeElapsed, timesTaken);
                 }
                 reader.Close();
             }

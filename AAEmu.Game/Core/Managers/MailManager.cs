@@ -1,4 +1,5 @@
-﻿using AAEmu.Commons.Exceptions;
+﻿using System.Collections.Concurrent;
+using AAEmu.Commons.Exceptions;
 using AAEmu.Commons.Utils;
 using AAEmu.Commons.Utils.DB;
 using AAEmu.Game.Core.Managers.Id;
@@ -21,8 +22,8 @@ public class MailManager(IMailIdManager mailIdManager, INameManager nameManager,
 {
     private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
 
-    public Dictionary<long, BaseMail> _allPlayerMails;
-    public Dictionary<long, BaseMail> AllPlayerMails => _allPlayerMails;
+    public ConcurrentDictionary<long, BaseMail> _allPlayerMails;
+    public ConcurrentDictionary<long, BaseMail> AllPlayerMails => _allPlayerMails;
     private List<long> _deletedMailIds = [];
     // Unused: private object _lock = new();
 
@@ -87,7 +88,7 @@ public class MailManager(IMailIdManager mailIdManager, INameManager nameManager,
         }
         else
         {
-            _allPlayerMails.Add(mail.Id, mail);
+            _allPlayerMails.TryAdd(mail.Id, mail);
         }
         NotifyNewMailByNameIfOnline(mail, targetName);
         return true;
@@ -108,7 +109,7 @@ public class MailManager(IMailIdManager mailIdManager, INameManager nameManager,
                 _deletedMailIds.Add(id);
             mailIdManager.ReleaseId((uint)id);
         }
-        return _allPlayerMails.Remove(id);
+        return _allPlayerMails.TryRemove(id, out _);
     }
 
     public bool DeleteMail(BaseMail mail, bool trashItems = false)
@@ -212,7 +213,7 @@ public class MailManager(IMailIdManager mailIdManager, INameManager nameManager,
                         // Remove from delete list if it's a recycled Id
                         if (_deletedMailIds.Contains(tempMail.Id))
                             _deletedMailIds.Remove(tempMail.Id);
-                        _allPlayerMails.Add(tempMail.Id, tempMail);
+                        _allPlayerMails.TryAdd(tempMail.Id, tempMail);
                     }
                 }
             }

@@ -335,7 +335,7 @@ Small accessors added to existing managers: `PublicFarmManager.FarmZones`, `Spec
 
 Left for later: ships and fishing, crafting, boarding carriages and airships, a money budget.
 
-### Server speed with many bots, written 2026-12-23 (measured offline, untested in game)
+### Server speed with many bots, written 2026-12-23 (on the server since then, monster pass 24 ms on average and 56 ms at worst with 500 bots)
 
 Came out of a monster pass of 957 ms in `/bot info`. The pass is due every 100 ms.
 
@@ -351,6 +351,23 @@ Came out of a monster pass of 957 ms in `/bot info`. The pass is due every 100 m
 | `BotLeveler.Arm` | A bot without a weapon is handed one at login. Four skill trees have no starting weapon in the game data |
 | `SkillManager.GetNpSkillTemplate` | A monster skill that is missing from the game data is passed over. It used to raise an error when the monster's fight began |
 | `PassTimes`, `/bot info server` | Mean and worst pass of the last minute, late passes, slowest monster, map squares, routes and lock waits |
+
+### Speed of the decision loop, written 2026-12-23 (measured offline, untested in game)
+
+Came out of a decision pass of 120 ms on average and 391 ms at worst in `/bot info` with 500 bots. The load control had slowed unwatched bots down to 21% of their pace. In the offline test with 500 bots a pass went from 80 ms to 7 ms in a Debug build.
+
+| Where | Change |
+| --- | --- |
+| `MateManager.AddActiveMateAndSpawn`, `DelayedMateSpawnTask` | A called pet or mount appears 50 ms later through a task. The call used to sleep that long inside the loop that decides for every bot |
+| `BotRider.LeaveAtShore`, `BotMover` | A bot that got off at deep water waits 20 seconds before it calls its mount again. Some got on and off every second and never started to swim |
+| `AccountManager`, `PendingAccountValues` | Labor and the divine clock are kept in memory and written every 30 seconds in one transaction, and once more when the server stops. A crash loses up to 30 seconds of them. Credits and loyalty are still written at once |
+| `TimedRewardsManager` | Credits and loyalty are not touched when the configured amount is 0 |
+| `PortalManager.GetClosestReturnPortal` | The factions of each return point are prepared once. Every revive used to search 1,730 rows for each of 281 points, twice |
+| `Unit.Hpp`, `BotBrain.ManaPercent`, `BotFlee`, `BotBrain.UpdateSprint` | Maximum health and mana come from a formula over all gear and buffs. They are read once instead of twice, and only after the cheap conditions |
+| `BotManager.UpdateNearPlayer` | Only bots in a party with a player count as watched. Bots that had just each other in their party used to count too |
+| `ItemManager`, `MailManager`, `HousingManager` | Lists of containers, mails and houses are safe to read while another thread changes them. An autosave could fail when a bot called its mount at the same moment |
+| `Directory.Build.props` | Debug builds are optimized, which halves the time of all loops. `-p:Optimize=false` gives the old kind of build for a debugger |
+| `StepTimes`, `/bot info server` | Names the steps that take most of the decision time |
 
 ## How it fits the existing server
 

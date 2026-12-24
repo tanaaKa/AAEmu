@@ -32,6 +32,9 @@ public class BotRider(Bot bot)
     private static readonly TimeSpan s_retryAfterFailure = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan s_retryWithoutItem = TimeSpan.FromMinutes(30);
 
+    /// <summary>How long a bot that left its mount at the shore has to get into the water before it may call it again</summary>
+    private static readonly TimeSpan s_afterShore = TimeSpan.FromSeconds(20);
+
     /// <summary>What the first mount of each race is called in the item names</summary>
     private static readonly Dictionary<Race, string> s_raceMounts = new()
     {
@@ -128,7 +131,8 @@ public class BotRider(Bot bot)
 
             if (_summoning)
             {
-                if (mate != null)
+                // It is listed a moment before it stands in the world
+                if (mate is { IsVisible: true })
                 {
                     // The mount is there: get on
                     _summoning = false;
@@ -183,6 +187,8 @@ public class BotRider(Bot bot)
             if (mate != null)
             {
                 // A mount standing around that the bot is not on: left over from an interrupted ride
+                if (mate.IsDead || mate.Hp <= 0)
+                    _nextTry = now + s_retryAfterFailure;
                 character.Mates.DespawnMate(mate.TlId);
                 return;
             }
@@ -226,6 +232,16 @@ public class BotRider(Bot bot)
 
         character.Mates.DespawnMate(mate.TlId);
         bot.Mover.ClearPath();
+    }
+
+    /// <summary>
+    /// Leaves the mount behind where the water gets deep. The bot still stands on land then, and calling the mount
+    /// again at once had it get on and off every second without ever starting to swim.
+    /// </summary>
+    public void LeaveAtShore(Character character)
+    {
+        _nextTry = DateTime.UtcNow + s_afterShore;
+        Dismount(character);
     }
 
     private void Summon(Character character, DateTime now)

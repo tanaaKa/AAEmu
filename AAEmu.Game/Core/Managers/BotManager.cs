@@ -85,12 +85,16 @@ public class BotManager : Singleton<BotManager>
     /// <summary>
     /// Notes what one of the three bot loops is busy with, so a loop that never comes back can be named
     /// </summary>
-    private sealed class LoopWatch(string name)
+    /// <param name="name">What to call the loop in the log</param>
+    /// <param name="times">Where the time of each step is added up, when that is wanted</param>
+    private sealed class LoopWatch(string name, StepTimes times = null)
     {
         private long _started;
         private volatile string _at;
         private volatile string _step;
         private DateTime _nextReport;
+        private long _stepStarted;
+        private double _slowestTime;
 
         public void Enter(string at)
         {
@@ -100,15 +104,48 @@ public class BotManager : Singleton<BotManager>
 
         public void At(string at)
         {
+            EndStep();
             _at = at;
             _step = null;
+            _slowestTime = 0;
+            SlowestStep = null;
         }
 
-        public void Step(string step) => _step = step;
+        public void Step(string step)
+        {
+            EndStep();
+            _step = step;
+        }
 
-        public string LastStep => _step;
+        /// <summary>The step that took the most time since the latest call of <see cref="At"/></summary>
+        public string SlowestStep { get; private set; }
 
-        public void Leave() => Interlocked.Exchange(ref _started, 0);
+        /// <summary>Adds up the time of the step that ends now</summary>
+        public void EndStep()
+        {
+            var now = Stopwatch.GetTimestamp();
+            var step = _step;
+            if (step != null)
+            {
+                var time = Stopwatch.GetElapsedTime(_stepStarted, now).TotalMilliseconds;
+                times?.Add(step, time);
+                if (time > _slowestTime)
+                {
+                    _slowestTime = time;
+                    SlowestStep = step;
+                }
+
+                _step = null;
+            }
+
+            _stepStarted = now;
+        }
+
+        public void Leave()
+        {
+            EndStep();
+            Interlocked.Exchange(ref _started, 0);
+        }
 
         /// <summary>Null while the loop is idle or has been busy for less than the limit</summary>
         public string Stuck(TimeSpan limit)
@@ -138,7 +175,7 @@ public class BotManager : Singleton<BotManager>
     public void BrainStep(string step) => _brainWatch.Step(step);
     private readonly LoopWatch _tickWatch = new("upkeep loop");
     private readonly LoopWatch _moveWatch = new("movement loop");
-    private readonly LoopWatch _brainWatch = new("decision loop");
+    private readonly LoopWatch _brainWatch = new("decision loop", BrainSteps);
     private Timer _watchdog;
 
     /// <summary>
@@ -704,6 +741,18 @@ public class BotManager : Singleton<BotManager>
             ? WorldManager.Instance.GetAllCharacters().Where(player => !IsBot(player)).ToList()
             : null;
 
+        // A bot in a player's party is watched from anywhere, its health bar is on that player's screen.
+        // Bots that only have each other in their party are not.
+        var inPlayerParty = new HashSet<uint>();
+        foreach (var player in players?.Where(player => player.InParty) ?? [])
+        {
+            foreach (var member in TeamManager.Instance.GetActiveTeamByUnit(player.Id)?.Members ?? [])
+            {
+                if (member?.Character != null)
+                    inPlayerParty.Add(member.Character.Id);
+            }
+        }
+
         foreach (var bot in _bots.Values)
         {
             var character = bot.Character;
@@ -733,8 +782,7 @@ public class BotManager : Singleton<BotManager>
                 }
             }
 
-            // A bot in a player's party is watched from anywhere, its health bar is on that player's screen
-            bot.NearPlayer = near || bot.Social.Leader != null;
+            bot.NearPlayer = near || inPlayerParty.Contains(character.Id);
         }
     }
 
@@ -1287,6 +1335,9 @@ public class BotManager : Singleton<BotManager>
     /// <summary>How long the latest decision passes took. One is due every 250 milliseconds.</summary>
     public PassTimes BrainTimes { get; } = new(BrainTickMilliseconds);
 
+    /// <summary>Which parts of the decisions their time goes to</summary>
+    public static StepTimes BrainSteps { get; } = new();
+
     /// <summary>
     /// Average time one movement pass over all bots takes, in milliseconds. It runs every 100 ms.
     /// </summary>
@@ -1338,9 +1389,10 @@ public class BotManager : Singleton<BotManager>
                 }
 
                 // One slow bot holds up all the others, so it is named with the step that took the time
+                _brainWatch.EndStep();
                 var thinkTime = Stopwatch.GetElapsedTime(thinkStarted);
                 if (thinkTime >= s_slowThink)
-                    Logger.Warn($"Bot {bot.Name} took {thinkTime.TotalSeconds:F1} s to think ({activity}), last step: {_brainWatch.LastStep ?? "none"}");
+                    Logger.Warn($"Bot {bot.Name} took {thinkTime.TotalSeconds:F1} s to think ({activity}), most of it for {_brainWatch.SlowestStep ?? "nothing in particular"}");
             }
         }
         finally

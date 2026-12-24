@@ -421,6 +421,7 @@ public class BotCmd : ICommand
         var seconds = Math.Max(1.0, (DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalSeconds);
         return $"passes over their time in the last minute {npcTimes.Late} for NPCs and {manager.MoveTimes.Late} for bot movement and {manager.BrainTimes.Late} for bot decisions, "
             + $"slowest NPC {AAEmu.Game.Core.Managers.AIManager.Slowest}, "
+            + $"bot decisions mostly {BotManager.BrainSteps.Busiest(5)}, "
             + $"routes ({AAEmu.Game.Models.Game.World.Navigation.NavMesh.Diagnostics}), {AAEmu.Game.Models.Game.World.WorldCell.Diagnostics}, "
             + $"{Monitor.LockContentionCount / seconds:0} waits for a lock per second, {ThreadPool.PendingWorkItemCount} jobs waiting for one of {ThreadPool.ThreadCount} threads, "
             + $"{GC.GetTotalAllocatedBytes() / 1048576.0 / seconds:0} MB of new objects per second";

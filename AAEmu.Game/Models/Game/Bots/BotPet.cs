@@ -153,7 +153,8 @@ public class BotPet(Bot bot)
             var mate = character.ParentWorld?.MateManager?.GetActiveMates(character.Id)?.FirstOrDefault();
             if (_summoning)
             {
-                if (mate != null)
+                // It is listed a moment before it stands in the world
+                if (mate is { IsVisible: true })
                 {
                     _summoning = false;
                     _petTlId = mate.TlId;

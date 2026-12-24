@@ -28,4 +28,14 @@ public class AccountManagerTests
 
         mockTick.OnTick.WasCalled(Times.Once);
     }
+
+    [Test]
+    public async Task GetDivineClock_JustUpdated_NeedsNoDatabase()
+    {
+        var manager = new AccountManager(Mock.Of<ITickManager>().Object, Mock.Of<ITimedRewardsManager>().Object);
+
+        manager.UpdateDivineClock(7, 120, 2);
+
+        await Assert.That(manager.GetDivineClock(7)).IsEqualTo((120u, 2u));
+    }
 }

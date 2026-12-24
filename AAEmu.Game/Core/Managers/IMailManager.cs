@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Mails;
@@ -21,5 +22,5 @@ public interface IMailManager : ILoadable
     void DeleteHouseMails(uint houseId);
     List<BaseMail> GetMyHouseMails(uint houseId);
     (int, int) Save(MySqlConnection connection, MySqlTransaction transaction);
-    Dictionary<long, BaseMail> AllPlayerMails { get; }
+    ConcurrentDictionary<long, BaseMail> AllPlayerMails { get; }
 }

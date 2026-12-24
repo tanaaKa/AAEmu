@@ -1524,43 +1524,47 @@ public class ItemManager(ISkillManager skillManager, IItemIdManager itemIdManage
             command.Connection = connection;
             command.Transaction = transaction;
 
+            // A copy here too, mounts and logins ask for containers all the time
+            ItemContainer[] containersToSave;
             lock (_allPersistentContainers)
             {
-                foreach (var (_, c) in _allPersistentContainers)
+                containersToSave = _allPersistentContainers.Values.Where(c => c.IsDirty).ToArray();
+            }
+
+            foreach (var c in containersToSave)
+            {
+                if (c.ContainerType == SlotType.None)
+                    continue; // Skip the BuyBack container
+
+                if (c.ContainerId <= 0)
+                    continue;
+
+                if (c.IsDirty == false)
+                    continue;
+
+                command.CommandText = "REPLACE INTO item_containers (" +
+                                      "`container_id`,`container_type`,`slot_type`,`container_size`,`owner_id`,`mate_id`" +
+                                      ") VALUES ( " +
+                                      "@container_id, @container_type, @slot_type, @container_size, @owner_id, @mate_id" +
+                                      ")";
+
+                command.Parameters.Clear();
+                command.Parameters.AddWithValue("@container_id", c.ContainerId);
+                command.Parameters.AddWithValue("@container_type", c.ContainerTypeName());
+                command.Parameters.AddWithValue("@slot_type", (int)c.ContainerType);
+                command.Parameters.AddWithValue("@container_size", c.ContainerSize);
+                command.Parameters.AddWithValue("@owner_id", c.OwnerId);
+                command.Parameters.AddWithValue("@mate_id", c.MateId);
+                try
                 {
-                    if (c.ContainerType == SlotType.None)
-                        continue; // Skip the BuyBack container
-
-                    if (c.ContainerId <= 0)
-                        continue;
-
-                    if (c.IsDirty == false)
-                        continue;
-
-                    command.CommandText = "REPLACE INTO item_containers (" +
-                                          "`container_id`,`container_type`,`slot_type`,`container_size`,`owner_id`,`mate_id`" +
-                                          ") VALUES ( " +
-                                          "@container_id, @container_type, @slot_type, @container_size, @owner_id, @mate_id" +
-                                          ")";
-
-                    command.Parameters.Clear();
-                    command.Parameters.AddWithValue("@container_id", c.ContainerId);
-                    command.Parameters.AddWithValue("@container_type", c.ContainerTypeName());
-                    command.Parameters.AddWithValue("@slot_type", (int)c.ContainerType);
-                    command.Parameters.AddWithValue("@container_size", c.ContainerSize);
-                    command.Parameters.AddWithValue("@owner_id", c.OwnerId);
-                    command.Parameters.AddWithValue("@mate_id", c.MateId);
-                    try
-                    {
-                        var res = command.ExecuteNonQuery();
-                        containerUpdateCount += res;
-                        if (res > 0)
-                            c.IsDirty = false;
-                    }
-                    catch (Exception e)
-                    {
-                        Logger.Error(e);
-                    }
+                    var res = command.ExecuteNonQuery();
+                    containerUpdateCount += res;
+                    if (res > 0)
+                        c.IsDirty = false;
+                }
+                catch (Exception e)
+                {
+                    Logger.Error(e);
                 }
             }
         }
@@ -1679,14 +1683,7 @@ public class ItemManager(ISkillManager skillManager, IItemIdManager itemIdManage
 
     public SlotType GetContainerSlotTypeByContainerId(ulong dbId)
     {
-        _allPersistentContainers.TryGetValue(dbId, out var container);
-
-        if (container != null)
-        {
-            return container.ContainerType;
-        }
-
-        return SlotType.None;
+        return GetItemContainerByDbId(dbId)?.ContainerType ?? SlotType.None;
     }
 
     /// <summary>
@@ -1699,44 +1696,55 @@ public class ItemManager(ISkillManager skillManager, IItemIdManager itemIdManage
     /// <returns></returns>
     public ItemContainer GetItemContainerForCharacter(uint characterId, SlotType slotType, Unit parentUnit, uint mateId)
     {
-        foreach (var c in _allPersistentContainers.Values)
+        // Logins, mounts and the autosave come from different threads
+        lock (_allPersistentContainers)
         {
-            if (c.OwnerId == characterId && c.ContainerType == slotType && c.MateId == mateId)
+            foreach (var c in _allPersistentContainers.Values)
             {
-                if (parentUnit != null)
-                    c.ParentUnit = parentUnit;
-                return c;
+                if (c.OwnerId == characterId && c.ContainerType == slotType && c.MateId == mateId)
+                {
+                    if (parentUnit != null)
+                        c.ParentUnit = parentUnit;
+                    return c;
+                }
             }
+
+            var newContainerType = slotType switch
+            {
+                SlotType.Equipment => "EquipmentContainer",
+                SlotType.EquipmentMate => "MateEquipmentContainer",
+                _ => "ItemContainer"
+            };
+
+            var newContainer = ItemContainer.CreateByTypeName(newContainerType, characterId, slotType, slotType != SlotType.None, parentUnit);
+
+            if (mateId > 0)
+                newContainer.MateId = mateId;
+
+            if (slotType != SlotType.None)
+                _allPersistentContainers.Add(newContainer.ContainerId, newContainer);
+
+            return newContainer;
         }
-
-        var newContainerType = slotType switch
-        {
-            SlotType.Equipment => "EquipmentContainer",
-            SlotType.EquipmentMate => "MateEquipmentContainer",
-            _ => "ItemContainer"
-        };
-
-        var newContainer = ItemContainer.CreateByTypeName(newContainerType, characterId, slotType, slotType != SlotType.None, parentUnit);
-
-        if (slotType != SlotType.None)
-            _allPersistentContainers.Add(newContainer.ContainerId, newContainer);
-
-        if (mateId > 0)
-            newContainer.MateId = mateId;
-
-        return newContainer;
     }
 
     public CofferContainer NewCofferContainer(uint characterId)
     {
         var coffer = new CofferContainer(characterId, true);
-        _allPersistentContainers.Add(coffer.ContainerId, coffer);
+        lock (_allPersistentContainers)
+        {
+            _allPersistentContainers.Add(coffer.ContainerId, coffer);
+        }
+
         return coffer;
     }
 
     public ItemContainer GetItemContainerByDbId(ulong dbId)
     {
-        return _allPersistentContainers.GetValueOrDefault(dbId);
+        lock (_allPersistentContainers)
+        {
+            return _allPersistentContainers.GetValueOrDefault(dbId);
+        }
     }
 
     /// <summary>

@@ -132,6 +132,7 @@ public sealed class GameService : IHostedService, IDisposable
         GameNetwork.Instance.Stop();
         StreamNetwork.Instance.Stop();
         LoginNetwork.Instance.Stop();
+        AccountManager.Instance.SaveChanges();
 
         /*
         HousingManager.Instance.Save();
