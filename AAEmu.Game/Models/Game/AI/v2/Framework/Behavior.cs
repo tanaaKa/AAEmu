@@ -140,7 +140,8 @@ public abstract class Behavior
             return SkillResult.Failure;
         }
 
-        if (Ai.Owner.Cooldowns.CheckCooldown(skill.Id))
+        // A speech has to end before the next skill
+        if (Ai.Owner.Cooldowns.CheckCooldown(skill.Id) || Ai.Owner.HasLengthyEffects)
         {
             return SkillResult.CooldownTime;
         }
@@ -352,6 +353,12 @@ public abstract class Behavior
 
     public void UpdateAggroHelp(Unit abuser, int radius = 200)
     {
+        // Help is called at the start of a fight, and after that at the pace NPCs look around
+        var now = DateTime.UtcNow;
+        if (now < Ai._nextHelpCall)
+            return;
+        Ai._nextHelpCall = now.AddMilliseconds(AppConfiguration.Instance.World.NpcLookIntervalMs);
+
         bool needHelp;
         var npcs = WorldManager.GetAround<Npc>(Ai.Owner, Ai.Owner.Template.AttackStartRangeScale * radius);
         if (npcs == null)
@@ -449,6 +456,14 @@ public abstract class Behavior
     /// <returns><see langword="true"/> if the <c>Ai</c> property is not <see langword="null"/> and its <c>Owner</c> property is
     /// defined; otherwise, <see langword="false"/>.</returns>
     protected bool Validate() => Ai?.Owner != null;
+
+    /// <summary>The longest time one movement step covers, in seconds</summary>
+    private const double MaxStepSeconds = 1;
+
+    /// <summary>
+    /// How much time a movement step covers in seconds, with a limit that keeps an NPC from jumping after a slow pass
+    /// </summary>
+    protected static double StepSeconds(TimeSpan delta) => Math.Min(delta.TotalSeconds, MaxStepSeconds);
 
     /// <summary>
     /// Last tick timestamp for throttling.

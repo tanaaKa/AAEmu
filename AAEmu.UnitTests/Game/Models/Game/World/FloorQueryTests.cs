@@ -1,8 +1,5 @@
-using System.IO;
 using System.Numerics;
 
-using AAEmu.Game.Models.CryEngine.Entities;
-using AAEmu.Game.Models.CryEngine.Readers;
 using AAEmu.Game.Models.Game.World;
 using Jitter2.LinearMath;
 
@@ -320,44 +317,64 @@ public class FloorQueryTests
 public class NavEdgeSpatialIndexTests
 {
     [Test]
-    public async Task ForEachNear_OnlyVisitsEdgesInRadiusCells()
+    public async Task TryFindNearest_OnlyFindsEdgesInRadius()
     {
-        var net = new NetMissionReader(Stream.Null, 0);
-        var nearA = new NodeDescriptor(net) { Id = 1, Pos = new JVector(0, 0, 10) };
-        var nearB = new NodeDescriptor(net) { Id = 2, Pos = new JVector(8, 0, 12) };
-        var farA = new NodeDescriptor(net) { Id = 3, Pos = new JVector(200, 200, 10) };
-        var farB = new NodeDescriptor(net) { Id = 4, Pos = new JVector(210, 200, 12) };
+        JVector[] nodes = [new(0, 0, 10), new(8, 0, 10), new(200, 200, 12), new(210, 200, 12)];
+        var index = new NavEdgeSpatialIndex(nodes, [(0, 1), (2, 3)], cellSize: 16f);
 
-        var index = new NavEdgeSpatialIndex(cellSize: 16f);
-        index.AddEdge(nearA, nearB);
-        index.AddEdge(farA, farB);
+        var isNearFound = index.TryFindNearest(4f, 15f, 11f, 8f, 16f, out var z);
+        var isFarFound = index.TryFindNearest(4f, 17f, 11f, 8f, 16f, out _);
 
-        var visited = 0;
-        index.ForEachNear(4f, 0f, radius: 16f, (_, _) => visited++);
-
-        await Assert.That(visited).IsEqualTo(1);
+        await Assert.That(isNearFound).IsTrue();
+        await Assert.That(z).IsEqualTo(10f);
+        await Assert.That(isFarFound).IsFalse();
     }
 
     [Test]
-    public async Task Index_MidEdgeProjection_MatchesSamplerMath()
+    public async Task TryFindNearest_MidEdgeProjection_MatchesSamplerMath()
     {
-        var net = new NetMissionReader(Stream.Null, 0);
-        var a = new NodeDescriptor(net) { Id = 1, Pos = new JVector(0, 0, 100) };
-        var b = new NodeDescriptor(net) { Id = 2, Pos = new JVector(10, 0, 200) };
+        JVector[] nodes = [new(0, 0, 100), new(10, 0, 200)];
+        var index = new NavEdgeSpatialIndex(nodes, [(0, 1)], cellSize: 16f);
 
-        var index = new NavEdgeSpatialIndex(cellSize: 16f);
-        index.AddEdge(a, b);
+        var isFound = index.TryFindNearest(5f, 0f, 150f, 60f, 16f, out var z);
 
-        float? best = null;
-        index.ForEachNear(5f, 0f, 16f, (na, nb) =>
+        await Assert.That(isFound).IsTrue();
+        await Assert.That(z).IsEqualTo(150f);
+    }
+
+    [Test]
+    public async Task TryFindNearest_RandomEdges_MatchesLookingAtAllOfThem()
+    {
+        var random = new Random(7);
+        var nodes = Enumerable.Range(0, 600)
+            .Select(_ => new JVector(random.NextSingle() * 300f - 20f, random.NextSingle() * 300f - 20f, random.NextSingle() * 30f))
+            .ToArray();
+        var edges = Enumerable.Range(0, 900)
+            .Select(_ => (A: random.Next(nodes.Length), B: random.Next(nodes.Length)))
+            .Where(edge => (nodes[edge.A] - nodes[edge.B]).Length() < 60f)
+            .ToArray();
+        var index = new NavEdgeSpatialIndex(nodes, edges);
+
+        for (var i = 0; i < 2000; i++)
         {
-            if (!NavSurfaceSampler.TryProjectOnEdgeXy(5f, 0f, na.Pos, nb.Pos, out var t, out _, out _, out var distSq))
-                return;
-            if (distSq > 0.01f)
-                return;
-            best = NavSurfaceSampler.LerpEdgeZ(na, nb, t);
-        });
+            var (x, y, zHint) = (random.NextSingle() * 300f - 20f, random.NextSingle() * 300f - 20f, random.NextSingle() * 30f);
+            float? expected = null;
+            var nearestSq = 16f * 16f;
+            foreach (var (a, b) in edges)
+            {
+                if (MathF.Abs(nodes[a].Z - zHint) > 8f && MathF.Abs(nodes[b].Z - zHint) > 8f)
+                    continue;
+                if (!NavSurfaceSampler.TryProjectOnEdgeXy(x, y, nodes[a], nodes[b], out var t, out _, out _, out var distSq) || distSq >= nearestSq)
+                    continue;
+                var z = NavSurfaceSampler.LerpEdgeZ(nodes[a], nodes[b], t);
+                if (MathF.Abs(z - zHint) > 8f)
+                    continue;
+                nearestSq = distSq;
+                expected = z;
+            }
 
-        await Assert.That(best).IsEqualTo(150f);
+            float? found = index.TryFindNearest(x, y, zHint, 8f, 16f, out var foundZ) ? foundZ : null;
+            await Assert.That(found).IsEqualTo(expected);
+        }
     }
 }

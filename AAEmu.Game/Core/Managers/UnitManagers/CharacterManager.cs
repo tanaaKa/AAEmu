@@ -1,4 +1,5 @@
-﻿using AAEmu.Commons.Exceptions;
+﻿using System.Collections.Concurrent;
+using AAEmu.Commons.Exceptions;
 using AAEmu.Commons.IO;
 using AAEmu.Commons.Models;
 using AAEmu.Commons.Utils;
@@ -446,10 +447,28 @@ public class CharacterManager(
         player.BroadcastPacket(new SCDiceValuePacket(player.Name, max, roll), true);
     }
 
+    /// <summary>How long the access level of an account is good for before the database is asked again</summary>
+    private static readonly TimeSpan s_accessLevelLifetime = TimeSpan.FromSeconds(10);
+
+    private readonly ConcurrentDictionary<uint, (int Level, DateTime Until)> _accessLevels = new();
+
+    /// <summary>
+    /// The higher of the access levels of a character and its account. Every debug message asks for it, several times per hit in a fight.
+    /// </summary>
     public int GetEffectiveAccessLevel(Character character)
     {
-        var accountDetails = accountManager.GetAccountDetails(character.AccountId);
-        return Math.Max(character.AccessLevel, accountDetails.AccessLevel);
+        // The accounts of bots never have rights
+        if (BotManager.IsBot(character))
+            return character.AccessLevel;
+
+        var now = DateTime.UtcNow;
+        if (!_accessLevels.TryGetValue(character.AccountId, out var known) || now >= known.Until)
+        {
+            known = (accountManager.GetAccountDetails(character.AccountId).AccessLevel, now + s_accessLevelLifetime);
+            _accessLevels[character.AccountId] = known;
+        }
+
+        return Math.Max(character.AccessLevel, known.Level);
     }
 
     /// <summary>
@@ -909,6 +928,15 @@ public class CharacterManager(
             }
         }
         return result;
+    }
+
+    /// <summary>
+    /// What a new character of a skill tree wears and holds
+    /// </summary>
+    /// <returns>Null when the game data has nothing for that tree</returns>
+    public EquipItemsTemplate GetStartingItems(AbilityType ability)
+    {
+        return _abilityItems.GetValueOrDefault((byte)ability)?.Items;
     }
 
     private void SetEquipItemTemplate(Inventory inventory, uint templateId, EquipmentItemSlot slot, byte grade)

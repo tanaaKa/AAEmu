@@ -174,7 +174,7 @@ public class BaseUnit : GameObject, IBaseUnit
             return false;
 
         //Some weird stuff happens here when in an invalid region..
-        return Region?.GetNeighbors()?.Any(o => (o?.Id ?? 0) == (unit.Region?.Id ?? 0)) ?? false;
+        return Region?.IsNeighborOf(unit.Region) ?? false;
     }
 
     public override string DebugName()

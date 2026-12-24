@@ -40,6 +40,7 @@ public abstract class NpcAi
     public DateTime _nextAggressionLook = DateTime.MinValue;
     public DateTime _nextAlertLook = DateTime.MinValue;
     public DateTime _nextGreetLook = DateTime.MinValue;
+    public DateTime _nextHelpCall = DateTime.MinValue;
 
     /// <summary>How many times an NPC with characters near it ran its behaviour since the server started</summary>
     public static long Awake;

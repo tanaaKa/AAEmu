@@ -132,8 +132,11 @@ public class GameObject : IGameObject
     /// <param name="self">Include sending to self (only for if called from Character)</param>
     public virtual void BroadcastPacket(GamePacket packet, bool self)
     {
-        foreach (var character in WorldManager.GetAround<Character>(this))
-            character.SendPacket(packet);
+        if (Region is { } region)
+            foreach (var neighbor in region.GetNeighbors())
+                foreach (var character in neighbor.Characters)
+                    if (character.ObjId != ObjId)
+                        character.SendPacket(packet);
         if (self && this is Character chr)
             chr.SendPacket(packet);
     }

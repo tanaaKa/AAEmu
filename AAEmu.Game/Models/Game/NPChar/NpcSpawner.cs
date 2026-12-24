@@ -35,7 +35,7 @@ public class NpcSpawner : Spawner<Npc>
     private bool RespawnDenied { get; set; }
     // ReSharper disable once InconsistentNaming
     // ReSharper disable once ChangeFieldTypeToSystemThreadingLock
-    private static readonly object _spawnLock = new(); // Lock for thread safety
+    private readonly object _spawnLock = new(); // Lock for thread safety, each spawner has its own
 
     [JsonProperty(DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
     [DefaultValue(1f)]

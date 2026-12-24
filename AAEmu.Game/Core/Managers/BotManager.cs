@@ -370,6 +370,7 @@ public class BotManager : Singleton<BotManager>
                     character.Transform.ApplyWorldSpawnPosition(position);
                 character.AccessLevel = 0;
                 EnsureDressed(character);
+                BotLeveler.Arm(character, Random.Shared);
 
                 // A bot the server makes on its own may start further along than level 1, where characters of that level are
                 if (spreadLevel && BotLeveler.Prepare(character, Random.Shared, out var levelPosition) && levelPosition != null)
@@ -445,6 +446,7 @@ public class BotManager : Singleton<BotManager>
                 if (selected)
                 {
                     EnsureDressed(connection.ActiveChar);
+                    BotLeveler.Arm(connection.ActiveChar, Random.Shared);
                     BotGlider.GiveGlider(connection.ActiveChar);
 
                     // A bot that logged out to be refreshed comes back further along
@@ -455,6 +457,11 @@ public class BotManager : Singleton<BotManager>
                         if (refreshPlace != null)
                             connection.ActiveChar.Transform.ApplyWorldSpawnPosition(refreshPlace);
                     }
+
+                    // Loaded on this thread, the loop that moves all bots would have to wait for it otherwise
+                    var place = connection.ActiveChar.Transform;
+                    if (AppConfiguration.Instance.HeightMapsEnable && place.WorldId == WorldManager.DefaultWorldTemplateId)
+                        WorldManager.Instance.MainWorld?.Template.GetHeight(place.World.Position.X, place.World.Position.Y);
                 }
 
                 var entered = selected
@@ -1270,8 +1277,15 @@ public class BotManager : Singleton<BotManager>
         }
 
         _moveWatch.Leave();
+        MoveTimes.AddSince(started);
         MoveTickMs = Smooth(MoveTickMs, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
+
+    /// <summary>How long the latest movement passes took. One is due every 100 milliseconds.</summary>
+    public PassTimes MoveTimes { get; } = new(MoveTickMilliseconds);
+
+    /// <summary>How long the latest decision passes took. One is due every 250 milliseconds.</summary>
+    public PassTimes BrainTimes { get; } = new(BrainTickMilliseconds);
 
     /// <summary>
     /// Average time one movement pass over all bots takes, in milliseconds. It runs every 100 ms.
@@ -1334,6 +1348,7 @@ public class BotManager : Singleton<BotManager>
             _brainWatch.Leave();
         }
 
+        BrainTimes.AddSince(started);
         BrainTickMs = Smooth(BrainTickMs, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 

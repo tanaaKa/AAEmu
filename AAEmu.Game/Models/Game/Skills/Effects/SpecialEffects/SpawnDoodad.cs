@@ -1,8 +1,10 @@
-﻿using AAEmu.Game.Core.Managers.UnitManagers;
+﻿using AAEmu.Game.Core.Managers;
+using AAEmu.Game.Core.Managers.UnitManagers;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Units;
 using AAEmu.Game.Utils;
 using AAEmu.Game.Models.Game.World;
+using AAEmu.Game.Models.Tasks.Doodads;
 
 namespace AAEmu.Game.Models.Game.Skills.Effects.SpecialEffects;
 
@@ -73,7 +75,8 @@ public class SpawnDoodad : SpecialEffectAction
         doodad.SetPosition(xx, yy, zz, rpy.X, rpy.Y, rpy.Z);
         doodad.InitDoodad();
         if (delay > 0)
-            Thread.Sleep(delay);
-        doodad.Spawn();
+            TaskManager.Instance.Schedule(new DelayedDoodadSpawnTask(doodad), TimeSpan.FromMilliseconds(delay));
+        else
+            doodad.Spawn();
     }
 }

@@ -3,6 +3,7 @@ using AAEmu.Game.Core.Managers;
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.IO;
 using AAEmu.Game.Models.CryEngine.Loaders;
+using AAEmu.Game.Models.Game.World.Navigation;
 using AAEmu.Game.Models.Game.World.Transform;
 using AAEmu.Game.Models.Game.World.Xml;
 using AAEmu.Game.Models.Game.World.Zones;
@@ -105,6 +106,13 @@ public class WorldTemplate
     /// </summary>
     public FloorQuery Floor { get; set; }
 
+    private NavMesh _navMesh;
+
+    /// <summary>
+    /// Finds ways over the navmesh data
+    /// </summary>
+    public NavMesh NavMesh => _navMesh ??= new NavMesh(this);
+
     /// <summary>
     /// ZoneKey, BaiLoader
     /// </summary>
@@ -124,7 +132,7 @@ public class WorldTemplate
     {
         var cellX = x / WorldManager.CELL_SIZE;
         var cellY = y / WorldManager.CELL_SIZE;
-        if (cellX < 0 || cellX > CellX || cellY < 0 || cellY > CellY)
+        if (x < 0 || cellX >= Cells.GetLength(0) || y < 0 || cellY >= Cells.GetLength(1))
             return 0f; // out of bounds
         var cell = Cells[cellX, cellY].VerifyCellLoaded();
         var sx = x % WorldManager.CELL_SIZE / 2;
@@ -214,9 +222,25 @@ public class WorldTemplate
     /// <returns>Returns the cell, or null if the given index is out of bounds for this world</returns>
     public WorldCell GetCell(int cellX, int cellY)
     {
-        if (cellX < 0 || cellX > CellX || cellY < 0 || cellY > CellY)
+        if (cellX < 0 || cellX >= Cells.GetLength(0) || cellY < 0 || cellY >= Cells.GetLength(1))
             return null;
         return Cells[cellX, cellY];
+    }
+
+    /// <summary>
+    /// Has the map around a position loaded by another thread, so that nothing that gets there has to wait for the files
+    /// </summary>
+    /// <param name="position"></param>
+    /// <param name="range">Distance around the position in meters</param>
+    public void LoadAhead(JVector position, float range)
+    {
+        var right = Math.Min(Cells.GetLength(0) - 1, (int)(position.X + range) / WorldManager.CELL_SIZE);
+        var top = Math.Min(Cells.GetLength(1) - 1, (int)(position.Y + range) / WorldManager.CELL_SIZE);
+        for (var cellX = Math.Max(0, (int)(position.X - range) / WorldManager.CELL_SIZE); cellX <= right; cellX++)
+        {
+            for (var cellY = Math.Max(0, (int)(position.Y - range) / WorldManager.CELL_SIZE); cellY <= top; cellY++)
+                Cells[cellX, cellY]?.LoadInBackground();
+        }
     }
 
     public void LoadZoneBaiFiles()
@@ -233,6 +257,8 @@ public class WorldTemplate
 
             var zoneBaiLoader = new BaseBaiLoader(this);
             zoneBaiLoader.LoadBaiFilesFromFolder(zoneKey.ToString());
+            if (AppConfiguration.Instance.World.NavMeshRoutes)
+                zoneBaiLoader.Compact();
             ZoneBaiLoader.Add(zoneKey, zoneBaiLoader);
         }
     }
@@ -284,11 +310,10 @@ public class WorldTemplate
 
         foreach (var (_, bai) in ZoneBaiLoader)
         {
-            var node = bai.FindClosestNetMissionNode(pos);
-            if (node == null)
+            if (bai.Nav.NearestNodePlace(pos) is not { } node)
                 continue;
 
-            var distSq = JVectorExtensions.DistanceSquared(node.Pos, pos);
+            var distSq = JVectorExtensions.DistanceSquared(node, pos);
             if (distSq < bestDistSq)
             {
                 bestDistSq = distSq;

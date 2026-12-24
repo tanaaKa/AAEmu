@@ -871,9 +871,42 @@ public class Skill
         }
         else
         {
+            RunEffects(caster, casterCaster, target, targetCaster, skillObject);
+        }
+    }
+
+    /// <summary>
+    /// Applies the effects and ends the skill.
+    /// Effects that wait get a thread of their own. A monster uses its skills in the loop that moves all monsters,
+    /// which stood still for as long as one of them spoke.
+    /// </summary>
+    public void RunEffects(BaseUnit caster, SkillCaster casterCaster, BaseUnit target, SkillCastTarget targetCaster, SkillObject skillObject)
+    {
+        if (!Template.EffectsTakeTime)
+        {
             ApplyEffects(caster, casterCaster, target, targetCaster, skillObject);
             EndSkill(caster);
+            return;
         }
+
+        var unit = caster as Unit;
+        unit?.BeginLengthyEffects();
+        Task.Factory.StartNew(() =>
+        {
+            try
+            {
+                ApplyEffects(caster, casterCaster, target, targetCaster, skillObject);
+                EndSkill(caster);
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e, $"Effects of skill {Template.Id} failed for {caster?.Name} ({caster?.ObjId})");
+            }
+            finally
+            {
+                unit?.EndLengthyEffects();
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     /// <summary>
@@ -1325,6 +1358,9 @@ public class Skill
 
                     if (player is { SkillCancelled: true }) { Cancelled = true; }
                 }
+
+                if (effect.Template.WaitAfter > 0)
+                    Thread.Sleep(effect.Template.WaitAfter);
 
                 // Implement consumption of item sets
                 if (effect.ItemSetId > 0)

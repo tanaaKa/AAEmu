@@ -1,5 +1,4 @@
-﻿using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 
 // Source: https://www.cyberforum.ru/blogs/529033/blog3833.html
 /*
@@ -48,7 +47,17 @@ namespace AAEmu.Commons.Utils;
 
 public static class Helper
 {
-    private static ConcurrentDictionary<Tuple<object, int>, DateTime> intervals = new();
+    /// <summary>
+    /// What is remembered for one caller, by the line the call was made from
+    /// </summary>
+    private sealed class CallerMemory
+    {
+        public readonly Dictionary<int, DateTime> Intervals = [];
+        public readonly Dictionary<int, bool> Conditions = [];
+    }
+
+    // Weak, so that a caller nobody else uses any more goes together with what was remembered for it
+    private static readonly ConditionalWeakTable<object, CallerMemory> s_callers = [];
 
     /// <summary>
     /// Возвращает true если прошло не менее указанного интервала времени (после предыдущего срабатывания)
@@ -58,40 +67,38 @@ public static class Helper
         // получаем текущее время
         var now = DateTime.UtcNow;
 
-        // формируем ключ состоящий из вызывающего объекта и номера строки из которой вызывается метод
-        var key = new Tuple<object, int>(caller, lineNumber);
+        var memory = s_callers.GetOrCreateValue(caller);
+        lock (memory)
+        {
+            // получаем время следующего срабатывания для данного ключа
+            // если в словаре еще нет времени - считаем что сработать нужно сейчас
+            // время еще не пришло?
+            if (memory.Intervals.TryGetValue(lineNumber, out var next) && next > now)
+                return false;
 
-        // получаем время следующего срабатывания для данного ключа
-        if (!intervals.TryGetValue(key, out var next))
-            next = now;// если в словаре еще нет времени - считаем что сработать нужно сейчас
-
-        // время еще не пришло?
-        if (next > now)
-            return false;
-
-        // формируем время следующего срабатывания
-        intervals[key] = now.AddMilliseconds(interval);
+            // формируем время следующего срабатывания
+            memory.Intervals[lineNumber] = now.AddMilliseconds(interval);
+        }
 
         // время пришло - возвращаем true
         return true;
     }
-
-    private static ConcurrentDictionary<Tuple<object, int>, bool> conditions = new();
 
     /// <summary>
     /// Возвращает true если условие изменилось с false на true
     /// </summary>
     public static bool Triggered(this object sender, bool condition, [CallerLineNumber] int lineNumber = 0)
     {
-        // формируем ключ состоящий из вызывающего объекта и номера строки из которой вызывается метод
-        var key = new Tuple<object, int>(sender, lineNumber);
+        bool old;
+        var memory = s_callers.GetOrCreateValue(sender);
+        lock (memory)
+        {
+            // получаем предыдущее значение условия
+            old = memory.Conditions.GetValueOrDefault(lineNumber);
 
-        // получаем предыдущее значение условия
-        if (!conditions.TryGetValue(key, out var old))
-            old = false;
-
-        // запоминаем новое состояние
-        conditions[key] = condition;
+            // запоминаем новое состояние
+            memory.Conditions[lineNumber] = condition;
+        }
 
         // если сейчас условие выполняется, а раньше - не выполнялось - возвращаем true
         if (condition && !old)

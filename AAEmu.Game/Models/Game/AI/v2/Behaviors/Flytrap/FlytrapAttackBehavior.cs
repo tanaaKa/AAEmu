@@ -82,8 +82,8 @@ public class FlytrapAttackBehavior : Behavior
         var finalPoint = gimmick.Target;
 
         var range = 0.1f;
-        var moveDistance = gimmick.BaseMoveSpeed * (delta.Milliseconds / 1000.0f) + 1f;
-        var moveDistanceZ = gimmick.Template.Gravity * (delta.Milliseconds / 1000.0f);
+        var moveDistance = gimmick.BaseMoveSpeed * (float)StepSeconds(delta) + 1f;
+        var moveDistanceZ = gimmick.Template.Gravity * (float)StepSeconds(delta);
         var distanceToTarget = MathUtil.CalculateDistance(gimmickPosition, gimmick.Target, true);
 
         if (AppConfiguration.Instance.World.GeoDataMode)

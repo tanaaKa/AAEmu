@@ -15,7 +15,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 ## Movement
 
 - Walk to a point, follow a player, stop (verified).
-- Routes that follow the game's navigation data instead of straight lines (route fix untested).
+- Routes that follow the game's navigation data instead of straight lines, searched over its triangles (new search untested in game).
 - Roam around a home area and walk back after a death (verified).
 - Sprint on long walks, stopping near the goal, in a fight or when mana runs low (untested).
 - Ride a mount on long trips: call it, get on, get off near the goal or when a fight starts (untested).
@@ -45,6 +45,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Sell junk to a merchant in sight when the bag fills up (untested).
 - Throw out junk when the bag is full and no merchant is near (untested).
 - Never spawn without clothes (untested).
+- Never fight without a weapon. A bot without one is handed one that fits its trees when it logs in (untested).
 - **Titles**: `TitleShowPercent` of bots that earned a title show one of them, always the same one. `TitleGivePercent` of bots without any title are handed a random one (`Titles`) (untested).
 - **Skill tree swaps**: now and then a bot standing near a skill manager NPC swaps its second or third tree for another, pays `TreeSwapPrice` and learns the new tree's skills. About `TreeSwapPercentPerDay` of bots do so on a day (`TreeSwaps`, `TreeSwapMinLevel`, `TreeSwapNpcRadius`) (untested).
 - **Regrading**: every `GearUpgradeMinutes` a bot buys a regrade scroll and uses it on a piece it wears, below grade `RegradeMaxGrade` and only where the item cannot break unless `RegradeRiskBreaking` is on (`Regrade`, `RegradeScrollPrice`) (untested).
@@ -166,6 +167,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - `/bot list`: every bot and what it is doing.
 - `/bot info`: counters (in several messages) for routes, quests, gathering, gear, skills, chat, auctions, mounts, gliders, flee, PvP, pack runs, deaths, parties, tactics, travel, errands, farming, levels, expeditions, population and tick cost.
 - `/bot info <name>`: everything about one bot.
+- `/bot info server`: how long the server loops take, their worst pass of the last minute, and what they waited for (untested).
 - `/bot login`, `logout`, `here`, `follow`, `goto`, `stop`, `attack`, `grind`.
 - About 200 settings in the `Bots` config section to turn each feature on or off and tune it.
 

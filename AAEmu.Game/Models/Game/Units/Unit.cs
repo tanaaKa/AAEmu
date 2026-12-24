@@ -272,7 +272,8 @@ public class Unit : BaseUnit, IUnit
 
     public UnitProcs Procs { get; protected set; }
 
-    public ConcurrentDictionary<uint, Aggro> AggroTable { get; } = [];
+    // One lock is enough here. A default table has one for each processor and takes them all to say whether it is empty.
+    public ConcurrentDictionary<uint, Aggro> AggroTable { get; } = new(1, 5);
 
     public Unit()
     {
@@ -707,12 +708,16 @@ public class Unit : BaseUnit, IUnit
         }
     }
 
+    // Handed out when a unit has no bonuses, nobody may add to them
+    private static readonly List<Bonus> s_noBonuses = [];
+    private static readonly List<DynamicBonus> s_noDynamicBonuses = [];
+
     public List<Bonus> GetBonuses(UnitAttribute attribute)
     {
-        var result = new List<Bonus>();
+        List<Bonus> result = null;
         if (Bonuses == null)
         {
-            return result;
+            return s_noBonuses;
         }
         lock (BonusLock)
         {
@@ -722,12 +727,12 @@ public class Unit : BaseUnit, IUnit
                 {
                     if (bonus?.Template != null && bonus.Template.Attribute == attribute)
                     {
-                        result.Add(bonus);
+                        (result ??= []).Add(bonus);
                     }
                 }
             }
         }
-        return result;
+        return result ?? s_noBonuses;
     }
 
     public override void AddDynamicBonus(uint bonusIndex, DynamicBonus bonus)
@@ -760,10 +765,10 @@ public class Unit : BaseUnit, IUnit
 
     public List<DynamicBonus> GetDynamicBonuses(UnitAttribute attribute)
     {
-        var result = new List<DynamicBonus>();
-        if (DynamicBonuses == null)
+        List<DynamicBonus> result = null;
+        if (DynamicBonuses is not { Count: > 0 })
         {
-            return result;
+            return s_noDynamicBonuses;
         }
         lock (BonusLock)
         {
@@ -773,12 +778,12 @@ public class Unit : BaseUnit, IUnit
                 {
                     if (bonus?.Template != null && bonus.Template.Attribute == attribute)
                     {
-                        result.Add(bonus);
+                        (result ??= []).Add(bonus);
                     }
                 }
             }
         }
-        return result;
+        return result ?? s_noDynamicBonuses;
     }
 
     public double CalculateWithBonuses(double value, UnitAttribute attr)
@@ -1703,10 +1708,7 @@ public class Unit : BaseUnit, IUnit
             aggro = new Aggro(unit);
             aggro.AddAggro(kind, amount);
             if (AggroTable.TryAdd(unit.ObjId, aggro))
-            {
-                unit.Events.OnHealed += OnAbuserHealed;
-                unit.Events.OnDeath += OnAbuserDied;
-            }
+                ListenTo(unit);
 
             // TODO: make this party/raid wide? Take into account pets/slaves?
             // If there is a quest starter attached to this NPC, start it when unit gets added for the first time
@@ -1761,27 +1763,60 @@ public class Unit : BaseUnit, IUnit
         // var player = unit as Character;
         // player?.SendMessage($"ClearAggroOfUnit {player.Name} for {this.ObjId}");
 
-        var lastAggroCount = AggroTable.Count;
-        if (lastAggroCount <= 0)
-        {
-            return;
-        }
+        StopListeningTo(unit);
         if (AggroTable.TryRemove(unit.ObjId, out _))
+            (this as Npc)?.CheckIfEmptyAggroToReturn(unit);
+    }
+
+    private void ListenTo(Unit abuser)
+    {
+        // Adding to an event is a read and a write, two monsters doing it at once would lose one of them
+        lock (abuser.Events)
         {
-            unit.Events.OnHealed -= OnAbuserHealed;
-            unit.Events.OnDeath -= OnAbuserDied;
+            abuser.Events.OnHealed += OnAbuserHealed;
+            abuser.Events.OnDeath += OnAbuserDied;
         }
-        else
+    }
+
+    /// <summary>
+    /// Ends what <see cref="ListenTo"/> began. Whoever is left on an event is called for every heal,
+    /// and is kept in memory for as long as the healed unit is.
+    /// </summary>
+    protected void StopListeningTo(Unit abuser)
+    {
+        if (abuser?.Events == null)
+            return;
+
+        lock (abuser.Events)
         {
-            Logger.Warn($"Failed to remove unit[{unit.ObjId}] aggro from NPC[{ObjId}]");
+            abuser.Events.OnHealed -= OnAbuserHealed;
+            abuser.Events.OnDeath -= OnAbuserDied;
+        }
+    }
+
+    /// <summary>
+    /// Empties the aggro table and lets go of everyone on it, for a unit that leaves the world
+    /// </summary>
+    protected void ForgetAbusers()
+    {
+        foreach (var (_, aggro) in AggroTable)
+        {
+            StopListeningTo(aggro.Owner);
+            (aggro.Owner as Character)?.IsInAggroListOf.TryRemove(ObjId, out _);
         }
 
-        if (AggroTable.Count != lastAggroCount)
-            (this as Npc)?.CheckIfEmptyAggroToReturn(unit);
+        AggroTable.Clear();
     }
 
     public void OnAbuserHealed(object sender, OnHealedArgs args)
     {
+        // Healing somebody it no longer fights is none of its business
+        if (args.Target != null && !AggroTable.ContainsKey(args.Target.ObjId))
+        {
+            StopListeningTo(args.Target);
+            return;
+        }
+
         AddUnitAggro(AggroKind.Heal, args.Healer, args.HealAmount);
     }
 
@@ -1795,14 +1830,24 @@ public class Unit : BaseUnit, IUnit
         // Adding for tagging
         CharacterTagging.ClearAllTaggers();
 
-        foreach (var table in AggroTable)
-        {
-            var unit = table.Value.Owner?.ParentWorld.GetUnit(table.Key);
-            if (unit != null)
-            {
-                unit.Events.OnHealed -= OnAbuserHealed;
-                unit.Events.OnDeath -= OnAbuserDied;
-            }
-        }
+        foreach (var (_, aggro) in AggroTable)
+            StopListeningTo(aggro.Owner);
+    }
+
+    private int _lengthyEffects;
+
+    /// <summary>
+    /// Whether the effects of an earlier skill are still being applied, as they are while the unit speaks
+    /// </summary>
+    public bool HasLengthyEffects => Volatile.Read(ref _lengthyEffects) > 0;
+
+    internal void BeginLengthyEffects()
+    {
+        Interlocked.Increment(ref _lengthyEffects);
+    }
+
+    internal void EndLengthyEffects()
+    {
+        Interlocked.Decrement(ref _lengthyEffects);
     }
 }

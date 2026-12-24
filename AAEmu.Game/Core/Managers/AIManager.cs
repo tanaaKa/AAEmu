@@ -30,8 +30,26 @@ public class AIManager : Singleton<AIManager>, IAIManager
     private bool _listChanged;
     private DateTime _listBuiltAt;
 
-    /// <summary>How long one pass over all NPCs took lately, in milliseconds. It is due every 100.</summary>
-    public static double TickMs { get; private set; }
+    /// <summary>How long the passes over all NPCs took lately. One is due every 100 milliseconds.</summary>
+    public static PassTimes Times { get; } = new(100);
+
+    private static readonly TimeSpan s_slowestKept = TimeSpan.FromMinutes(1);
+    private static double s_slowestMs;
+    private static DateTime s_slowestAt;
+
+    /// <summary>The single NPC that held up the others longest during the last minute</summary>
+    public static string Slowest { get; private set; } = "none yet";
+
+    private static void NoteSlowest(NpcAi ai, long ticks, DateTime now)
+    {
+        var took = System.Diagnostics.Stopwatch.GetElapsedTime(0, ticks).TotalMilliseconds;
+        if (took < s_slowestMs && now - s_slowestAt < s_slowestKept)
+            return;
+
+        s_slowestMs = took;
+        s_slowestAt = now;
+        Slowest = $"{took:0.0} ms for NPC {ai.Owner?.TemplateId} in {ai.GetCurrentBehavior()?.GetType().Name ?? "no behavior"}";
+    }
 
     /// <summary>How many NPCs the last pass went over</summary>
     public static int TickedCount { get; private set; }
@@ -43,12 +61,12 @@ public class AIManager : Singleton<AIManager>, IAIManager
     public static int PutOffCount { get; private set; }
 
     private static readonly TimeSpan s_watchedRefresh = TimeSpan.FromSeconds(1);
-    private HashSet<Models.Game.World.Region> _watched = [];
+    private uint _watchedLook;
     private DateTime _watchedBuiltAt;
     private uint _pass;
 
     /// <summary>
-    /// Collects the regions a player can see into, which is two regions out from where the player stands.
+    /// Marks the regions a player can see into, which is two regions out from where the player stands.
     /// </summary>
     private void FindWatchedRegions(DateTime now)
     {
@@ -56,24 +74,15 @@ public class AIManager : Singleton<AIManager>, IAIManager
             return;
 
         _watchedBuiltAt = now;
-        var watched = new HashSet<Models.Game.World.Region>();
+        _watchedLook++;
         foreach (var character in World.WorldManager.Instance.GetAllCharacters())
         {
             if (BotManager.IsBot(character) || character.Region == null)
                 continue;
 
-            foreach (var near in character.Region.GetNeighbors())
-            {
-                if (near == null || !watched.Add(near))
-                    continue;
-
-                foreach (var further in near.GetNeighbors())
-                    if (further != null)
-                        watched.Add(further);
-            }
+            foreach (var region in character.Region.GetNeighbors())
+                region.LastWatchedLook = _watchedLook;
         }
-
-        _watched = watched;
     }
 
     /// <summary>How many NPCs that left the world were taken off the list since the server started</summary>
@@ -110,6 +119,9 @@ public class AIManager : Singleton<AIManager>, IAIManager
         }
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var turnStarted = started;
+        var longestTurn = 0L;
+        NpcAi slowest = null;
         var gone = 0;
         var awakeBefore = NpcAi.Awake;
         var putOff = 0;
@@ -128,7 +140,7 @@ public class AIManager : Singleton<AIManager>, IAIManager
                     continue;
                 }
 
-                if (divider > 1 && owner.AggroTable.IsEmpty && !owner.IsInBattle && !_watched.Contains(owner.Region))
+                if (divider > 1 && owner.AggroTable.IsEmpty && !owner.IsInBattle && owner.Region?.LastWatchedLook != _watchedLook)
                 {
                     if ((owner.ObjId + _pass) % divider != 0)
                     {
@@ -137,16 +149,29 @@ public class AIManager : Singleton<AIManager>, IAIManager
                     }
 
                     npcai.Tick(delta * divider);
-                    continue;
+                }
+                else
+                {
+                    npcai.Tick(delta);
                 }
 
-                npcai.Tick(delta);
+                var turnEnded = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (turnEnded - turnStarted > longestTurn)
+                {
+                    longestTurn = turnEnded - turnStarted;
+                    slowest = npcai;
+                }
+
+                turnStarted = turnEnded;
             }
             catch (Exception e)
             {
                 Logger.Error(e);
             }
         }
+
+        if (slowest != null)
+            NoteSlowest(slowest, longestTurn, now);
 
         // Enough of them left the world to make a new list worth it
         if (gone > 0 && gone * 20 >= npcAis.Length)
@@ -158,7 +183,7 @@ public class AIManager : Singleton<AIManager>, IAIManager
         TickedCount = npcAis.Length - gone;
         AwakeCount = (int)(NpcAi.Awake - awakeBefore);
         PutOffCount = putOff;
-        TickMs = TickMs * 0.9 + System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds * 0.1;
+        Times.AddSince(started);
     }
 
     public void Stop()

@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using System.Diagnostics;
+using System.Numerics;
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.IO;
 using AAEmu.Game.Models.ClientData;
@@ -18,6 +19,31 @@ public class WorldCell
     public int CellY { get; init; }
     public bool Loaded { get; private set; }
     private readonly Lock _loadLock = new();
+    private int _isLoadRequested;
+
+    /// <summary>
+    /// A few files at a time, so that loading the map leaves processors for the game
+    /// </summary>
+    private static readonly ParallelOptions s_loadOptions = new() { MaxDegreeOfParallelism = 4 };
+    private static readonly SemaphoreSlim s_backgroundLoads = new(2);
+    private static int s_loads;
+    private static int s_aheadLoads;
+    private static long s_loadTicks;
+    private static long s_slowestLoadTicks;
+
+    /// <summary>For /bot info</summary>
+    public static string Diagnostics
+    {
+        get
+        {
+            var loads = s_loads;
+            return loads == 0
+                ? "no map squares loaded"
+                : $"{loads} map squares loaded, {s_aheadLoads} of them ahead of time, {Stopwatch.GetElapsedTime(0, s_loadTicks).TotalMilliseconds / loads:0} ms each, "
+                  + $"slowest {Stopwatch.GetElapsedTime(0, s_slowestLoadTicks).TotalMilliseconds:0} ms";
+        }
+    }
+
     private JVector CellOffset { get; set; }
     internal ushort[,] HeightMap { get; private set; }
     private float MinHeight { get; set; }
@@ -90,20 +116,48 @@ public class WorldCell
         }
 
         // Load the 4x4 grid of path folders into this cell
-        for (var y = 0; y < 4; y++)
+        Parallel.For(0, 16, s_loadOptions, i =>
         {
-            for (var x = 0; x < 4; x++)
+            var (x, y) = (i % 4, i / 4);
+            var pathX = (uint)(CellX * 4 + x);
+            var pathY = (uint)(CellY * 4 + y);
+            var pathFolder = $"{pathX:000}_{pathY:000}";
+            var pathBaiLoader = new BaseBaiLoader(Template);
+            pathBaiLoader.LoadBaiFilesFromFolder(pathFolder); // (x != 0 || y != 0)
+            if (AppConfiguration.Instance.World.NavMeshRoutes)
+                pathBaiLoader.Compact();
+            BaiLoader[x, y] = pathBaiLoader;
+            if (!Template.PathBaiLoader.TryAdd((pathX, pathY), pathBaiLoader))
+                Logger.Warn($"PathBaiLoader already contains key ({pathX}, {pathY}) for template {Template.Name}");
+        });
+    }
+
+    /// <summary>
+    /// Has the cell loaded by another thread, for whoever can do without it until then
+    /// </summary>
+    public void LoadInBackground()
+    {
+        if (Loaded || Interlocked.Exchange(ref _isLoadRequested, 1) != 0)
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            await s_backgroundLoads.WaitAsync();
+            try
             {
-                var pathX = (uint)(CellX * 4 + x);
-                var pathY = (uint)(CellY * 4 + y);
-                var pathFolder = $"{pathX:000}_{pathY:000}";
-                var pathBaiLoader = new BaseBaiLoader(Template);
-                pathBaiLoader.LoadBaiFilesFromFolder(pathFolder); // (x != 0 || y != 0)
-                BaiLoader[x, y] = pathBaiLoader;
-                if (!Template.PathBaiLoader.TryAdd((pathX, pathY), pathBaiLoader))
-                    Logger.Warn($"PathBaiLoader already contains key ({pathX}, {pathY}) for template {Template.Name}");
+                if (!Loaded)
+                    Interlocked.Increment(ref s_aheadLoads);
+                VerifyCellLoaded();
             }
-        }
+            catch (Exception e)
+            {
+                Logger.Error(e, $"Cell {CellX}, {CellY} of {Template.Name} could not be loaded ahead");
+            }
+            finally
+            {
+                s_backgroundLoads.Release();
+            }
+        });
     }
 
     /// <summary>
@@ -120,9 +174,16 @@ public class WorldCell
             if (Loaded)
                 return this;
 
+            var started = Stopwatch.GetTimestamp();
             HeightMap = new ushort[WorldManager.CELL_HMAP_RESOLUTION, WorldManager.CELL_HMAP_RESOLUTION];
             LoadBaiFiles();
             Loaded = LoadCellHeightMapFromClientData();
+
+            var took = Stopwatch.GetTimestamp() - started;
+            Interlocked.Increment(ref s_loads);
+            Interlocked.Add(ref s_loadTicks, took);
+            if (took > s_slowestLoadTicks)
+                s_slowestLoadTicks = took;
         }
         return this;
     }

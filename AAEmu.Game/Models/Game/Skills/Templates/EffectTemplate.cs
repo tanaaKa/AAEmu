@@ -33,6 +33,12 @@ public abstract class EffectTemplate
     {
     }
 
+    /// <summary>
+    /// How long the next effect of a skill or plot waits after this one, in milliseconds.
+    /// The effect itself never waits, since buffs apply effects too and they do so in the middle of a hit.
+    /// </summary>
+    public virtual int WaitAfter => 0;
+
     public virtual int GetDuration(uint abLevel)
     {
         return 0;

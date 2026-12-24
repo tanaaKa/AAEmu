@@ -41,6 +41,11 @@ public static class Program
         _launchArgs = args;
         Initialization();
 
+        // The loops of the world share the thread pool with handlers that wait for the database.
+        // The pool is slow to add threads once all of them wait, and nothing moves until it did.
+        ThreadPool.GetMinThreads(out var workerThreads, out var ioThreads);
+        ThreadPool.SetMinThreads(Math.Max(workerThreads, 64), ioThreads);
+
         if (args.Length > 0 && args[0] == "compiler-check")
         {
             Logger.Info("Check compilation");

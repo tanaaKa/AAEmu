@@ -51,9 +51,17 @@ public class AreaTriggerManager : Singleton<AreaTriggerManager>, IAreaTriggerMan
 
             foreach (var trigger in _areaTriggers)
             {
-                // if (trigger.Owner.Position)
-                if (trigger?.Owner?.Region?.HasPlayerActivity() ?? false)
-                    trigger?.Tick(delta);
+                // One that fails must not keep the others from running
+                try
+                {
+                    // if (trigger.Owner.Position)
+                    if (trigger?.Owner?.Region?.HasPlayerActivity() ?? false)
+                        trigger?.Tick(delta);
+                }
+                catch (Exception e)
+                {
+                    Logger.Error(e, $"Error in area trigger of doodad {trigger?.Owner?.TemplateId}, skill {trigger?.SkillId}");
+                }
             }
 
             lock (_remLock)

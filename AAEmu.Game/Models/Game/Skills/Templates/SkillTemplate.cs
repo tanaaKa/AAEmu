@@ -1,4 +1,5 @@
 ﻿using AAEmu.Game.Models.Game.Animation;
+using AAEmu.Game.Models.Game.Skills.Effects;
 using AAEmu.Game.Models.Game.Skills.Plots;
 
 namespace AAEmu.Game.Models.Game.Skills.Templates;
@@ -113,4 +114,12 @@ public class SkillTemplate
     public int DoodadHitFamily { get; set; }
     public List<SkillEffect> Effects { get; set; } = [];
     public bool FirstReagentOnly { get; set; }
+
+    private bool? _effectsTakeTime;
+
+    /// <summary>
+    /// Whether the effects are applied with pauses in between, as those with speech bubbles are
+    /// </summary>
+    public bool EffectsTakeTime => _effectsTakeTime ??= Effects.Any(effect => effect.Template?.WaitAfter > 0
+        || (effect.Template is SpecialEffect && EffectRepeatCount > 1 && EffectRepeatTick > 0));
 }

@@ -189,12 +189,9 @@ public class AiGeoDataManager(WorldTemplate worldTemplate)
 
     #region Finding the closest point
 
-    public NodeDescriptor FindСlosestToTheCurrent(uint zoneKey, JVector pos)
+    public JVector? FindСlosestToTheCurrent(uint zoneKey, JVector pos)
     {
-        var posX = pos.X;
-        var posY = pos.Y;
-
-        NodeDescriptor closestPointFound = null;
+        JVector? closestPointFound = null;
         var minDist = 99999.0f;
         
         var (sourceCellX, sourceCellY) = pos.ToCellIndex();
@@ -232,19 +229,14 @@ public class AiGeoDataManager(WorldTemplate worldTemplate)
         // Check all eligible chunks
         foreach (var bLoader in toCheckChunkList)
         {
-            if (bLoader == null)
+            if (bLoader?.Nav.NearestNodePlace(pos) is not { } node)
                 continue;
-            foreach (var netMission in bLoader.NetMissionReaders)
+
+            var distance = (node - pos).Length();
+            if (distance < minDist)
             {
-                foreach (var (_, nodeDescriptor) in netMission.NodeDescriptorList)
-                {
-                    var distance = (nodeDescriptor.Pos - pos).Length();
-                    if (distance < minDist)
-                    {
-                        closestPointFound = nodeDescriptor;
-                        minDist = distance;
-                    }
-                }
+                closestPointFound = node;
+                minDist = distance;
             }
         }
 
@@ -264,64 +256,12 @@ public class AiGeoDataManager(WorldTemplate worldTemplate)
         //stopWatch.Start();
         try
         {
-            var closestPoint = JVector.Zero;
-            var closestDistance = float.MaxValue;
-
             // Try to get height from .bai files data
-            var bai = worldTemplate.GetBaiByPos(pos);
-            if (bai != null)
-            {
-                if (bai.NetMissionReaders.Count > 0)
-                {
-                    foreach (var netMission in bai.NetMissionReaders)
-                    {
-                        foreach (var (_, nodeDescriptor) in netMission.NodeDescriptorList)
-                        {
-                            var dist = (nodeDescriptor.Pos - pos).Length();
-                            if (dist < closestDistance)
-                            {
-                                closestDistance = dist;
-                                closestPoint = nodeDescriptor.Pos;
-                                // Slightly optimize if very close to target point
-                                if (closestDistance < 0.01f)
-                                {
-                                    return closestPoint.Z;
-                                }
-                            }
-                        }
-                    }
-                }
+            if (worldTemplate.GetBaiByPos(pos)?.Nav.NearestPlace(pos) is { } closestPoint)
+                return closestPoint.Z;
 
-                if (bai.VertexMissionReaders.Count > 0)
-                {
-                    foreach (var vertexMission in bai.VertexMissionReaders)
-                    {
-                        foreach (var obstacleDataDescriptor in vertexMission.ObstacleDataDescriptorList)
-                        {
-                            var dist = (obstacleDataDescriptor.Pos - pos).Length();
-                            if (dist < closestDistance)
-                            {
-                                closestDistance = dist;
-                                closestPoint = obstacleDataDescriptor.Pos;
-                                // Slightly optimize if very close to target point
-                                if (closestDistance < 0.01f)
-                                {
-                                    return closestPoint.Z;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            
-            // Now compare to heightmap data
-            if (closestDistance >= float.MaxValue) 
-            {
-                // Fall back to raw heightmap data
-                closestPoint = new JVector(pos.X, pos.Y, worldTemplate.GetRawHeightMapHeight((int)MathF.Round(pos.X), (int)MathF.Round(pos.Y)));
-            }
-
-            return closestPoint.Z;
+            // Fall back to raw heightmap data
+            return worldTemplate.GetRawHeightMapHeight((int)MathF.Round(pos.X), (int)MathF.Round(pos.Y));
         }
         catch
         {

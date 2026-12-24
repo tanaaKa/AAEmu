@@ -23,6 +23,7 @@ public class BuffBreakersTests
     private const uint UnrelatedBuffId = 101; // no breaker rule
     private const uint StunBuffId = 200; // tagged StunTag
     private const uint HarmlessBuffId = 201; // tagged OtherTag only
+    private const uint ImmuneBuffId = 300; // given when the stun comes too often
 
     private readonly List<(FieldInfo Field, object Previous)> _swappedSingletons = [];
     private SkillManager _skillManager;
@@ -46,7 +47,8 @@ public class BuffBreakersTests
             [SongBuffId] = new() { Id = SongBuffId, StackRule = BuffStackRule.Independent },
             [UnrelatedBuffId] = new() { Id = UnrelatedBuffId, StackRule = BuffStackRule.Independent },
             [StunBuffId] = new() { Id = StunBuffId, StackRule = BuffStackRule.Refresh },
-            [HarmlessBuffId] = new() { Id = HarmlessBuffId, StackRule = BuffStackRule.Independent }
+            [HarmlessBuffId] = new() { Id = HarmlessBuffId, StackRule = BuffStackRule.Independent },
+            [ImmuneBuffId] = new() { Id = ImmuneBuffId, StackRule = BuffStackRule.Independent }
         });
 
         var buffGameData = new BuffGameData();
@@ -122,6 +124,28 @@ public class BuffBreakersTests
 
         await Assert.That(owner.Buffs.CheckBuff(SongBuffId)).IsFalse();
         await Assert.That(owner.Buffs.GetBuffCountById(StunBuffId)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AddBuff_AgainWhileTheImmuneBuffIsOn_StartsItsCounterOver()
+    {
+        SetField(BuffGameData.Instance, "_buffTolerances", new Dictionary<uint, BuffTolerance>
+        {
+            [StunTag] = new()
+            {
+                Id = 4,
+                BuffTagId = StunTag,
+                StepDuration = 10,
+                FinalStepBuffId = ImmuneBuffId,
+                Steps = [new BuffToleranceStep { Id = 1 }, new BuffToleranceStep { Id = 2, TimeReduction = 50 }, new BuffToleranceStep { Id = 3, TimeReduction = 50 }]
+            }
+        });
+        var owner = new BaseUnit();
+        for (var i = 0; i < 3; i++)
+            AddBuff(owner, StunBuffId);
+        await Assert.That(owner.Buffs.CheckBuff(ImmuneBuffId)).IsTrue();
+
+        await Assert.That(() => AddBuff(owner, StunBuffId)).ThrowsNothing();
     }
 
     private void AddBuff(BaseUnit owner, uint buffId)

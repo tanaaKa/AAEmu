@@ -350,6 +350,7 @@ public class OnKillAnyArgs : EventArgs
 public class OnHealedArgs : EventArgs
 {
     public Unit Healer { get; set; }
+    public Unit Target { get; set; }
     public int HealAmount { get; set; }
 }
 

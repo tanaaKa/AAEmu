@@ -48,10 +48,10 @@ public class BotMover(Bot bot)
     private const float MaxCoarseSeconds = 3f;
 
     /// <summary>A waypoint counts as passed once the bot is this close to it, in meters</summary>
-    private const float WaypointReachedRange = 1f;
+    private const float WaypointReachedRange = 0.5f;
 
     /// <summary>A next waypoint further away than this cannot belong to where the bot is now, in meters</summary>
-    private const float StaleWaypointRange = 60f;
+    private const float StaleWaypointRange = 250f;
 
     /// <summary>A route is searched again once the destination has moved this far from where the route ends, in meters</summary>
     private const float PathGoalDrift = 6f;

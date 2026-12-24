@@ -17,6 +17,7 @@ using AAEmu.Game.Models.Game.Units;
 using AAEmu.Game.Models.Game.Units.Movements;
 using AAEmu.Game.Models.Game.Units.Static;
 using AAEmu.Game.Models.Game.World;
+using AAEmu.Game.Models.Game.World.Navigation;
 using AAEmu.Game.Models.StaticValues;
 using AAEmu.Game.Utils;
 using Jitter2.LinearMath;
@@ -1037,8 +1038,8 @@ public partial class Npc : Unit
         // Generate a list of all player that we had aggro on
         foreach (var (objId, aggro) in AggroTable)
         {
-            var unit = aggro.Owner.ParentWorld.GetGameObject(objId);
-            if (unit is Character player)
+            StopListeningTo(aggro.Owner);
+            if (aggro.Owner.ParentWorld?.GetGameObject(objId) is Character player)
                 playerAggroList.Add(player);
         }
         // Clear the aggro table
@@ -1249,6 +1250,7 @@ public partial class Npc : Unit
 
         CheckMovedPosition(oldPosition);
         //SetPosition(Position);
+        _stopRepeatDue = DateTime.MinValue;
         BroadcastPacket(new SCOneUnitMovementPacket(ObjId, moveType), false);
         return false;
     }
@@ -1290,8 +1292,17 @@ public partial class Npc : Unit
 
         //CheckMovedPosition(oldPosition);
         //SetPosition(Position);
+        _stopRepeatDue = DateTime.MinValue;
         BroadcastPacket(new SCOneUnitMovementPacket(ObjId, moveType), false);
     }
+
+    /// <summary>A target or a stop that is still the same is told again after this time, for players who came near since</summary>
+    private static readonly TimeSpan s_repeatInterval = TimeSpan.FromSeconds(3);
+
+    private (JVector Position, sbyte Rotation, MoveTypeFlags Flags, GameStanceType Stance, MoveTypeAlertness Alertness) _toldStop;
+    private DateTime _stopRepeatDue;
+    private uint _toldTarget;
+    private DateTime _targetRepeatDue;
 
     public void StopMovement()
     {
@@ -1316,7 +1327,16 @@ public partial class Npc : Unit
         moveType.DeltaMovement[2] = 0;
         moveType.Stance = CurrentGameStance;// (sbyte)(CurrentAggroTarget?.ObjId > 0 ? 0 : 1);    // COMBAT = 0x0, IDLE = 0x1
         moveType.Alertness = CurrentAlertness;
-        moveType.Time = (uint)(DateTime.UtcNow - DateTime.UtcNow.Date).TotalMilliseconds;
+
+        // An NPC that stands and fights stops in every tick
+        var now = DateTime.UtcNow;
+        var stop = (Transform.Local.Position, moveType.RotationZ, moveType.Flags, CurrentGameStance, CurrentAlertness);
+        if (now < _stopRepeatDue && stop == _toldStop && AppConfiguration.Instance.World.NpcChaseRouteFixes)
+            return;
+        _toldStop = stop;
+        _stopRepeatDue = now + s_repeatInterval;
+
+        moveType.Time = (uint)(now - now.Date).TotalMilliseconds;
         BroadcastPacket(new SCOneUnitMovementPacket(ObjId, moveType), false);
     }
 
@@ -1328,7 +1348,17 @@ public partial class Npc : Unit
     public void SetTarget(Unit other)
     {
         CurrentTarget = other;
-        BroadcastPacket(new SCTargetChangedPacket(ObjId, other?.ObjId ?? 0), true);
+
+        // An NPC in a fight sets its target in every tick
+        var now = DateTime.UtcNow;
+        var targetId = other?.ObjId ?? 0;
+        if (now >= _targetRepeatDue || targetId != _toldTarget || !AppConfiguration.Instance.World.NpcChaseRouteFixes)
+        {
+            _toldTarget = targetId;
+            _targetRepeatDue = now + s_repeatInterval;
+            BroadcastPacket(new SCTargetChangedPacket(ObjId, targetId), true);
+        }
+
         Ai.AlreadyTargeted = other != null;
     }
 
@@ -1384,10 +1414,40 @@ public partial class Npc : Unit
         return dot / (toVia * toNext) < 0.5f;
     }
 
-    public void FindPath(Unit abuser)
+    /// <summary>
+    /// Whether nothing stands between the NPC and a place, as far as the navigation data tells
+    /// </summary>
+    public bool HasFreeWayTo(JVector place)
+    {
+        return !AppConfiguration.Instance.World.NavMeshRoutes || ParentWorld.Template.NavMesh.IsFree(Transform.World.Position, place);
+    }
+
+    /// <summary>
+    /// Searches a route over the triangles of the navigation data
+    /// </summary>
+    /// <returns>False when there is no way to the goal</returns>
+    private bool FindPathOnNavMesh()
+    {
+        var route = ParentWorld.Template.NavMesh.Find(Ai.PathNode.StartPointPos, Ai.PathNode.EndPointPos, true);
+
+        // The NPC goes straight at its target when nothing is in the way, and also when there is no way around
+        Ai.PathNode.FoundPath = route.Kind == NavRouteKind.Complete ? new Queue<JVector>(route.Points) : [];
+        Ai.PathNode.Position = Ai.PathNode.FoundPath.Count > 0 ? Ai.PathNode.FoundPath.Peek() : Ai.PathNode.EndPointPos;
+        Ai.PathNode.CurrentTargetPos = JVector.Zero;
+        return route.Kind != NavRouteKind.Partial;
+    }
+
+    /// <summary>
+    /// Searches a route to a unit and keeps it in the AI of the NPC
+    /// </summary>
+    /// <returns>False when there is no way to the unit</returns>
+    public bool FindPath(Unit abuser)
     {
         Ai.PathNode.StartPointPos = new JVector(Ai.Owner.Transform.World.Position.X, Ai.Owner.Transform.World.Position.Y, Ai.Owner.Transform.World.Position.Z);
         Ai.PathNode.EndPointPos = new JVector(abuser.Transform.World.Position.X, abuser.Transform.World.Position.Y, abuser.Transform.World.Position.Z);
+
+        if (AppConfiguration.Instance.World.NavMeshRoutes)
+            return FindPathOnNavMesh();
 
         Ai.PathNode.ZoneKey = Ai.Owner.Transform.ZoneId;
         var resList = Ai.PathNode.FindPath(Ai.Owner.ParentWorld, Ai.PathNode.StartPointPos, Ai.PathNode.EndPointPos);
@@ -1407,6 +1467,8 @@ public partial class Npc : Unit
                 player.SendMessage($"Path step -> {v3}");
             }
         }
+
+        return true;
     }
 
     /// <summary>
@@ -1492,6 +1554,7 @@ public partial class Npc : Unit
             Ai = null;
         }
 
+        ForgetAbusers();
         base.Delete();
     }
 

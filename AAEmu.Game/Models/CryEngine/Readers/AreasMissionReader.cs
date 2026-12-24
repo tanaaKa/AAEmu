@@ -21,7 +21,7 @@ public class AreasMissionReader(System.IO.Stream rawStream, uint zoneId) : BaiRe
     public List<JVector> Points { get; } = [];
 
     // Helpers to remove duplicates
-    public static ConcurrentBag<string> UsedAreaNames { get; set; } = [];
+    public static ConcurrentDictionary<string, byte> UsedAreaNames { get; set; } = [];
 
     //
 
@@ -108,11 +108,8 @@ public class AreasMissionReader(System.IO.Stream rawStream, uint zoneId) : BaiRe
         polygonArea.Height = Reader.ReadSingle();
         polygonArea.AiLightLevel = (AiLightLevel)Reader.ReadInt32();
 
-        if (IgnoreDuplicateAreaNames == false || !UsedAreaNames.Contains(polygonArea.Name))
-        {
+        if (IsWanted(polygonArea.Name))
             DesignerPathsList.Add(polygonArea);
-            UsedAreaNames.Add(polygonArea.Name);
-        }
     }
 
     private void ReadNavigationModifiersArea(SpecialArea specialArea)
@@ -144,11 +141,16 @@ public class AreasMissionReader(System.IO.Stream rawStream, uint zoneId) : BaiRe
         }
 
         ReadPoints(specialArea.Points);
-        if (IgnoreDuplicateAreaNames == false || !UsedAreaNames.Contains(specialArea.Name))
-        {
+        if (IsWanted(specialArea.Name))
             NavigationModifiers.Add(specialArea);
-            UsedAreaNames.Add(specialArea.Name);
-        }
+    }
+
+    /// <summary>
+    /// Whether an area should be kept, which goes for the first one of each name unless repeats are allowed
+    /// </summary>
+    private static bool IsWanted(string name)
+    {
+        return UsedAreaNames.TryAdd(name, 0) || !IgnoreDuplicateAreaNames;
     }
 
     private void ReadForbiddenArea(AiShape aiShape, ForbiddenAreasType forbiddenArea)
@@ -166,9 +168,8 @@ public class AreasMissionReader(System.IO.Stream rawStream, uint zoneId) : BaiRe
             aiShape.Points.Add(ReadVector3());
         }
 
-        if (IgnoreDuplicateAreaNames && UsedAreaNames.Contains(aiShape.Name))
+        if (!IsWanted(aiShape.Name))
             return;
-        UsedAreaNames.Add(aiShape.Name);
 
         switch (forbiddenArea)
         {

@@ -83,6 +83,10 @@ public class DamageEffect : EffectTemplate
             return;
         }
 
+        // A burning doodad has no stats to work the damage out from
+        if (caster is not Unit)
+            return;
+
         if (Bonuses != null)
         {
             foreach (var bonus in Bonuses)

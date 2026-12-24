@@ -73,6 +73,11 @@ public static class BotLeveler
         EquipmentItemSlot.Mainhand, EquipmentItemSlot.Offhand, EquipmentItemSlot.Ranged, EquipmentItemSlot.Musical
     ];
 
+    private static readonly EquipmentItemSlot[] s_weaponSlots =
+    [
+        EquipmentItemSlot.Mainhand, EquipmentItemSlot.Offhand, EquipmentItemSlot.Ranged, EquipmentItemSlot.Musical
+    ];
+
     private static readonly TimeSpan s_errorLogInterval = TimeSpan.FromMinutes(1);
 
     /// <summary>Gear by slot, weapon or armor, and kind. Built on first use.</summary>
@@ -84,6 +89,7 @@ public static class BotLeveler
     private static int s_treesGiven;
     private static int s_gearGiven;
     private static int s_gearRefused;
+    private static int s_armed;
     private static int s_placed;
     private static int s_placedBelowLevel;
     private static int s_notPlaced;
@@ -102,7 +108,7 @@ public static class BotLeveler
             var average = prepared > 0 ? (double)s_levelSum / prepared : 0;
             var gearKnown = s_gearKnown < 0 ? "not looked up yet" : s_gearKnown.ToString();
             return $"{prepared} bots made above level 1 (average level {average:0.#}), {s_notRaised} not raised, "
-                   + $"{s_treesGiven} skill trees given, {s_gearGiven} gear pieces given, {s_gearRefused} refused, gear items known: {gearKnown}, "
+                   + $"{s_treesGiven} skill trees given, {s_gearGiven} gear pieces given, {s_gearRefused} refused, {s_armed} bots without weapons armed, gear items known: {gearKnown}, "
                    + $"{s_placed} placed at quest NPCs ({s_placedBelowLevel} of them at a lower level's), {s_notPlaced} left at the race start, {s_errors} errors";
         }
     }
@@ -587,9 +593,80 @@ public static class BotLeveler
     }
 
     /// <summary>
+    /// The skill tree whose starting weapons suit a tree. The game data has none for Witchcraft, Defense, Auramancy
+    /// and Songcraft, as no player starts with one of them.
+    /// </summary>
+    public static AbilityType WeaponsOf(AbilityType tree)
+    {
+        return tree switch
+        {
+            AbilityType.Illusion or AbilityType.Will => AbilityType.Magic,
+            AbilityType.Adamant => AbilityType.Fight,
+            AbilityType.Romance => AbilityType.Vocation,
+            _ => tree
+        };
+    }
+
+    /// <summary>
+    /// Gives a bot weapons for the hands and slots that have none, as good as its level allows.
+    /// Upgrades only ever replace a weapon of the same kind, so an empty hand would stay empty for good.
+    /// </summary>
+    /// <param name="character">A character that is not in the world yet</param>
+    /// <param name="random">Source of the random choices</param>
+    /// <returns>True when the bot got at least one weapon</returns>
+    public static bool Arm(Character character, Random random)
+    {
+        try
+        {
+            var equipment = character.Inventory?.Equipment;
+            if (equipment == null)
+                return false;
+
+            // The first of its trees that comes with weapons decides, a mage with Defense keeps to its staff
+            var items = new[] { character.Ability1, character.Ability2, character.Ability3 }
+                .Select(tree => CharacterManager.Instance.GetStartingItems(tree))
+                .FirstOrDefault(start => start is { Mainhand: > 0 });
+            items ??= CharacterManager.Instance.GetStartingItems(WeaponsOf(character.Ability1));
+            if (items == null)
+                return false;
+
+            var bareHanded = equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand) == null;
+            var given = 0;
+            foreach (var slot in s_weaponSlots)
+            {
+                var templateId = slot switch
+                {
+                    EquipmentItemSlot.Mainhand => items.Mainhand,
+                    // What is in the main hand may need both hands
+                    EquipmentItemSlot.Offhand => bareHanded ? items.Offhand : 0,
+                    EquipmentItemSlot.Ranged => items.Ranged,
+                    _ => items.Musical
+                };
+                if (templateId != 0 && equipment.GetItemBySlot((int)slot) == null
+                    && Equip(character, equipment, null, new BotGearCandidate(templateId, slot, true, 0, 1, 0, 0)))
+                    given++;
+            }
+
+            if (given == 0)
+                return false;
+
+            GiveGear(character, random, s_weaponSlots);
+            Interlocked.Increment(ref s_armed);
+            if (bareHanded)
+                Logger.Info($"Bot {character.Name} had empty hands and got weapons for level {character.Level}");
+            return true;
+        }
+        catch (Exception e)
+        {
+            ReportError(e, $"Could not arm bot {character.Name}");
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Replaces what the character wears with gear of its level: the armor type it wears and the kinds of weapon it holds
     /// </summary>
-    private static int GiveGear(Character character, Random random)
+    private static int GiveGear(Character character, Random random, EquipmentItemSlot[] slots = null)
     {
         var equipment = character.Inventory?.Equipment;
         if (equipment == null)
@@ -599,7 +676,7 @@ public static class BotLeveler
         var given = 0;
         var chestType = (equipment.GetItemBySlot((int)EquipmentItemSlot.Chest)?.Template as ArmorTemplate)?.WearableTemplate?.TypeId;
 
-        foreach (var slot in s_gearSlots)
+        foreach (var slot in slots ?? s_gearSlots)
         {
             var worn = equipment.GetItemBySlot((int)slot);
             bool isWeapon;

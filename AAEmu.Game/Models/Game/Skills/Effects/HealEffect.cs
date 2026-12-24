@@ -154,7 +154,7 @@ public class HealEffect : EffectTemplate
             targetChar.RecordPvpHealFrom(healerChar);
         }
 
-        trg.Events.OnHealed(this, new OnHealedArgs { Healer = (Unit)caster, HealAmount = value });
+        trg.Events.OnHealed(this, new OnHealedArgs { Healer = (Unit)caster, Target = trg, HealAmount = value });
         trg.PostUpdateCurrentHp(trg, oldHp, trg.Hp, KillReason.Unknown);
     }
 }

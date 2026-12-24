@@ -13,14 +13,25 @@ public class SkillModifiers
 
     public double ApplyModifiers(Skill skill, SkillAttribute attribute, double baseValue)
     {
-        var endValue = baseValue;
-
-        var modifiers = GetModifiersForSkillIdWithAttribute(skill.Template.Id, attribute).OrderBy(mod => mod.UnitModifierType).ToList();
-
-        foreach (var tag in SkillManager.Instance.GetSkillTags(skill.Template.Id))
+        // Most units have no modifiers for most of their skills
+        List<SkillModifier> modifiers = null;
+        lock (_lock)
         {
-            modifiers.AddRange(GetModifiersForTagIdWithAttribute(tag, attribute));
+            if (_modifiersBySkillId.Count == 0 && _modifiersByTagId.Count == 0)
+                return baseValue;
+
+            Collect(GetModifiersForSkillId(skill.Template.Id), attribute, ref modifiers);
+            if (modifiers is { Count: > 1 })
+                modifiers = modifiers.OrderBy(mod => mod.UnitModifierType).ToList();
+
+            foreach (var tag in SkillManager.Instance.GetSkillTags(skill.Template.Id))
+                Collect(GetModifiersForTagId(tag), attribute, ref modifiers);
         }
+
+        if (modifiers == null)
+            return baseValue;
+
+        var endValue = baseValue;
 
         foreach (var modifier in modifiers)
         {
@@ -36,6 +47,16 @@ public class SkillModifiers
         }
 
         return endValue;
+    }
+
+    private static void Collect(List<SkillModifier> from, SkillAttribute attribute, ref List<SkillModifier> to)
+    {
+        if (from == null)
+            return;
+
+        foreach (var modifier in from)
+            if (modifier != null && modifier.SkillAttribute == attribute)
+                (to ??= []).Add(modifier);
     }
 
     public List<SkillModifier> GetModifiersForSkillIdWithAttribute(uint skillId, SkillAttribute attribute)

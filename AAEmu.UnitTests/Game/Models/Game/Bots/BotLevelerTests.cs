@@ -231,6 +231,20 @@ public class BotLevelerTests
     }
 
     [Test]
+    [Arguments(AbilityType.Illusion)]
+    [Arguments(AbilityType.Adamant)]
+    [Arguments(AbilityType.Will)]
+    [Arguments(AbilityType.Romance)]
+    [Arguments(AbilityType.Fight)]
+    [Arguments(AbilityType.Love)]
+    public async Task WeaponsOf_AnyTree_IsOneThatPlayersStartWith(AbilityType tree)
+    {
+        AbilityType[] withWeapons = [AbilityType.Fight, AbilityType.Death, AbilityType.Wild, AbilityType.Magic, AbilityType.Vocation, AbilityType.Love];
+
+        await Assert.That(withWeapons).Contains(BotLeveler.WeaponsOf(tree));
+    }
+
+    [Test]
     public async Task Diagnostics_BeforeAnyBot_ReadsWithoutGameData()
     {
         await Assert.That(BotLeveler.Diagnostics).Contains("bots made above level 1");

@@ -15,6 +15,11 @@ public class PlotEventEffect
     public uint ActualId { get; set; }
     public string ActualType { get; set; }
 
+    /// <summary>
+    /// How long the plot waits after this effect, in milliseconds
+    /// </summary>
+    public int WaitAfter => SkillManager.Instance.GetEffectTemplate(ActualId, ActualType)?.WaitAfter ?? 0;
+
     public void ApplyEffect(PlotState state, PlotTargetInfo targetInfo, PlotEventTemplate evt, ref byte flag, bool channeled = false, CompressedGamePackets gamePackets = null)
     {
         var template = SkillManager.Instance.GetEffectTemplate(ActualId, ActualType);

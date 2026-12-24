@@ -323,6 +323,7 @@ public class BotCmd : ICommand
     /// </summary>
     private static readonly (string Key, string Title, Func<string> Text)[] s_topics =
     [
+        ("server", "Server", ServerDetails),
         ("routes", "Route searches", () => $"{BotPathfinder.Searches} searches, {BotPathfinder.Failures} without a route " +
             $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, led back {BotPathfinder.Backtracks}, error {BotPathfinder.Errors})"),
         ("travel", "Travel", () => $"{BotTraveller.Diagnostics}, stopped at the map edge {BotMover.EdgeStops}, put back on the map {BotMover.Rescues}, turned back and forth {BotMover.Dithers}"),
@@ -404,6 +405,27 @@ public class BotCmd : ICommand
         return outside.StartsWith("0 ", StringComparison.Ordinal) || outside.EndsWith(" 0", StringComparison.Ordinal) || outside == "0";
     }
 
+    /// <summary>Average and longest time of the passes of a loop during the last minute</summary>
+    private static string Passes(AAEmu.Game.Core.Managers.PassTimes times)
+    {
+        return $"{times.Mean:0.0} ms and {times.Worst:0} at worst";
+    }
+
+    /// <summary>
+    /// What the loops of the server had to wait for
+    /// </summary>
+    private static string ServerDetails()
+    {
+        var npcTimes = AAEmu.Game.Core.Managers.AIManager.Times;
+        var manager = BotManager.Instance;
+        var seconds = Math.Max(1.0, (DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalSeconds);
+        return $"passes over their time in the last minute {npcTimes.Late} for NPCs and {manager.MoveTimes.Late} for bot movement and {manager.BrainTimes.Late} for bot decisions, "
+            + $"slowest NPC {AAEmu.Game.Core.Managers.AIManager.Slowest}, "
+            + $"routes ({AAEmu.Game.Models.Game.World.Navigation.NavMesh.Diagnostics}), {AAEmu.Game.Models.Game.World.WorldCell.Diagnostics}, "
+            + $"{Monitor.LockContentionCount / seconds:0} waits for a lock per second, {ThreadPool.PendingWorkItemCount} jobs waiting for one of {ThreadPool.ThreadCount} threads, "
+            + $"{GC.GetTotalAllocatedBytes() / 1048576.0 / seconds:0} MB of new objects per second";
+    }
+
     private void Section(IMessageOutput messageOutput, string title, string text)
     {
         CommandManager.SendNormalText(this, messageOutput, $"{TitleColor}{title}|r  {WithoutZeros(text)}");
@@ -437,14 +459,15 @@ public class BotCmd : ICommand
             $"{TitleColor}Bots|r  {bots.Count(b => b.IsOnline)} of {bots.Count} online (limit {config.OnlineTarget}, target {config.TargetPopulation}), " +
             $"{manager.QueuedLogins} waiting to log in, {manager.SeedBacklogCount} still to make, {manager.SessionsEnded} sessions ended");
         CommandManager.SendNormalText(this, messageOutput,
-            $"{TitleColor}Load|r  {loadColor}{load:F0}%|r (movement {manager.MoveTickMs:F0} ms of 100, decisions {manager.BrainTickMs:F0} ms of 250), " +
+            $"{TitleColor}Load|r  {loadColor}{load:F0}%|r (movement {Passes(manager.MoveTimes)} of 100, decisions {Passes(manager.BrainTimes)} of 250), " +
             $"unwatched bots at {manager.ActivityPercent:F0}% pace" +
             (manager.StuckLoops == null ? "" : $"  {BadColor}STUCK: {manager.StuckLoops}|r"));
         var uptime = (DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds;
         var gcPercent = uptime > 0 ? GC.GetTotalPauseDuration().TotalMilliseconds * 100.0 / uptime : 0;
-        var npcColor = AAEmu.Game.Core.Managers.AIManager.TickMs < 80 ? GoodColor : BadColor;
+        var npcTimes = AAEmu.Game.Core.Managers.AIManager.Times;
+        var npcColor = npcTimes.Mean < 80 && npcTimes.Late < 6 ? GoodColor : BadColor;
         CommandManager.SendNormalText(this, messageOutput,
-            $"{TitleColor}Server|r  NPC pass {npcColor}{AAEmu.Game.Core.Managers.AIManager.TickMs:F0} ms|r of 100 over {AAEmu.Game.Core.Managers.AIManager.TickedCount} NPCs, {AAEmu.Game.Core.Managers.AIManager.AwakeCount} run and {AAEmu.Game.Core.Managers.AIManager.PutOffCount} put off " +
+            $"{TitleColor}Server|r  NPC pass {npcColor}{Passes(npcTimes)}|r of 100 over {AAEmu.Game.Core.Managers.AIManager.TickedCount} NPCs, {AAEmu.Game.Core.Managers.AIManager.AwakeCount} run and {AAEmu.Game.Core.Managers.AIManager.PutOffCount} put off " +
             $"({AAEmu.Game.Core.Managers.AIManager.Forgotten} gone ones dropped), memory {GC.GetTotalMemory(false) / 1048576} MB, " +
             $"paused for memory cleanup {gcPercent:F1}% of the time ({GC.CollectionCount(2)} full cleanups)");
         CommandManager.SendNormalText(this, messageOutput,

@@ -119,6 +119,13 @@ public class WorldConfig
     public bool FloorDebug { get; set; }
 
     /// <summary>
+    /// Routes are searched on the triangles of the navmesh and pulled tight around corners.
+    /// With false the emulator's own search from node to node is used, which is slow and keeps far more in memory.
+    /// Read when a map cell is loaded, so a change needs a restart.
+    /// </summary>
+    public bool NavMeshRoutes { get; set; } = true;
+
+    /// <summary>
     /// Changes to how an NPC runs at its target on a searched route: the route follows a target that moves, its first
     /// and last point are left out when they lie off to the side, and a route that is a long way round is not used.
     /// With false NPCs chase exactly as the emulator had it.

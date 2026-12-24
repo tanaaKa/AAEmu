@@ -1,5 +1,7 @@
 ﻿using AAEmu.Game.Models.Game.AI.AStar;
 using AAEmu.Game.Models.Game.Char;
+using AAEmu.Game.Models.Game.World;
+using AAEmu.Game.Models.Game.World.Navigation;
 using Jitter2.LinearMath;
 
 using NLog;
@@ -16,6 +18,9 @@ public static class BotPathfinder
 
     /// <summary>Length of the window the search budget is counted in, in milliseconds</summary>
     private const long BudgetWindowMs = 100;
+
+    /// <summary>A route that does not reach the goal has to bring the bot at least this much nearer to it, in meters</summary>
+    private const float PartialMinGain = 5f;
 
     private static long s_windowStart;
     private static int s_searchesInWindow;
@@ -90,6 +95,9 @@ public static class BotPathfinder
             }
 
             var start = character.Transform.World.Position;
+            if (AppConfiguration.Instance.World.NavMeshRoutes)
+                return FindOnNavMesh(template, start, goal);
+
             var pathNode = new PathNode
             {
                 ZoneKey = character.Transform.ZoneId,
@@ -126,5 +134,27 @@ public static class BotPathfinder
                 Logger.Warn(e, $"Route search failed for {character.Name}");
             return null;
         }
+    }
+
+    /// <summary>
+    /// Searches a route over the triangles of the navigation data
+    /// </summary>
+    private static Queue<JVector> FindOnNavMesh(WorldTemplate template, JVector start, JVector goal)
+    {
+        var route = template.NavMesh.Find(start, goal);
+        if (route.Kind == NavRouteKind.NoData)
+        {
+            NoData++;
+            return null;
+        }
+
+        // Without a way to the goal the route ends at the nearest place there is a way to
+        if (route.Kind == NavRouteKind.Partial && !BotSteering.LegMakesProgress(start, goal, route.Points, PartialMinGain))
+        {
+            NoRoute++;
+            return null;
+        }
+
+        return new Queue<JVector>(route.Points);
     }
 }

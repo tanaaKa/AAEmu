@@ -141,13 +141,19 @@ public class WorldManager(
     /// Was originally set to 1, recommended 3 and max 5
     /// anything higher is overkill as you can't target it anymore in the client at that distance 
     /// </summary>
-    private const sbyte REGION_NEIGHBORHOOD_SIZE = 2;
+    internal const sbyte REGION_NEIGHBORHOOD_SIZE = 2;
     // ReSharper enable InconsistentNaming
 
     /// <summary>
     /// Time in seconds before you are considered not in combat when doing no combat related actions
     /// </summary>
     public const float DefaultCombatTimeout = 15f;
+
+    /// <summary>
+    /// Distance in meters around a character in which the map gets loaded before it is needed.
+    /// A little more than the distance in which monsters are awake.
+    /// </summary>
+    private const float LoadAheadRange = 256f;
 
     /// <summary>
     /// Called every second and forwards the tick to all live player related objects
@@ -160,7 +166,11 @@ public class WorldManager(
 
         // Players
         foreach (var character in GetAllCharacters())
+        {
             character.OnActiveRegionTick(delta);
+            if (AppConfiguration.Instance.HeightMapsEnable)
+                character.ParentWorld?.Template.LoadAhead(character.Transform.World.Position, LoadAheadRange);
+        }
 
         foreach (var world in _worlds.Values)
         {

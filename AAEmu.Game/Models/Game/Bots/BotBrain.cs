@@ -2,6 +2,7 @@
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.Core.Packets.G2C;
+using AAEmu.Game.GameData;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Items.Templates;
@@ -54,6 +55,9 @@ public class BotBrain(Bot bot)
 
     /// <summary>A skill the server refused is left alone for this long, so a skill the bot cannot use is not retried every tick</summary>
     private static readonly TimeSpan s_skillBackoff = TimeSpan.FromSeconds(4);
+
+    /// <summary>A skill that needs a shield, a bow or an instrument the bot does not carry is left alone this long</summary>
+    private static readonly TimeSpan s_gearBackoff = TimeSpan.FromSeconds(30);
 
     /// <summary>An enemy this close is hit by skills that strike around the bot, in meters</summary>
     private const float NearAttackReach = 4f;
@@ -603,8 +607,12 @@ public class BotBrain(Bot bot)
             return;
 
         _nextSprintTry = now + s_sprintRetry;
+        var caster = new SkillCasterUnit(character.ObjId);
+        if (!MeetsRequirements(character, caster, template, now))
+            return;
+
         var skill = new Skill(template, character);
-        var result = skill.Use(character, new SkillCasterUnit(character.ObjId), new SkillCastUnitTarget(character.ObjId),
+        var result = skill.Use(character, caster, new SkillCastUnitTarget(character.ObjId),
             SkillObject.GetByType(SkillObjectType.None), true, out _);
         if (result == SkillResult.Success)
             Sprints++;
@@ -1221,6 +1229,8 @@ public class BotBrain(Bot bot)
                 continue;
             if (_skillBackoffUntil.TryGetValue(template.Id, out var until) && until > now)
                 continue;
+            if (!MeetsRequirements(character, caster, template, now))
+                continue;
 
             var aim = use == BotSkillUse.Attack ? castTarget : new SkillCastUnitTarget(character.ObjId);
             if (new Skill(template, character).Use(character, caster, aim, skillObject, false, out _) == SkillResult.Success)
@@ -1338,6 +1348,8 @@ public class BotBrain(Bot bot)
                 continue;
             if (use == BotSkillUse.SelfBuff && _buffReadyAt.TryGetValue(template.Id, out var readyAt) && readyAt > now)
                 continue;
+            if (!MeetsRequirements(character, caster, template, now))
+                continue;
 
             var onEnemy = use == BotSkillUse.Attack || (use == BotSkillUse.Taunt && CanAim(template, BotSkillUse.Attack));
             self ??= new SkillCastUnitTarget(character.ObjId);
@@ -1365,6 +1377,20 @@ public class BotBrain(Bot bot)
 
             _skillBackoffUntil[template.Id] = now + s_skillBackoff;
         }
+    }
+
+    /// <summary>
+    /// Asks what the game would ask first when the skill is used, so that the bot goes on to its next skill at once
+    /// </summary>
+    private bool MeetsRequirements(Character character, SkillCaster caster, Skills.Templates.SkillTemplate template, DateTime now)
+    {
+        var result = UnitRequirementsGameData.Instance.CanUseSkill(template, character, caster).ResultKey;
+        if (result == SkillResultKeys.ok)
+            return true;
+
+        var isGear = result is SkillResultKeys.skill_urk_equip_slot or SkillResultKeys.skill_urk_equip_shield or SkillResultKeys.skill_urk_equip_ranged;
+        _skillBackoffUntil[template.Id] = now + (isGear ? s_gearBackoff : s_skillBackoff);
+        return false;
     }
 
     /// <summary>

@@ -2,6 +2,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using AAEmu.Commons.Exceptions;
+using Microsoft.Win32.SafeHandles;
 
 #pragma warning disable IDE0079 // Remove unnecessary suppression
 
@@ -811,6 +812,8 @@ public class AAPak
     public static AAPakFileInfo nullAAPakFileInfo = new();
     public string _gpFilePath { get; private set; }
     public FileStream _gpFileStream { get; private set; }
+    private readonly Lock _readLock = new();
+    private SafeFileHandle _readHandle;
     /// <summary>
     /// points to this Pak file's header
     /// </summary>
@@ -1038,6 +1041,11 @@ public class AAPak
         if (_gpFileStream != null)
             _gpFileStream.Close();
         _gpFileStream = null;
+        lock (_readLock)
+        {
+            _readHandle?.Dispose();
+            _readHandle = null;
+        }
         _gpFilePath = null;
         isOpen = false;
         _header.SetDefaultKey();
@@ -1357,21 +1365,31 @@ public class AAPak
     }
 
     /// <summary>
-    /// Exports a given file as stream by first creating a new file handle to access it
+    /// Exports a given file as a stream of its own, safe to use on any thread
     /// </summary>
     /// <param name="fileName">filename inside the pak of the file to be exported</param>
-    /// <returns>Returns a SubStream of file within the pak</returns>
+    /// <returns>Returns a copy of the file within the pak</returns>
     public Stream ExportFileAsStreamCloned(string fileName)
     {
-        if (GetFileByName(fileName, out var file) == true)
+        if (!GetFileByName(fileName, out var file) || _gpFilePath == null)
+            return new MemoryStream();
+
+        // The pak was opened anew for every file and never closed again
+        SafeFileHandle handle;
+        lock (_readLock)
+            handle = _readHandle ??= File.OpenHandle(_gpFilePath);
+
+        var contents = new byte[file.size];
+        var count = 0;
+        while (count < contents.Length)
         {
-#pragma warning disable CA2000 // Dispose objects before losing scope
-            var fs = new FileStream(_gpFilePath, FileMode.Open, FileAccess.Read);
-#pragma warning restore CA2000 // Dispose objects before losing scope
-            if (fs.Length > 0)
-                return new SubStream(fs, file.offset, file.size);
+            var read = RandomAccess.Read(handle, contents.AsSpan(count), file.offset + count);
+            if (read <= 0)
+                break;
+            count += read;
         }
-        return new MemoryStream();
+
+        return new MemoryStream(contents, 0, count, false);
     }
 
     /// <summary>

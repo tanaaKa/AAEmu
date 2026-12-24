@@ -14,6 +14,26 @@ public class SpecialEffect : EffectTemplate
 
     public override bool OnActionTime => false;
 
+    private Type _actionType;
+    private volatile bool _actionLookedUp;
+
+    /// <summary>
+    /// The class that carries out this effect, null when there is none. It is looked up by name on first use only.
+    /// </summary>
+    private Type ActionType
+    {
+        get
+        {
+            if (!_actionLookedUp)
+            {
+                _actionType = Type.GetType("AAEmu.Game.Models.Game.Skills.Effects.SpecialEffects." + SpecialEffectTypeId);
+                _actionLookedUp = true;
+            }
+
+            return _actionType;
+        }
+    }
+
     public override void Apply(BaseUnit caster, SkillCaster casterObj, BaseUnit target, SkillCastTarget targetObj,
         CastAction castObj, EffectSource source, SkillObject skillObject, DateTime time,
         CompressedGamePackets packetBuilder = null)
@@ -22,7 +42,7 @@ public class SpecialEffect : EffectTemplate
 
         Logger.ConditionalTrace("SpecialEffect, Special: {0}, Value1: {1}, Value2: {2}, Value3: {3}, Value4: {4}", SpecialEffectTypeId, Value1, Value2, Value3, Value4);
 
-        var classType = Type.GetType("AAEmu.Game.Models.Game.Skills.Effects.SpecialEffects." + SpecialEffectTypeId);
+        var classType = ActionType;
         if (classType == null)
         {
             // We don't need to log every missing effect as some are client-sided

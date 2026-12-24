@@ -1,4 +1,3 @@
-using AAEmu.Game.Models.CryEngine.Entities;
 using AAEmu.Game.Models.CryEngine.Loaders;
 using Jitter2.LinearMath;
 
@@ -38,38 +37,7 @@ public static class NavSurfaceSampler
         if (bai == null)
             return null;
 
-        var bestZ = 0f;
-        var bestDistSq = float.MaxValue;
-        var found = false;
-        var maxXyRadiusSq = maxXyRadius * maxXyRadius;
-
-        void Consider(NodeDescriptor a, NodeDescriptor b)
-        {
-            // Drop edges whose endpoints are on a different floor than zHint
-            if (MathF.Abs(a.Pos.Z - zHint) > maxVerticalSep && MathF.Abs(b.Pos.Z - zHint) > maxVerticalSep)
-                return;
-
-            if (!TryProjectOnEdgeXy(x, y, a.Pos, b.Pos, out var t, out _, out _, out var distSq))
-                return;
-
-            if (distSq > maxXyRadiusSq)
-                return;
-
-            var edgeZ = LerpEdgeZ(a, b, t);
-            if (MathF.Abs(edgeZ - zHint) > maxVerticalSep)
-                return;
-
-            if (distSq < bestDistSq)
-            {
-                bestDistSq = distSq;
-                bestZ = edgeZ;
-                found = true;
-            }
-        }
-
-        bai.NavEdgeIndex.ForEachNear(x, y, maxXyRadius, Consider);
-
-        return found ? bestZ : null;
+        return bai.NavEdgeIndex.TryFindNearest(x, y, zHint, maxVerticalSep, maxXyRadius, out var z) ? z : null;
     }
 
     /// <summary>
@@ -107,9 +75,9 @@ public static class NavSurfaceSampler
     /// <summary>
     /// Linear Z along edge by parameter t in [0,1].
     /// </summary>
-    public static float LerpEdgeZ(NodeDescriptor a, NodeDescriptor b, float t)
+    public static float LerpEdgeZ(JVector a, JVector b, float t)
     {
-        return a.Pos.Z + (b.Pos.Z - a.Pos.Z) * t;
+        return a.Z + (b.Z - a.Z) * t;
     }
 
     /// <summary>

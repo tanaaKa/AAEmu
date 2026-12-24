@@ -165,9 +165,12 @@ public class SkillManager(IAnimationManager animationManager, IPlotManager plotM
         return null;
     }
 
+    // Handed out for everything without tags, nobody may add to it
+    private static readonly List<uint> s_noIds = [];
+
     public List<uint> GetBuffTags(uint buffId)
     {
-        return _buffTags.TryGetValue(buffId, out var tags) ? tags : [];
+        return _buffTags.TryGetValue(buffId, out var tags) ? tags : s_noIds;
     }
 
     // buff_breakers: true when a new buff carrying tagId must remove buffId (buff_breakers table)
@@ -183,12 +186,12 @@ public class SkillManager(IAnimationManager animationManager, IPlotManager plotM
 
     public List<uint> GetSkillTags(uint skillId)
     {
-        return _skillTags.TryGetValue(skillId, out var tags) ? tags : [];
+        return _skillTags.TryGetValue(skillId, out var tags) ? tags : s_noIds;
     }
 
     public List<uint> GetSkillsByTag(uint tagId)
     {
-        return _taggedSkills.TryGetValue(tagId, out var tag) ? tag : [];
+        return _taggedSkills.TryGetValue(tagId, out var tag) ? tag : s_noIds;
     }
 
     public PassiveBuffTemplate GetPassiveBuffTemplate(uint id)
@@ -242,6 +245,8 @@ public class SkillManager(IAnimationManager animationManager, IPlotManager plotM
     public Skill GetNpSkillTemplate(NpcSkill npcSkill)
     {
         var skillTemplate = GetSkillTemplate(npcSkill.SkillId);
+        if (skillTemplate == null)
+            return null;
 
         // Temporary condition to filter for dungeon OnCombat skills.
         if (npcSkill.SkillUseCondition == SkillUseConditionKind.InCombat)
@@ -252,7 +257,7 @@ public class SkillManager(IAnimationManager animationManager, IPlotManager plotM
             }
         }
 
-        return skillTemplate != null ? new Skill(skillTemplate) : null;
+        return new Skill(skillTemplate);
     }
 
     public void Load()

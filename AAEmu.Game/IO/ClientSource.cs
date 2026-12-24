@@ -9,6 +9,39 @@ public class ClientSource
     public string PathName { get; set; } // Directory Name or game_pak File Name
     public AAPak GamePak { get; set; }
 
+    private (string Name, int Place)[] _sortedNames;
+
+    /// <summary>
+    /// The names of all files in the pack that start with a text, in the order the pack has them.
+    /// The table is sorted once, a folder is then found by halving it. A map cell asks 64 times when it loads,
+    /// and each of those went through every name in the pack.
+    /// </summary>
+    private List<string> NamesStartingWith(string prefix)
+    {
+        var names = LazyInitializer.EnsureInitialized(ref _sortedNames, () =>
+        {
+            var all = GamePak.pakFiles.Keys.Select((name, place) => (Name: name, Place: place)).ToArray();
+            Array.Sort(all, (a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+            return all;
+        });
+
+        var low = 0;
+        var high = names.Length;
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (string.Compare(names[middle].Name, prefix, StringComparison.OrdinalIgnoreCase) < 0)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+
+        var found = new List<(string Name, int Place)>();
+        for (; low < names.Length && names[low].Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase); low++)
+            found.Add(names[low]);
+        return found.OrderBy(entry => entry.Place).Select(entry => entry.Name).ToList();
+    }
+
     public bool Open()
     {
         switch (SourceType)
@@ -29,6 +62,7 @@ public class ClientSource
         if (SourceType == ClientSourceType.GamePak && GamePak != null)
         {
             GamePak.ClosePak();
+            _sortedNames = null;
         }
     }
 
@@ -89,14 +123,11 @@ public class ClientSource
                     var wildCard = WildcardToRegex("*" + searchPattern.ToLower() + "*");// Hopefully this behaves the same as the Directory.GetFiles pattern
                     if (includeSubDirectories)
                     {
-                        foreach (var pfiName in GamePak.pakFiles.Keys)
+                        foreach (var pfiName in NamesStartingWith(rootDir))
                         {
-                            if (pfiName.StartsWith(rootDir, System.StringComparison.CurrentCultureIgnoreCase))
-                            {
-                                if (string.IsNullOrWhiteSpace(searchPattern) ||
-                                    Regex.Match(pfiName.ToLower(), wildCard).Success)
-                                    list.Add(pfiName);
-                            }
+                            if (string.IsNullOrWhiteSpace(searchPattern) ||
+                                Regex.Match(pfiName.ToLower(), wildCard).Success)
+                                list.Add(pfiName);
                         }
                     }
                     else

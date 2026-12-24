@@ -166,7 +166,7 @@ User decision 2026-12-21 for phase 7: bots should do everything a player would. 
 | `BotBrain.Roam` | A grinding bot with no target walks to a random point within `RoamRadius` of where it started grinding, after a 4 to 14 s pause. After a revive it walks back to that place |
 | `/bot list` | Shows route searches and how many found no route |
 
-Config under `Bots`: `UsePathfinding` (true), `PathMinDistance` (12 m), `PathSearchesPerTick` (2), `Roam` (true), `RoamRadius` (60 m).
+Config under `Bots`: `UsePathfinding` (true), `PathMinDistance` (4 m, was 12), `PathSearchesPerTick` (20, was 2), `Roam` (true), `RoamRadius` (60 m).
 
 Nothing on the server blocks a bot that walks through a wall, so a route only changes how the walk looks. There is no stuck detector for the same reason.
 
@@ -214,7 +214,7 @@ In-game result of part 2 (42 bots): 118 quests taken, 79 completed, 0 given up, 
 | `BotSocial` | Duels: reads `SCDuelChallengedPacket`, answers with `CSStartDuelPacket` (0 to accept, 507 to turn down), fights the challenger 3.5 s after accepting. Turns down when fighting, already in a duel, below `DuelMinHealthPercent`, or the challenger is over 30 m away |
 | `BotOutfitter` | Every 15 s out of combat: puts on a better item from the bag (`CSSwapItemsPacket`), then throws out the cheapest sellable stacks when fewer than `BagMinFreeSlots` are free (`CSDestroyItemPacket`, at most 10 per pass). Armor only of the type worn in that slot, weapons only of the kind in the main hand. Quest items and unsellable items are kept |
 
-Config under `Bots`: `PathLegLength` (80 m), `AcceptDuels` (true), `DuelMinHealthPercent` (50), `ManageGear` (true), `CleanBags` (true), `BagMinFreeSlots` (5).
+Config under `Bots`: `PathLegLength` (150 m, was 80), `AcceptDuels` (true), `DuelMinHealthPercent` (50), `ManageGear` (true), `CleanBags` (true), `BagMinFreeSlots` (5).
 
 Guesses to check in a client:
 
@@ -334,6 +334,23 @@ Came out of a 1000-bot stress test and a read of cmangos playerbots.
 Small accessors added to existing managers: `PublicFarmManager.FarmZones`, `SpecialtyManager.GetSpecialtyNpcs` and `GetSpecialtyBundleItem`, `SpawnManager.GetAllDoodadSpawners`, `ExpressTextManager.GetAnimatedExpressIds`.
 
 Left for later: ships and fishing, crafting, boarding carriages and airships, a money budget.
+
+### Server speed with many bots, written 2026-12-23 (measured offline, untested in game)
+
+Came out of a monster pass of 957 ms in `/bot info`. The pass is due every 100 ms.
+
+| Where | Change |
+| --- | --- |
+| `Skill.RunEffects`, `EffectTemplate.WaitAfter`, `PlotTree`, `SpawnDoodad` | Effects that wait, such as speech bubbles, run beside the loop that moves every monster. They used to sleep inside it |
+| `World/Navigation/` | New route search over the navigation triangles for monsters and bots: `PointTree`, `NavBlock`, `NavSearch`, `NavMesh`. `World.NavMeshRoutes` off brings the old search back after a restart |
+| `BaseCombatBehavior.Chase` | A monster walks straight at its target when the way is free and follows a route when it is not. `World.NpcChaseRouteFixes` off brings the original chase back |
+| `Region`, `Buffs`, `NpcSpawner` | Lists that are read far more often than written are replaced on a change, so readers need no lock and no copy. Each spawner has its own lock |
+| `Unit.ListenTo`, `StopListeningTo` | A monster that lets go of a target also lets go of its events. The handlers used to pile up for as long as a bot lived |
+| `WorldCell`, `WorldTemplate.LoadAhead`, `AAPak`, `ClientSource` | A map square loads in the background before anyone reaches it, faster and with less memory |
+| `CharacterManager.GetEffectiveAccessLevel`, `CSChangeTargetPacket`, `Transform` | Bots no longer ask the database when they change target or move |
+| `BotLeveler.Arm` | A bot without a weapon is handed one at login. Four skill trees have no starting weapon in the game data |
+| `SkillManager.GetNpSkillTemplate` | A monster skill that is missing from the game data is passed over. It used to raise an error when the monster's fight began |
+| `PassTimes`, `/bot info server` | Mean and worst pass of the last minute, late passes, slowest monster, map squares, routes and lock waits |
 
 ## How it fits the existing server
 

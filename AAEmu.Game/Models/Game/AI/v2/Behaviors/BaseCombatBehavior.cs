@@ -27,8 +27,24 @@ public abstract class BaseCombatBehavior : Behavior
     protected Queue<AiSkill> _skillQueue;
     private bool _startingSkillAlreadyUsed;
 
+    /// <summary>A waypoint counts as passed once the NPC is this close to it, in meters</summary>
+    private const float WaypointReach = 0.5f;
+
+    /// <summary>Shortest time between two route searches for a target that moves</summary>
     private static readonly TimeSpan s_pathSearchInterval = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>The same for a target there is no way to</summary>
+    private static readonly TimeSpan s_pathRetryInterval = TimeSpan.FromSeconds(2);
+
+    /// <summary>A route is renewed after this time even when the target stands still, as the NPC may have been pushed off it</summary>
+    private static readonly TimeSpan s_pathLifetime = TimeSpan.FromSeconds(3);
+
+    private Unit _chased;
     private DateTime _nextPathSearch;
+    private DateTime _pathExpires;
+
+    [ThreadStatic]
+    private static List<(int Aggro, Unit Owner)> s_abusers;
 
     public void MoveInRange(BaseUnit target, TimeSpan delta)
     {
@@ -68,7 +84,7 @@ public abstract class BaseCombatBehavior : Behavior
 
         var speed = Ai.GetRealMovementSpeed(Ai.Owner.BaseMoveSpeed);
         var moveFlags = Ai.GetRealMovementFlags(speed);
-        speed *= delta.Milliseconds / 1000.0;
+        speed *= StepSeconds(delta);
 
         // Fish overrides
         if (Ai.Owner.Buffs.CheckBuffs(SkillManager.Instance.GetBuffsByTagId((uint)TagsEnum.Fish)))
@@ -147,19 +163,19 @@ public abstract class BaseCombatBehavior : Behavior
 
         var distanceToTarget = Ai.Owner.GetDistanceTo(target, true);
 
+        if (AppConfiguration.Instance.World is { GeoDataMode: true, NpcChaseRouteFixes: true } && target is Unit unit)
+        {
+            Chase(unit, distanceToTarget, range, (float)speed, moveFlags);
+            return;
+        }
+
         if (AppConfiguration.Instance.World.GeoDataMode && target != null)
         {
             if (Ai.PathNode?.EndPointPos != null && Ai.PathNode != null)
             {
-                // If the target is no longer where the route ends (take model size error margin), then calculate a new route.
-                // The test used to be the other way around, which kept the route to where the target first stood.
-                var endToTarget = (Ai.PathNode.EndPointPos - target.Transform.World.Position).Length();
-                var searchAgain = AppConfiguration.Instance.World.NpcChaseRouteFixes
-                    ? endToTarget > MathF.Max(1f, Ai.Owner.ModelSize) && DateTime.UtcNow >= _nextPathSearch
-                    : endToTarget <= Ai.Owner.ModelSize;
-                if (searchAgain)
+                // If not at target position (take model size error margin), then calculate new target route position
+                if (Math.Abs((Ai.PathNode.EndPointPos - target.Transform.World.Position).Length()) <= Ai.Owner.ModelSize)
                 {
-                    _nextPathSearch = DateTime.UtcNow + s_pathSearchInterval;
                     var stopWatch = new Stopwatch();
                     stopWatch.Start();
                     Ai.Owner.FindPath((Unit)target);
@@ -220,6 +236,48 @@ public abstract class BaseCombatBehavior : Behavior
         }
     }
 
+    /// <summary>
+    /// Runs straight at the target, or along a route where something is in the way, and stops once the target is in reach
+    /// </summary>
+    /// <param name="target">Who is chased</param>
+    /// <param name="distance">How far away the target is</param>
+    /// <param name="range">From how far away the NPC can attack</param>
+    /// <param name="step">How far the NPC gets in this tick</param>
+    /// <param name="moveFlags">Whether it walks or runs</param>
+    private void Chase(Unit target, float distance, float range, float step, byte moveFlags)
+    {
+        var npc = Ai.Owner;
+        var path = Ai.PathNode;
+        var position = npc.Transform.World.Position;
+        var goal = target.Transform.World.Position;
+
+        // A route with turns left means that a wall stood between them, and the target is not in reach behind it
+        if (distance <= range && (path.FoundPath.Count <= 1 || npc.HasFreeWayTo(goal)))
+        {
+            path.FoundPath.Clear();
+            npc.StopMovement();
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        var targetMoved = (path.EndPointPos - goal).Length() > MathF.Max(1f, npc.ModelSize);
+        if (!ReferenceEquals(target, _chased) || now >= _nextPathSearch && (targetMoved || now >= _pathExpires))
+        {
+            _chased = target;
+            _nextPathSearch = now + (npc.FindPath(target) ? s_pathSearchInterval : s_pathRetryInterval);
+            _pathExpires = now + s_pathLifetime;
+            path.EndPointPos = goal;
+        }
+
+        while (path.FoundPath.Count > 0 && MathUtil.CalculateDistance(position, path.FoundPath.Peek()) <= WaypointReach)
+            path.CurrentTargetPos = path.FoundPath.Dequeue();
+
+        if (path.FoundPath.Count > 0)
+            npc.MoveTowards(path.FoundPath.Peek(), step, moveFlags, WaypointReach);
+        else
+            npc.MoveTowards(goal, step, moveFlags, range);
+    }
+
     protected bool CanStrafe
     {
         get
@@ -240,7 +298,7 @@ public abstract class BaseCombatBehavior : Behavior
     {
         get
         {
-            if (IsUsingSkill)
+            if (IsUsingSkill || Ai.Owner.HasLengthyEffects)
                 return false;
             if ((Ai.Owner?.ActiveSkillController?.State ?? SkillController.SCState.Ended) == SkillController.SCState.Running)
                 return false;
@@ -299,11 +357,7 @@ public abstract class BaseCombatBehavior : Behavior
         if ((Ai.Owner.ActiveSkillController?.State ?? SkillController.SCState.Ended) == SkillController.SCState.Running)
             return Ai.Owner.CurrentTarget != null;
 
-        // We might want to optimize this somehow.
-        var aggroList = Ai.Owner.AggroTable.Values;
-        var abusers = aggroList.OrderByDescending(o => o.TotalAggro).Select(o => o.Owner).ToList();
-
-        foreach (var abuser in abusers)
+        foreach (var (_, abuser) in AbusersByAggro())
         {
             //Ai.Owner.LookTowards(abuser.Transform.World.Position); // Prevents archers from escaping (they spin around all the time)
 
@@ -311,7 +365,8 @@ public abstract class BaseCombatBehavior : Behavior
             {
                 if (Ai.Owner.UnitIsVisible(abuser) && !abuser.IsDead)
                 {
-                    if (Ai.Owner.CurrentAggroTarget != abuser && !Ai.AlreadyTargeted)
+                    // The chase searches its route itself
+                    if (Ai.Owner.CurrentAggroTarget != abuser && !Ai.AlreadyTargeted && !AppConfiguration.Instance.World.NpcChaseRouteFixes)
                     {
                         // TODO: find the path to abuser
                         Ai.Owner.FindPath(abuser);
@@ -353,6 +408,20 @@ public abstract class BaseCombatBehavior : Behavior
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Who has aggro on the NPC, the one with the most first. The list is used again by the next call on the same thread.
+    /// </summary>
+    private List<(int Aggro, Unit Owner)> AbusersByAggro()
+    {
+        var abusers = s_abusers ??= [];
+        abusers.Clear();
+        foreach (var (_, aggro) in Ai.Owner.AggroTable)
+            abusers.Add((aggro.TotalAggro, aggro.Owner));
+        if (abusers.Count > 1)
+            abusers.Sort(static (a, b) => b.Aggro.CompareTo(a.Aggro));
+        return abusers;
     }
 
     protected void CheckPipeName()

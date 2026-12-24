@@ -2,6 +2,7 @@
 using AAEmu.Game.Core.Managers;
 using AAEmu.Game.Core.Managers.Id;
 using AAEmu.Game.Core.Managers.UnitManagers;
+using AAEmu.Game.Models;
 using AAEmu.Game.Models.Game;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.NPChar;
@@ -60,12 +61,25 @@ public class TestNavMesh : ICommand
         {
             var closestNodePos = character.ParentWorld.Template.GeoData.FindСlosestToTheCurrent(character.Transform.ZoneId, character.Transform.World.Position);
             messageOutput.SendMessage($"Your closest node is: {closestNodePos}");
-            AddDoodadMarker(character.ParentWorld, closestNodePos.Pos, crescentThroneFlagDoodad);
+            if (closestNodePos.HasValue)
+                AddDoodadMarker(character.ParentWorld, closestNodePos.Value, crescentThroneFlagDoodad);
             return;
         }
         var world = character.ParentWorld;
         var pos = world.Template.GeoData.FindСlosestToTheCurrent(npc.Transform.ZoneId, npc.Transform.World.Position);
         messageOutput.SendMessage($"Closest to {npc.Transform.World.Position} -> {pos}");
+        if (AppConfiguration.Instance.World.NavMeshRoutes)
+        {
+            var route = world.Template.NavMesh.Find(npc.Transform.World.Position, character.Transform.World.Position, true);
+            messageOutput.SendMessage($"Route: {route.Kind}");
+            foreach (var v3 in route.Points)
+            {
+                messageOutput.SendMessage($"=> {v3}");
+                AddDoodadMarker(world, v3, crescentThroneFlagDoodad);
+            }
+            return;
+        }
+
         var foundPath = npc.Ai.PathNode.FindPath(npc.ParentWorld, npc.Transform.World.Position, character.Transform.World.Position).ToList();
         foundPath.Insert(0, npc.Transform.World.Position);
         foundPath.Add(character.Transform.World.Position);

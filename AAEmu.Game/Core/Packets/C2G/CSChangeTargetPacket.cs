@@ -1,4 +1,5 @@
 ﻿using AAEmu.Commons.Network;
+using AAEmu.Game.Core.Managers;
 using AAEmu.Game.Core.Network.Game;
 using AAEmu.Game.Core.Packets.G2C;
 using AAEmu.Game.Models.Game.Char;
@@ -23,6 +24,10 @@ public class CSChangeTargetPacket() : GamePacket(CSOffsets.CSChangeTargetPacket,
             .BroadcastPacket(
                 new SCTargetChangedPacket(Connection.ActiveChar.ObjId,
                     Connection.ActiveChar.CurrentTarget?.ObjId ?? 0), true);
+
+        // The rest tells the client about the target, and a bot has none
+        if (BotManager.IsBot(Connection.ActiveChar))
+            return;
 
         if (targetId == 0)
         {

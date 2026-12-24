@@ -86,7 +86,7 @@ public class PlotTree(uint plotId)
                     // Fortuna Die (skill 24353, plot 1368) rolls var[1]=1..6 then checks it, so it only removed the old buff.
                     // Run the queued effects first, in order, when this event reads a plot variable.
                     if (executeQueue.Count > 0 && node.Event.Conditions.Any(c => c.Condition.Kind == PlotConditionType.Variable))
-                        FlushExecutionQueue(executeQueue, state);
+                        await FlushExecutionQueueAsync(executeQueue, state).ConfigureAwait(false);
 
                     var condition = node.CheckConditions(state, item.targetInfo);
 
@@ -130,7 +130,7 @@ public class PlotTree(uint plotId)
                 else
                 {
                     queue.Enqueue((node, item.timestamp, item.targetInfo));
-                    FlushExecutionQueue(executeQueue, state);
+                    await FlushExecutionQueueAsync(executeQueue, state).ConfigureAwait(false);
                 }
 
                 if (queue.Count > 0)
@@ -147,7 +147,7 @@ public class PlotTree(uint plotId)
                     Logger.Trace($"Event:{node.Event.Id} Took {nodeWatch.ElapsedMilliseconds} to finish.");
             }
 
-            FlushExecutionQueue(executeQueue, state);
+            await FlushExecutionQueueAsync(executeQueue, state).ConfigureAwait(false);
         }
         catch (Exception e)
         {
@@ -228,14 +228,16 @@ public class PlotTree(uint plotId)
             //Logger.Debug($"Plot {PlotId}: No channeling node to transition to.");
         }
     }
-    private static void FlushExecutionQueue(Queue<(PlotNode node, PlotTargetInfo targetInfo)> executeQueue, PlotState state)
+    private static async Task FlushExecutionQueueAsync(Queue<(PlotNode node, PlotTargetInfo targetInfo)> executeQueue, PlotState state)
     {
 
         var packets = new CompressedGamePackets();
         while (executeQueue.Count > 0)
         {
             var item = executeQueue.Dequeue();
-            item.node.Execute(state, item.targetInfo, packets);
+            var wait = item.node.Execute(state, item.targetInfo, packets);
+            if (wait > 0)
+                await Task.Delay(wait).ConfigureAwait(false);
         }
 
         if (packets.Packets.Count > 0)

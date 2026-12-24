@@ -550,12 +550,13 @@ public class Transform : IDisposable
         {
             _skipCheckTime = 5f;
 
-            if (_owningObject is Character player)
+            // The server moves its bots itself, there is no client that could cheat
+            if (_owningObject is Character player && !BotManager.IsBot(player))
             {
                 SusManager.Instance.AnalyzePlayerDeltaMovement(player, 5f);
             }
             
-            if (_owningObject is Units.Mate mount)
+            if (_owningObject is Units.Mate mount && !BotManager.IsBot(WorldManager.Instance.GetCharacterByObjId(mount.OwnerObjId)))
             {
                 SusManager.Instance.AnalyzeMountDeltaMovement(mount, 5f);
             }

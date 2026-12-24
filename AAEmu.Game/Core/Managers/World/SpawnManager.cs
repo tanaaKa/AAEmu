@@ -47,6 +47,7 @@ public class SpawnManager(WorldInstance parentWorld)
     private Dictionary<uint, GimmickSpawner> GimmickSpawners { get; } = [];
     private Dictionary<uint, SlaveSpawner> SlaveSpawners { get; } = [];
     private List<Doodad> PlayerDoodads { get; } = [];
+    private readonly Lock _playerDoodadsLock = new();
 
     private uint _nextId = 1u;
     // Shared across all SpawnManager instances — all write into the global NpcGameData singleton
@@ -655,22 +656,29 @@ public class SpawnManager(WorldInstance parentWorld)
 
     public List<Doodad> GetPlayerDoodads(uint charId)
     {
-        return PlayerDoodads.Where(d => d.OwnerId == charId).ToList();
+        lock (_playerDoodadsLock)
+            return PlayerDoodads.Where(d => d.OwnerId == charId).ToList();
     }
 
     public List<Doodad> GetAllPlayerDoodads()
     {
-        return PlayerDoodads;
+        lock (_playerDoodadsLock)
+            return [.. PlayerDoodads];
     }
 
     public void RemovePlayerDoodad(Doodad doodad)
     {
-        PlayerDoodads.Remove(doodad);
+        lock (_playerDoodadsLock)
+            PlayerDoodads.Remove(doodad);
     }
 
     public void AddPlayerDoodad(Doodad doodad)
     {
-        PlayerDoodads.Add(doodad);
+        if (doodad == null)
+            return;
+
+        lock (_playerDoodadsLock)
+            PlayerDoodads.Add(doodad);
     }
 
     /// <summary>
@@ -755,7 +763,7 @@ public class SpawnManager(WorldInstance parentWorld)
                     if (parentDoodad > 0)
                     {
                         // var pDoodad = WorldManager.Instance.GetDoodadByDbId(parentDoodad);
-                        var pDoodad = PlayerDoodads.FirstOrDefault(d => d.DbId == parentDoodad);
+                        var pDoodad = GetAllPlayerDoodads().FirstOrDefault(d => d.DbId == parentDoodad);
                         if (pDoodad == null)
                         {
                             Logger.Warn($"Unable to place doodad {dbId} can't find it's parent doodad {parentDoodad}");
@@ -831,7 +839,7 @@ public class SpawnManager(WorldInstance parentWorld)
 
                     doodad.InitDoodad();
 
-                    PlayerDoodads.Add(doodad);
+                    AddPlayerDoodad(doodad);
                     spawnCount++;
 
                     if (doSpawn)
@@ -945,7 +953,7 @@ public class SpawnManager(WorldInstance parentWorld)
             if (PlayerDoodads.Count > 0)
                 Logger.Info($"Spawning {PlayerDoodads.Count} Player Doodads");
             var count = 0;
-            foreach (var doodad in PlayerDoodads)
+            foreach (var doodad in GetAllPlayerDoodads())
             {
                 if (doodad.Spawner == null)
                 {

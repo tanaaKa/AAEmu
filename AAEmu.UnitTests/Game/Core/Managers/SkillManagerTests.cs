@@ -575,6 +575,28 @@ public class SkillManagerTests
     }
 
     [Test]
+    public async Task GetNpSkillTemplate_ReturnsNull_WhenCombatSkillNotFound()
+    {
+        // Arrange
+        var mockAnimation = Mock.Of<IAnimationManager>();
+        var mockPlot = Mock.Of<IPlotManager>();
+        var manager = new SkillManager(mockAnimation.Object, mockPlot.Object);
+
+        var skillsField = typeof(SkillManager).GetField("_skills",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        var skills = new Dictionary<uint, SkillTemplate>();
+        skillsField?.SetValue(manager, skills);
+
+        var npcSkill = new NpcSkill { SkillId = 1, SkillUseCondition = SkillUseConditionKind.InCombat };
+
+        // Act
+        var result = manager.GetNpSkillTemplate(npcSkill);
+
+        // Assert
+        await Assert.That(result).IsNull();
+    }
+
+    [Test]
     public async Task GetNpSkillTemplate_ReturnsSkill_WhenValid()
     {
         // Arrange

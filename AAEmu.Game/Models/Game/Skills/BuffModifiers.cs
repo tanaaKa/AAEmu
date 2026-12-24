@@ -13,6 +13,9 @@ public class BuffModifiers
 
     public double ApplyModifiers(BuffTemplate buff, BuffAttribute attribute, double baseValue)
     {
+        if (_modifiersByBuffId.Count == 0 && _modifiersByTagId.Count == 0)
+            return baseValue;
+
         var endValue = baseValue;
 
         var modifiers = GetModifiersForBuffIdWithAttribute(buff.Id, attribute).OrderBy(mod => mod.UnitModifierType).ToList();

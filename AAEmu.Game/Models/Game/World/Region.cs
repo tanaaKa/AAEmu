@@ -13,8 +13,10 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
     private readonly WorldInstance _worldInstance = worldInstance;
     // ReSharper disable once ChangeFieldTypeToSystemThreadingLock
     private readonly object _objectsLock = new();
-    private GameObject[] _objects;
-    private int _objectsSize, _charactersSize;
+    // A change replaces these arrays, so that everybody can go over them without a lock or a copy of their own
+    private volatile GameObject[] _objects = [];
+    private volatile Unit[] _units = [];
+    private volatile Character[] _characters = [];
     private Region[] _neighbors;
     private int _playerCount;
 
@@ -23,26 +25,27 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
     public int Id => Y + 1024 * X;
     public uint ZoneKey { get; init; } = zoneKey;
 
+    /// <summary>
+    /// Everybody with a client in this region
+    /// </summary>
+    public ReadOnlySpan<Character> Characters => _characters;
+
+    /// <summary>
+    /// Number of the last look for players that found one near enough to see this region
+    /// </summary>
+    public uint LastWatchedLook { get; set; }
+
     public void AddObject(GameObject obj)
     {
         if (obj == null)
             return;
         lock (_objectsLock)
         {
-            if (_objects == null)
-            {
-                _objects = new GameObject[50];
-                _objectsSize = 0;
-            }
-            else if (_objectsSize >= _objects.Length)
-            {
-                var temp = new GameObject[_objects.Length * 2];
-                Array.Copy(_objects, 0, temp, 0, _objectsSize);
-                _objects = temp;
-            }
-
-            _objects[_objectsSize] = obj;
-            _objectsSize++;
+            _objects = [.. _objects, obj];
+            if (obj is Unit unit)
+                _units = [.. _units, unit];
+            if (obj is Character character)
+                _characters = [.. _characters, character];
         }
 
         if (obj.Transform != null)
@@ -55,7 +58,6 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
 
         if (obj is Character)
         {
-            _charactersSize++;
             foreach (var region in GetNeighbors())
                 if (region != null)
                     Interlocked.Increment(ref region._playerCount);
@@ -72,36 +74,15 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
             return;
         lock (_objectsLock)
         {
-            if (_objects == null || _objectsSize == 0)
+            if (!_objects.Contains(obj))
                 return;
 
-            if (_objectsSize > 1)
+            _objects = Without(_objects, obj);
+            if (obj is Unit unit)
+                _units = Without(_units, unit);
+            if (obj is Character character)
             {
-                var index = -1;
-                for (var i = 0; i < _objects.Length; i++)
-                    if (_objects[i] == obj)
-                    {
-                        index = i;
-                        break;
-                    }
-
-                if (index > -1)
-                {
-                    _objects[index] = _objects[_objectsSize - 1];
-                    _objects[_objectsSize - 1] = null;
-                    _objectsSize--;
-                }
-            }
-            else if (_objectsSize == 1 && _objects[0] == obj)
-            {
-                _objects[0] = null;
-                _objects = null;
-                _objectsSize = 0;
-            }
-
-            if (obj is Character)
-            {
-                _charactersSize--;
+                _characters = Without(_characters, character);
                 foreach (var region in GetNeighbors())
                     if (region != null)
                         Interlocked.Decrement(ref region._playerCount);
@@ -113,9 +94,45 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
                 chr?.SendMessage($"[{DateTime.UtcNow:HH:mm:ss}] {obj.ObjId} left the region ({X} {Y})){(obj is BaseUnit bu ? " - " + bu.Name : "")}");
     }
 
+    /// <summary>
+    /// A copy of an array that leaves out the first place an item is found at
+    /// </summary>
+    private static T[] Without<T>(T[] items, T item)
+    {
+        var index = Array.IndexOf(items, item);
+        return index < 0 ? items : [.. items.AsSpan(0, index), .. items.AsSpan(index + 1)];
+    }
+
+    /// <summary>
+    /// The shortest list that holds every object of a type in this region
+    /// </summary>
+    private GameObject[] ObjectsOfType<T>() where T : class
+    {
+        return ListOf<T>.Kind switch
+        {
+            ObjectList.Characters => _characters,
+            ObjectList.Units => _units,
+            _ => _objects
+        };
+    }
+
+    private enum ObjectList
+    {
+        Everything,
+        Units,
+        Characters
+    }
+
+    private static class ListOf<T>
+    {
+        public static readonly ObjectList Kind = typeof(Character).IsAssignableFrom(typeof(T)) ? ObjectList.Characters
+            : typeof(Unit).IsAssignableFrom(typeof(T)) ? ObjectList.Units
+            : ObjectList.Everything;
+    }
+
     public void AddToCharacters(GameObject obj)
     {
-        if (_objects == null)
+        if (_objects.Length == 0)
             return;
 
         // Show the player all the facilities in the region when he/she is added
@@ -173,7 +190,7 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
 
     public void RemoveFromCharacters(GameObject obj)
     {
-        if (_objects == null)
+        if (_objects.Length == 0)
             return;
 
         // Special handling for characters (players)
@@ -297,7 +314,7 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
 
     private bool IsEmpty()
     {
-        return _charactersSize <= 0;
+        return _characters.Length == 0;
     }
 
     public bool HasPlayerActivity()
@@ -305,18 +322,19 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
         return _playerCount > 0;
     }
 
+    /// <summary>
+    /// Whether an object in one of the two regions can be seen from the other
+    /// </summary>
+    public bool IsNeighborOf(Region other)
+    {
+        return other != null && other._worldInstance == _worldInstance
+            && Math.Abs(other.X - X) <= WorldManager.REGION_NEIGHBORHOOD_SIZE
+            && Math.Abs(other.Y - Y) <= WorldManager.REGION_NEIGHBORHOOD_SIZE;
+    }
+
     public List<uint> GetObjectIdsList(List<uint> result, uint exclude)
     {
-        GameObject[] temp;
-        lock (_objectsLock)
-        {
-            if (_objects == null || _objectsSize == 0)
-                return result;
-            temp = new GameObject[_objectsSize];
-            Array.Copy(_objects, 0, temp, 0, _objectsSize);
-        }
-
-        foreach (var obj in temp)
+        foreach (var obj in _objects)
             if (obj.ObjId != exclude)
                 result.Add(obj.ObjId);
         return result;
@@ -324,16 +342,7 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
 
     public List<GameObject> GetObjectsList(List<GameObject> result, uint exclude)
     {
-        GameObject[] temp;
-        lock (_objectsLock)
-        {
-            if (_objects == null || _objectsSize == 0)
-                return result;
-            temp = new GameObject[_objectsSize];
-            Array.Copy(_objects, 0, temp, 0, _objectsSize);
-        }
-
-        foreach (var obj in temp)
+        foreach (var obj in _objects)
             if (obj != null && obj.ObjId != exclude)
                 result.Add(obj);
         return result;
@@ -341,16 +350,7 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
 
     private List<uint> GetListId<T>(List<uint> result, uint exclude) where T : class
     {
-        GameObject[] temp;
-        lock (_objectsLock)
-        {
-            if (_objects == null || _objectsSize == 0)
-                return result;
-            temp = new GameObject[_objectsSize];
-            Array.Copy(_objects, 0, temp, 0, _objectsSize);
-        }
-
-        foreach (var obj in temp)
+        foreach (var obj in ObjectsOfType<T>())
             if (obj is T && obj.ObjId != exclude)
                 result.Add(obj.ObjId);
 
@@ -359,16 +359,7 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
 
     public List<T> GetList<T>(List<T> result, uint exclude) where T : class
     {
-        GameObject[] temp;
-        lock (_objectsLock)
-        {
-            if (_objects == null || _objectsSize == 0)
-                return result;
-            temp = new GameObject[_objectsSize];
-            Array.Copy(_objects, 0, temp, 0, _objectsSize);
-        }
-
-        foreach (var obj in temp)
+        foreach (var obj in ObjectsOfType<T>())
         {
             if (obj is T item && obj.ObjId != exclude)
                 result.Add(item);
@@ -379,16 +370,7 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
 
     public List<T> GetList<T>(List<T> result, uint exclude, float x, float y, float sqrad, bool useModelSize = false) where T : class
     {
-        GameObject[] temp;
-        lock (_objectsLock)
-        {
-            if (_objects == null || _objectsSize == 0)
-                return result;
-            temp = new GameObject[_objectsSize];
-            Array.Copy(_objects, 0, temp, 0, _objectsSize);
-        }
-
-        foreach (var obj in temp)
+        foreach (var obj in ObjectsOfType<T>())
         {
             var item = obj as T;
             if (item == null || obj.ObjId == exclude)
@@ -398,11 +380,12 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
             if (useModelSize)
                 finalRad += obj.ModelSize * obj.ModelSize;
 
-            var dx = obj.Transform.World.Position.X - x;
+            var position = obj.Transform.World.Position;
+            var dx = position.X - x;
             dx *= dx;
             if (dx > finalRad)
                 continue;
-            var dy = obj.Transform.World.Position.Y - y;
+            var dy = position.Y - y;
             dy *= dy;
             if (dx + dy < finalRad)
                 result.Add(item);

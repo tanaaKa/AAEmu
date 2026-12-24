@@ -108,18 +108,18 @@ namespace AAEmu.Game.Models.Game.Bots
         /// <summary>
         /// Goals closer than this are walked to in a straight line without a route search, in meters
         /// </summary>
-        public float PathMinDistance { get; set; } = 12f;
+        public float PathMinDistance { get; set; } = 4f;
 
         /// <summary>
-        /// How many bots may search a route in the same movement tick. A search is the most expensive thing a bot does.
+        /// How many bots may search a route in the same movement tick. A search takes well under a millisecond as a rule.
         /// </summary>
-        public int PathSearchesPerTick { get; set; } = 2;
+        public int PathSearchesPerTick { get; set; } = 20;
 
         /// <summary>
         /// A long walk is searched in legs of this length in meters, one after the other.
         /// Shorter legs cost less per search and give worse routes around large obstacles.
         /// </summary>
-        public float PathLegLength { get; set; } = 80f;
+        public float PathLegLength { get; set; } = 150f;
 
         /// <summary>
         /// How far around itself a grinding bot looks for NPCs to attack, in meters

@@ -19,6 +19,7 @@
         "GeoDataMode": true,
         "FloorPolicy": "ByZHint",
         "FloorDebug": false,
+        "NavMeshRoutes": true,
         "NpcChaseRouteFixes": true,
         "NpcLookIntervalMs": 400,
         "NpcUnwatchedPassDivider": 4,

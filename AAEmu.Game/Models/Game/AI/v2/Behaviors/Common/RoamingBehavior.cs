@@ -43,7 +43,7 @@ public class RoamingBehavior : BaseCombatBehavior
 
         var moveSpeed = Ai.GetRealMovementSpeed(Ai.Owner.BaseMoveSpeed);
         var moveFlags = Ai.GetRealMovementFlags(moveSpeed);
-        moveSpeed *= delta.Milliseconds / 1000.0;
+        moveSpeed *= StepSeconds(delta);
         Ai.Owner.MoveTowards(_targetRoamPosition, (float)moveSpeed, moveFlags);
 
         var dist = MathUtil.CalculateDistance(Ai.Owner.Transform.World.Position, _targetRoamPosition);

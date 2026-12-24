@@ -76,10 +76,10 @@ public class PathNode
         // Find the nearest point from the start point in the list of geodata points and start the search from it.
         var posStart = world.Template.GeoData.FindСlosestToTheCurrent(ZoneKey, new JVector(start.X, start.Y, start.Z));
         if (posStart != null)
-            start = posStart.Pos; // replace it with the nearest point from the geodata
+            start = posStart.Value; // replace it with the nearest point from the geodata
         var posEnd = world.Template.GeoData.FindСlosestToTheCurrent(ZoneKey, new JVector(goal.X, goal.Y, goal.Z));
         if (posEnd != null)
-            goal = posEnd.Pos;// replace it with the nearest point from the geodata
+            goal = posEnd.Value;// replace it with the nearest point from the geodata
         EndPointPos = goal;
         var rawDistance = JVectorExtensions.Distance(start, goal);
 
@@ -90,7 +90,7 @@ public class PathNode
         // Step 2.
         var startNode = new PathNode
         {
-            CurrentTargetPos = posStart?.Pos ?? start,
+            CurrentTargetPos = start,
             Position = start,
             EndPointPos = goal,
             CameFrom = null,
