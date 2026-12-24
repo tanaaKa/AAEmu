@@ -278,6 +278,26 @@ public class BotQuestRulesTests
     }
 
     [Test]
+    public async Task ArmorTypeOf_MainTree_FightersPlateRoguesLeatherOthersCloth()
+    {
+        await Assert.That(BotOutfitter.ArmorTypeOf(AAEmu.Game.Models.Game.Skills.AbilityType.Fight)).IsEqualTo(BotOutfitter.Plate);
+        await Assert.That(BotOutfitter.ArmorTypeOf(AAEmu.Game.Models.Game.Skills.AbilityType.Wild)).IsEqualTo(BotOutfitter.Leather);
+        await Assert.That(BotOutfitter.ArmorTypeOf(AAEmu.Game.Models.Game.Skills.AbilityType.Love)).IsEqualTo(BotOutfitter.Cloth);
+    }
+
+    [Test]
+    [Arguments(BotOutfitter.Plate, 20, BotOutfitter.Cloth, 30, true)]
+    [Arguments(BotOutfitter.Plate, 19, BotOutfitter.Cloth, 30, false)]
+    [Arguments(BotOutfitter.Plate, 30, BotOutfitter.Plate, 30, false)]
+    [Arguments(BotOutfitter.Cloth, 31, BotOutfitter.Cloth, 30, true)]
+    [Arguments(BotOutfitter.Cloth, 50, BotOutfitter.Plate, 30, false)]
+    [Arguments(BotOutfitter.Leather, 50, BotOutfitter.Cloth, 30, false)]
+    public async Task IsBetterArmor_ForAFighter_PlateComesFirst(uint type, int level, uint wornType, int wornLevel, bool expected)
+    {
+        await Assert.That(BotOutfitter.IsBetterArmor(BotOutfitter.Plate, type, level, 0, wornType, wornLevel, 0)).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task ArmorSlot_SlotType_MapsArmorAndNothingElse()
     {
         await Assert.That(BotOutfitter.ArmorSlot(1)).IsEqualTo(AAEmu.Game.Models.Game.Items.EquipmentItemSlot.Head);

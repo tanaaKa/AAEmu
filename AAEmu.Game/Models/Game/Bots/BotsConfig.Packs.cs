@@ -33,13 +33,24 @@
         public int PackRunMaxActive { get; set; } = 50;
 
         /// <summary>
-        /// A bot that starts a pack run is handed a pack of the zone it is in, instead of having to craft one from
-        /// materials it does not have. With this off only bots that already carry a pack make a run.
+        /// A bot that starts a pack run makes the pack at the specialty workbench of the zone. What it gathered itself
+        /// goes in first, and the rest of the materials is bought for it, see <see cref="PackCost"/>.
+        /// </summary>
+        public bool PackCraft { get; set; } = true;
+
+        /// <summary>
+        /// The farthest a bot travels to a specialty workbench, in meters
+        /// </summary>
+        public float PackBenchMaxDistance { get; set; } = 2500f;
+
+        /// <summary>
+        /// A bot that cannot make a pack itself is handed one of the zone it is in. With this off such a bot makes no run,
+        /// unless it carries a pack already.
         /// </summary>
         public bool PackHandOut { get; set; } = true;
 
         /// <summary>
-        /// What a bot pays for the pack it is handed, in copper. Stands in for the materials a player buys.
+        /// What all materials of a pack cost a bot, in copper. A bot that is handed a pack pays the same.
         /// </summary>
         public int PackCost { get; set; } = 5000;
 
@@ -100,6 +111,41 @@
         /// mount down, so by default a carrying bot walks.
         /// </summary>
         public bool PackRideWhileCarrying { get; set; }
+
+        /// <summary>
+        /// Some bots drive to the trader on a farm wagon. The pack stays on the driver's back.
+        /// </summary>
+        public bool PackCarts { get; set; } = true;
+
+        /// <summary>
+        /// How many of the bots own a wagon, in percent
+        /// </summary>
+        public int PackCartPercent { get; set; } = 50;
+
+        /// <summary>
+        /// The level bots start to drive at
+        /// </summary>
+        public int PackCartMinLevel { get; set; } = 30;
+
+        /// <summary>
+        /// A bot without a wagon gets one for <see cref="PackCartPrice"/>. No merchant of the game sells them.
+        /// </summary>
+        public bool GiveCarts { get; set; } = true;
+
+        /// <summary>
+        /// What a bot pays for its wagon, in copper
+        /// </summary>
+        public int PackCartPrice { get; set; } = 100000;
+
+        /// <summary>
+        /// Shorter ways are walked, in meters
+        /// </summary>
+        public float PackCartMinDistance { get; set; } = 120f;
+
+        /// <summary>
+        /// How fast a wagon drives, in meters per second. The game data has 4 before bonuses, a walking bot makes 5.4 without a pack.
+        /// </summary>
+        public float PackCartSpeed { get; set; } = 6f;
 
         /// <summary>
         /// Bots take the payment for their packs out of their mail. Only needed while <see cref="Auction"/> is off,

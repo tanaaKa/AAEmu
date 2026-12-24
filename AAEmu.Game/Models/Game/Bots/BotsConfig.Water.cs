@@ -81,5 +81,30 @@
         /// The skill bots fish with
         /// </summary>
         public uint FishingSkillId { get; set; } = 21571;
+
+        /// <summary>
+        /// Some bots go after the big fish in the lakes and sell them at a Fish Stand. They pay for bait and lures.
+        /// </summary>
+        public bool SportFishing { get; set; } = true;
+
+        /// <summary>
+        /// How many of the bots go after big fish, in percent
+        /// </summary>
+        public int SportFishingPercent { get; set; } = 10;
+
+        /// <summary>
+        /// Lowest level a bot goes after big fish at
+        /// </summary>
+        public int SportFishingMinLevel { get; set; } = 30;
+
+        /// <summary>
+        /// A bot goes to lakes this near to it, in meters
+        /// </summary>
+        public float SportFishingRadius { get; set; } = 2500f;
+
+        /// <summary>
+        /// Most big fish a bot catches on one trip
+        /// </summary>
+        public int SportFishingMaxFish { get; set; } = 3;
     }
 }

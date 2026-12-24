@@ -459,7 +459,7 @@ public class BotFlee(Bot bot)
         var enemy = target is { IsDead: false } ? target : worst;
         var mana = BotBrain.ManaPercent(character);
         var limits = new BotFleeLimits(Config.FleeHealthPercent, Config.FleeMaxAttackers, Config.FleeLevelGap);
-        var inParty = bot.Social.Leader != null;
+        var inParty = bot.Party.IsTogether(now);
         if (!ShouldFlee(health, mana, _attackers, enemy?.Hpp ?? 100, (enemy?.Level ?? character.Level) - character.Level,
                 inParty, character.IsInDuel, limits))
             return false;

@@ -83,7 +83,7 @@ public readonly record struct BotPackTrader(float Distance, uint ZoneGroupId, in
 /// <summary>
 /// Has a bot make trade runs: it gets a specialty pack of the zone it is in on its back, carries it on foot to a
 /// trader in another zone and sells it there with the packet a client sends. The payment comes by mail, later.
-/// The server has the whole sale but a bot has no materials to craft a pack from, so it is handed one for a price.
+/// It makes the pack at a workbench, see <see cref="BotPackMaker"/>, and is handed one for a price where that does not work.
 /// </summary>
 public class BotPackRunner(Bot bot)
 {
@@ -128,6 +128,9 @@ public class BotPackRunner(Bot bot)
     /// <summary>How many payment mails a bot empties in one go</summary>
     private const int MailsPerPass = 5;
 
+    /// <summary>A bot that was not asked about its pack for this long was up on a ride</summary>
+    private static readonly TimeSpan s_rideGap = TimeSpan.FromSeconds(20);
+
     private static readonly TimeSpan s_traderWait = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan s_approachTimeout = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan s_travelOrderInterval = TimeSpan.FromSeconds(30);
@@ -153,7 +156,10 @@ public class BotPackRunner(Bot bot)
     private static int s_paymentsTaken;
     private static long s_expectedCopper;
 
+    private readonly BotPackMaker _maker = new(bot);
     private TraderSpot _trader;
+    private BotVoyage _voyage;
+    private bool _isSailing;
     private Npc _npc;
     private uint _packTemplateId;
     private ulong _packItemId;
@@ -163,6 +169,7 @@ public class BotPackRunner(Bot bot)
     private DateTime _nextMailAt;
     private DateTime _startedAt;
     private DateTime _progressAt;
+    private DateTime _lastCarry;
     private DateTime _arrivedAt;
     private DateTime _nextTravelOrder;
     private DateTime _sellAt;
@@ -174,6 +181,11 @@ public class BotPackRunner(Bot bot)
     /// what the path finder gives. A world travel graph plugs in here.
     /// </summary>
     public static Action<Bot, JVector> TravelTo { get; set; }
+
+    /// <summary>
+    /// Whether a bot is still on the trip it was sent on with <see cref="TravelTo"/>
+    /// </summary>
+    public static Func<Bot, bool> IsTravelling { get; set; }
 
     /// <summary>For the bot list: how the pack runs of all bots went since the server started</summary>
     public static string Diagnostics
@@ -220,7 +232,7 @@ public class BotPackRunner(Bot bot)
     /// <summary>What the bot is doing, in a few words, for the bot list. Empty when there is no run.</summary>
     public string Status => State switch
     {
-        BotPackRunState.GetPack => "getting a pack",
+        BotPackRunState.GetPack => _maker.IsBusy ? _maker.Status : "getting a pack",
         BotPackRunState.Carry => "carrying a pack",
         BotPackRunState.Sell => "selling a pack",
         _ => ""
@@ -393,6 +405,7 @@ public class BotPackRunner(Bot bot)
             Interlocked.Decrement(ref s_active);
 
         State = BotPackRunState.Idle;
+        _maker.Reset();
         _trader = null;
         _npc = null;
         _packItemId = 0;
@@ -505,13 +518,16 @@ public class BotPackRunner(Bot bot)
             return false;
 
         var carried = TradePackOf(character);
+        List<(TraderSpot Spot, BotVoyage Voyage)> voyages = [];
         if (carried == null)
         {
-            if (!Config.PackHandOut)
+            if (!Config.PackHandOut && !Config.PackCraft)
                 return false;
 
+            // Asked every time, so that the ways over the sea are known when the bot feels like a trip
+            voyages = FindVoyages(character);
             var inParty = TeamManager.Instance.GetActiveTeamByUnit(character.Id) != null;
-            var canSell = Config.FreeLabor || character.LaborPower >= SellLabor;
+            var canSell = Config.FreeLabor || character.LaborPower >= SellLabor + (Config.PackCraft ? BotPackMaker.MakeLabor : 0);
             if (!ShouldStartRun(true, character.Level, Config.PackRunMinLevel, inParty, questing, Config.PackRunWhileQuesting, canSell,
                     ActiveRuns, Config.PackRunMaxActive, Random.Shared.NextDouble(), Config.PackRunChancePercent))
                 return false;
@@ -555,7 +571,24 @@ public class BotPackRunner(Bot bot)
 
         // Different bots make different packs, and not every pack has a buyer in reach
         var first = random.Next(packs.Count);
-        for (var i = 0; i < Math.Min(PacksTried, packs.Count); i++)
+        if (PlanVoyage(character, voyages, packs, first, zoneGroupId, position, now, random))
+            return true;
+
+        for (var i = 0; Config.PackCraft && i < packs.Count; i++)
+        {
+            var packId = packs[(first + i) % packs.Count];
+            if (!BotPackMaker.CanMake(character, packId))
+                continue;
+
+            var spot = PlanTrader(catalog, packId, zoneGroupId, position, Config.PackMinDistance, Config.PackSameZone, now, random);
+            if (spot == null || !_maker.Start(character, packId, now))
+                continue;
+
+            Begin(spot, packId, position, now);
+            return true;
+        }
+
+        for (var i = 0; Config.PackHandOut && i < Math.Min(PacksTried, packs.Count); i++)
         {
             var packId = packs[(first + i) % packs.Count];
             var spot = PlanTrader(catalog, packId, zoneGroupId, position, Config.PackMinDistance, Config.PackSameZone, now, random);
@@ -569,6 +602,80 @@ public class BotPackRunner(Bot bot)
         Interlocked.Increment(ref s_noBuyer);
         return false;
     }
+
+    /// <summary>
+    /// The traders a sailor could sail to from where it is. The first bot that asks at a place has the ways looked for, the next
+    /// ones find them.
+    /// </summary>
+    private List<(TraderSpot Spot, BotVoyage Voyage)> FindVoyages(Character character)
+    {
+        var voyages = new List<(TraderSpot Spot, BotVoyage Voyage)>();
+        var world = character.ParentWorld;
+        if (!bot.Brain.Sailor.MaySail(character) || GetCatalog(world) is not { } catalog || world.Id != catalog.WorldId)
+            return voyages;
+
+        var position = character.Transform.World.Position;
+        if (BotSeaChart.HarborNear(world, position) is not { } harbor)
+            return voyages;
+
+        foreach (var spot in catalog.Traders)
+        {
+            if (s_ignoredTraders.ContainsKey(spot.Index) || MathUtil.CalculateDistance(position, spot.Position) > Config.SeaRunMaxDistance
+                || !BotOutings.IsWelcome(character, spot.Position))
+                continue;
+
+            if (BotSeaChart.HarborNear(world, spot.Position) is not { } other || other == harbor)
+                continue;
+            if (BotSeaChart.VoyageBetween(harbor, other) is { } voyage && voyage.Length >= Config.SeaRunMinDistance && voyage.Length <= Config.SeaRunMaxDistance)
+                voyages.Add((spot, voyage));
+        }
+
+        return voyages;
+    }
+
+    /// <summary>
+    /// Has a sailor take a pack over the sea
+    /// </summary>
+    private bool PlanVoyage(Character character, List<(TraderSpot Spot, BotVoyage Voyage)> voyages, List<uint> packs, int first, uint fromZoneGroupId,
+        JVector position, DateTime now, Random random)
+    {
+        for (var i = 0; voyages.Count > 0 && i < packs.Count; i++)
+        {
+            var packId = packs[(first + i) % packs.Count];
+            var canMake = Config.PackCraft && BotPackMaker.CanMake(character, packId);
+            if (!canMake && !Config.PackHandOut)
+                continue;
+
+            var refund = ItemManager.Instance.GetTemplate(packId)?.Refund ?? 0;
+            var candidates = new List<BotPackTrader>();
+            var choices = new List<(TraderSpot Spot, BotVoyage Voyage)>();
+            foreach (var choice in voyages)
+            {
+                var bundleItem = SpecialtyManager.Instance.GetSpecialtyBundleItem(packId, choice.Spot.BundleId);
+                if (bundleItem == null)
+                    continue;
+                candidates.Add(new BotPackTrader(choice.Voyage.Length, choice.Spot.ZoneGroupId, BasePrice(bundleItem.Profit, bundleItem.Ratio, refund),
+                    choice.Spot.PaysCoins));
+                choices.Add(choice);
+            }
+
+            var chosen = ChooseTrader(candidates, fromZoneGroupId, 0f, Config.SeaRunMaxDistance, false, Config.PackCoinTradersOnly, random.NextDouble());
+            if (chosen < 0 || (canMake && !_maker.Start(character, packId, now) && !Config.PackHandOut))
+                continue;
+
+            Begin(choices[chosen].Spot, packId, position, now);
+            _voyage = choices[chosen].Voyage;
+            Logger.Info($"Bot {bot.Name} takes a pack over the sea, {_voyage.Length:F0} m to zone group {_trader.ZoneGroupId}");
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Where the bot walks to, which is the harbor while a voyage lies ahead
+    /// </summary>
+    private JVector WalkGoal => _voyage?.From.Stand ?? _trader.Position;
 
     private static int CheckSeconds()
     {
@@ -632,7 +739,20 @@ public class BotPackRunner(Bot bot)
 
     private bool GetPack(Character character, DateTime now)
     {
+        var making = _maker.Update(character, now);
+        if (making == BotPackMaking.Busy)
+            return true;
+
+        // The time a run may take is for the way to the trader
+        _startedAt = now;
         var pack = TradePackOf(character);
+        if (making == BotPackMaking.Made && pack != null)
+        {
+            Logger.Info($"Bot {bot.Name} made pack {pack.TemplateId} \"{NameOf(pack)}\" at a workbench and carries it "
+                        + $"{MathUtil.CalculateDistance(character.Transform.World.Position, _trader.Position):F0} m to NPC {_trader.NpcTemplateId} "
+                        + $"in zone group {_trader.ZoneGroupId}");
+        }
+
         if (pack == null)
         {
             var charge = PackCharge(character.Money, Config.PackCost, Config.PackCostRequired);
@@ -660,8 +780,7 @@ public class BotPackRunner(Bot bot)
             if (charge > 0)
                 character.SubtractMoney(SlotType.Inventory, charge, ItemTaskType.StoreBuy);
 
-            var name = LocalizationManager.Instance.Get("items", "name", pack.TemplateId, pack.Template.Name);
-            Logger.Info($"Bot {bot.Name} got pack {pack.TemplateId} \"{name}\" for {charge} copper and carries it "
+            Logger.Info($"Bot {bot.Name} got pack {pack.TemplateId} \"{NameOf(pack)}\" for {charge} copper and carries it "
                         + $"{MathUtil.CalculateDistance(character.Transform.World.Position, _trader.Position):F0} m to NPC {_trader.NpcTemplateId} "
                         + $"in zone group {_trader.ZoneGroupId}");
         }
@@ -672,6 +791,11 @@ public class BotPackRunner(Bot bot)
         return true;
     }
 
+    private static string NameOf(Item pack)
+    {
+        return LocalizationManager.Instance.Get("items", "name", pack.TemplateId, pack.Template.Name);
+    }
+
     private void StartCarrying(Character character, DateTime now)
     {
         State = BotPackRunState.Carry;
@@ -679,9 +803,10 @@ public class BotPackRunner(Bot bot)
         _sellAttempts = 0;
         _arrivedAt = default;
         _progressAt = now;
-        _bestRemaining = MathUtil.CalculateDistance(character.Transform.World.Position, _trader.Position);
+        _lastCarry = default;
+        _bestRemaining = MathUtil.CalculateDistance(character.Transform.World.Position, WalkGoal);
         _nextTravelOrder = now + s_travelOrderInterval;
-        Travel(_trader.Position);
+        Travel(WalkGoal);
     }
 
     private void Travel(JVector destination)
@@ -701,12 +826,30 @@ public class BotPackRunner(Bot bot)
     {
         var pack = TradePackOf(character);
         var position = character.Transform.World.Position;
-        var remaining = MathUtil.CalculateDistance(position, _trader.Position);
+        if (_isSailing)
+        {
+            if (bot.Brain.Sailor.IsBusy)
+            {
+                bot.Brain.Sailor.Update(character, now);
+                return true;
+            }
+
+            return Land(character, now);
+        }
+
+        var remaining = MathUtil.CalculateDistance(position, WalkGoal);
         if (remaining < _bestRemaining - ProgressStep)
         {
             _bestRemaining = remaining;
             _progressAt = now;
         }
+
+        // Waiting for a carriage or an airship and riding on it is not standing around
+        if (bot.Brain.Passenger.IsBusy)
+            _progressAt = now;
+        else if (_lastCarry != default && now - _lastCarry > s_rideGap)
+            _progressAt += now - _lastCarry;
+        _lastCarry = now;
 
         var arrived = remaining <= ArriveRadius;
         var check = CheckRun(pack != null && pack.Id == _packItemId, now - _startedAt, TimeSpan.FromMinutes(Math.Max(1, Config.PackRunTimeoutMinutes)),
@@ -726,11 +869,24 @@ public class BotPackRunner(Bot bot)
         {
             _arrivedAt = default;
 
-            // A fight or a death may have sent the bot somewhere else
-            if (bot.Mover.IsIdle || (now >= _nextTravelOrder && now - _progressAt >= s_travelOrderInterval))
+            // A trip that is still going on finds its own way back after a fight or a death
+            var travelling = IsTravelling?.Invoke(bot) ?? false;
+            if (!travelling && (bot.Mover.IsIdle || (now >= _nextTravelOrder && now - _progressAt >= s_travelOrderInterval)))
             {
                 _nextTravelOrder = now + s_travelOrderInterval;
-                Travel(_trader.Position);
+                Travel(WalkGoal);
+            }
+
+            return true;
+        }
+
+        if (_voyage != null)
+        {
+            // The wagon stays ashore
+            if (!character.IsRiding && bot.Brain.Cart.Driven == null && !bot.Brain.Cart.IsCalling)
+            {
+                _isSailing = true;
+                bot.Brain.Sailor.Start(_voyage, now);
             }
 
             return true;
@@ -775,6 +931,33 @@ public class BotPackRunner(Bot bot)
         // A player needs a moment to open the trader's window
         if (now >= _sellAt)
             _sellAt = now + TimeSpan.FromSeconds(1 + Random.Shared.NextDouble() * 2);
+        return true;
+    }
+
+    /// <summary>
+    /// Goes on after a voyage, to the trader or to one the bot can walk to when it had to turn back
+    /// </summary>
+    private bool Land(Character character, DateTime now)
+    {
+        _isSailing = false;
+        _voyage = null;
+        _startedAt = now;
+        if (!bot.Brain.Sailor.HasArrived)
+        {
+            var pack = TradePackOf(character);
+            var spot = pack == null || s_catalog == null
+                ? null
+                : PlanTrader(s_catalog, pack.TemplateId, pack.Template.SpecialtyZoneId, character.Transform.World.Position, 0f, true, now, Random.Shared);
+            if (spot == null)
+            {
+                End(character, now, BotPackRunOutcome.NoBuyer);
+                return false;
+            }
+
+            _trader = spot;
+        }
+
+        StartCarrying(character, now);
         return true;
     }
 
@@ -960,6 +1143,10 @@ public class BotPackRunner(Bot bot)
             Interlocked.Decrement(ref s_active);
 
         State = BotPackRunState.Idle;
+        _maker.Reset();
+        bot.Brain.Sailor.Reset();
+        _voyage = null;
+        _isSailing = false;
         LastOutcome = BotPackRunOutcome.Stopped;
         _trader = null;
         _npc = null;

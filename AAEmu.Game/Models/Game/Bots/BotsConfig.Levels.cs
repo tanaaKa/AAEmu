@@ -32,10 +32,17 @@
         public bool SeedSkillTrees { get; set; } = true;
 
         /// <summary>
-        /// A bot made at a higher level gets armor and weapons of its level: the same armor type and the same kind
+        /// A bot made at a higher level gets armor and weapons of its level: the armor type of its class and the same kind
         /// of weapon it started with, found in the server's item data
         /// </summary>
         public bool SeedGear { get; set; } = true;
+
+        /// <summary>
+        /// Bots wear the armor that suits their main skill tree. Battlerage and defense take plate, archery and shadowplay
+        /// leather, the others cloth. A bot in armor of another type gets a set for its level when it enters the world.
+        /// With false bots keep to the type they start in, which is cloth for every class.
+        /// </summary>
+        public bool ArmorByClass { get; set; } = true;
 
         /// <summary>
         /// Grade of the armor and weapons a bot made at a higher level gets, 0 for the plainest.

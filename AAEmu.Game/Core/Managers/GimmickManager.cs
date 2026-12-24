@@ -128,6 +128,11 @@ public class GimmickManager(WorldInstance parentWorld)
         TickManager.Instance.OnTick.Subscribe(GimmickTick, TimeSpan.FromMilliseconds(Delay), true);
     }
 
+    public void Stop()
+    {
+        TickManager.Instance.OnTick.UnSubscribe(GimmickTick);
+    }
+
     /// <summary>
     /// Callback function for global gimmick ticks
     /// </summary>
@@ -141,7 +146,7 @@ public class GimmickManager(WorldInstance parentWorld)
         }
     }
 
-    private Gimmick[] GetActiveGimmicks()
+    internal Gimmick[] GetActiveGimmicks()
     {
         lock (_activeGimmicks)
         {

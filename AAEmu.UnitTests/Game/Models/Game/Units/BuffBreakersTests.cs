@@ -148,6 +148,29 @@ public class BuffBreakersTests
         await Assert.That(() => AddBuff(owner, StunBuffId)).ThrowsNothing();
     }
 
+    [Test]
+    public async Task Exit_WhileAnotherThreadRefreshesTheBuff_DoesNotWaitForIt()
+    {
+        var owner = new BaseUnit();
+        var template = _skillManager.GetBuffTemplate(StunBuffId);
+        Buff NewBuff() => new(owner, owner, new SkillCasterUnit(owner.ObjId), template, null, DateTime.UtcNow);
+        var buff = NewBuff();
+        owner.Buffs.AddBuff(buff);
+        buff.State = EffectState.Acting;
+        var ended = 0;
+        var isRefreshed = false;
+        buff.Events.OnTimeout += (_, _) =>
+        {
+            ended++;
+            isRefreshed = Task.Run(() => buff.OverwriteWith(NewBuff())).Wait(TimeSpan.FromSeconds(5));
+        };
+
+        buff.Exit();
+
+        await Assert.That(isRefreshed).IsTrue();
+        await Assert.That(ended).IsEqualTo(1);
+    }
+
     private void AddBuff(BaseUnit owner, uint buffId)
     {
         var template = _skillManager.GetBuffTemplate(buffId);

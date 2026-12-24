@@ -17,6 +17,15 @@ public class DashSkillController : SkillController
     public int Duration { get; set; }
     public int DistanceOffset { get; set; }
 
+    /// <summary>A unit that is pulled stops this far from whoever pulls it, in meters</summary>
+    private const float PullGap = 8f;
+
+    /// <summary>
+    /// How long a dash may take at most. On uneven ground its end can lie out of reach, and a unit that dashes does nothing else.
+    /// </summary>
+    private readonly TimeSpan _limit;
+    private TimeSpan _elapsed;
+
     private readonly float _calculatedSpeed;
     private readonly JVector _endPosition;
 
@@ -46,6 +55,13 @@ public class DashSkillController : SkillController
         var angleDeg = (float)MathUtil.CalculateAngleFrom(owner.Transform.World.Position, target.Transform.World.Position);
         var distMeters = DistanceOffset / 1000f;
 
+        // Only the fish on a line have a negative distance, they are pulled towards the angler
+        if (distMeters < 0f)
+        {
+            var gap = MathUtil.CalculateDistance(owner.Transform.World.Position, target.Transform.World.Position);
+            distMeters = PullDistance(-distMeters, gap);
+        }
+
         if (Direction == DashDirection.BackwardOnly)
             angleDeg += 180f;
 
@@ -61,6 +77,15 @@ public class DashSkillController : SkillController
         var totalDist = MathUtil.CalculateDistance(owner.Transform.World.Position, _endPosition, true);
         var durationSec = Duration > 0 ? Duration / 1000f : 0.5f;
         _calculatedSpeed = totalDist / durationSec;
+        _limit = TimeSpan.FromSeconds(durationSec * 2 + 0.5);
+    }
+
+    /// <summary>
+    /// How far a unit is pulled, which never brings it closer than <see cref="PullGap"/>
+    /// </summary>
+    internal static float PullDistance(float distance, float gap)
+    {
+        return Math.Clamp(gap - PullGap, 0f, distance);
     }
 
     public void Tick(TimeSpan delta)
@@ -76,6 +101,13 @@ public class DashSkillController : SkillController
             return;
         }
         if (SourceBuffId == 0 && Owner.Buffs.HasEffectsMatchingCondition(e => e.Template.Stun || e.Template.Sleep))
+        {
+            End();
+            return;
+        }
+
+        _elapsed += delta;
+        if (_elapsed > _limit)
         {
             End();
             return;

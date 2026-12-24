@@ -8,6 +8,14 @@ public class BotTravelRulesTests
     private static readonly BotTravelOptions s_onFoot = new() { WalkSpeed = 5f, MountSpeed = 10f, MountMinDistance = 150f, MountOverheadSeconds = 6f };
     private static readonly BotTravelOptions s_rider = s_onFoot with { CanMount = true };
 
+    private static readonly BotTravelRide s_ride = new(6, 0, 1);
+
+    /// <summary>Two stops 4 km apart, too far to walk in one go, with a transport that takes 100 seconds between them</summary>
+    private static BotTravelMap RideMap()
+    {
+        return Map(500f, [new JVector(100, 0, 0), new JVector(4100, 0, 0)], new BotTravelLink(0, 1, BotTravelLegKind.Ride, 100f, null, s_ride));
+    }
+
     private static BotTravelMap Map(float walkLink, JVector[] places, params BotTravelLink[] links)
     {
         var points = places.Select(place => new BotTravelPoint(place, BotTravelPurpose.Merchant)).ToList();
@@ -298,6 +306,43 @@ public class BotTravelRulesTests
             new BotTravelLink(1, 0, BotTravelLegKind.Transfer, 100f));
 
         await Assert.That(map.FindRoute(new JVector(0, 0, 0), new JVector(4200, 0, 0), s_onFoot)).IsNull();
+    }
+
+    [Test]
+    public async Task FindRoute_TransportLeavesLater_CountsTheWait()
+    {
+        var map = RideMap();
+        var options = s_onFoot with { RideDeparture = (_, seconds) => MathF.Max(seconds, 60f) };
+
+        var legs = map.FindRoute(new JVector(0, 0, 0), new JVector(4200, 0, 0), options);
+
+        // 20 seconds to the stop, 40 seconds there, 100 seconds aboard
+        await Assert.That(legs.Select(leg => leg.Kind)).IsEquivalentTo(new[] { BotTravelLegKind.Walk, BotTravelLegKind.Ride, BotTravelLegKind.Walk });
+        await Assert.That(legs[1].Seconds).IsEqualTo(140f).Within(0.01f);
+        await Assert.That(legs[1].Ride).IsEqualTo(s_ride);
+    }
+
+    [Test]
+    public async Task FindRoute_TransportNeverLeavesOrNoRidesWanted_DoesNotRide()
+    {
+        var map = RideMap();
+
+        await Assert.That(map.FindRoute(new JVector(0, 0, 0), new JVector(4200, 0, 0), s_onFoot)).IsNull();
+        await Assert.That(map.FindRoute(new JVector(0, 0, 0), new JVector(4200, 0, 0), s_onFoot with { RideDeparture = (_, _) => float.PositiveInfinity })).IsNull();
+    }
+
+    [Test]
+    [Arguments(0f, BotTravelLegKind.Walk)]
+    [Arguments(0.5f, BotTravelLegKind.Ride)]
+    public async Task FindRoute_RideTakesALittleLonger_IsTakenByWhoLikesIt(float weight, BotTravelLegKind expected)
+    {
+        // 80 seconds on foot from stop to stop, 100 seconds with the transport
+        var map = Map(500f, [new JVector(100, 0, 0), new JVector(500, 0, 0)], new BotTravelLink(0, 1, BotTravelLegKind.Ride, 100f, null, s_ride));
+        var options = s_onFoot with { RideDeparture = (_, seconds) => seconds, RideWeight = weight };
+
+        var legs = map.FindRoute(new JVector(0, 0, 0), new JVector(600, 0, 0), options);
+
+        await Assert.That(legs.Any(leg => leg.Kind == BotTravelLegKind.Ride)).IsEqualTo(expected == BotTravelLegKind.Ride);
     }
 
     [Test]

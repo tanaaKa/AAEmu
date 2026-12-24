@@ -136,5 +136,15 @@
         /// How many of every hundred town idles of a bot with an instrument are spent playing it
         /// </summary>
         public int TownMusicPercent { get; set; } = 40;
+
+        /// <summary>
+        /// Players nearby hear what a bot plays. Without it they only see the bot play.
+        /// </summary>
+        public bool TownMusicSound { get; set; } = true;
+
+        /// <summary>
+        /// Songs of your own for the bots, each title with its notes in MML. With any of them the built-in tunes are not played.
+        /// </summary>
+        public Dictionary<string, string> TownSongs { get; set; } = [];
     }
 }

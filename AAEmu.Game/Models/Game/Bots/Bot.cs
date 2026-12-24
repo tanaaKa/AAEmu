@@ -71,6 +71,9 @@ public class Bot(string name, uint characterId, uint accountId)
     /// <summary>The bot's way through arena matches, see <see cref="BotArena"/></summary>
     public BotArena Arena => field ??= new BotArena(this);
 
+    /// <summary>The bot's way in and out of dungeons, see <see cref="BotDungeon"/></summary>
+    public BotDungeon Dungeon => field ??= new BotDungeon(this);
+
     /// <summary>
     /// Creates a fresh session and connection for this bot's account
     /// </summary>

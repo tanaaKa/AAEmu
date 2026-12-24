@@ -1,8 +1,8 @@
 # Playerbot features
 
-What the server-side player bots can do, as of 2026-12-21.
+What the server-side player bots can do, as of 2026-12-24.
 
-Items marked **verified** were tried on a running server. Items marked **untested** build and pass their unit tests but have not been tried in game yet.
+Items marked **verified** were tried on a running server. Items marked **untested** build and pass their unit tests but have not been tried in game yet. The dungeons, boss hunts, rifts, wagons, sport fishing and ships were also played through by bots in a test program that runs the real server code and maps without a client or a database.
 
 ## Foundation (verified)
 
@@ -45,6 +45,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Sell junk to a merchant in sight when the bag fills up (untested).
 - Throw out junk when the bag is full and no merchant is near (untested).
 - Never spawn without clothes (untested).
+- **Armor by class** (`ArmorByClass`). Battlerage and defense wear plate, archery and shadowplay leather, the others cloth. A bot in another type gets a set for its level at its next login (untested).
 - Never fight without a weapon. A bot without one is handed one that fits its trees when it logs in (untested).
 - **Titles**: `TitleShowPercent` of bots that earned a title show one of them, always the same one. `TitleGivePercent` of bots without any title are handed a random one (`Titles`) (untested).
 - **Skill tree swaps**: now and then a bot standing near a skill manager NPC swaps its second or third tree for another, pays `TreeSwapPrice` and learns the new tree's skills. About `TreeSwapPercentPerDay` of bots do so on a day (`TreeSwaps`, `TreeSwapMinLevel`, `TreeSwapNpcRadius`) (untested).
@@ -81,6 +82,15 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - **Fight tactics** (`InterruptCasts`, `DodgeCasts`). A bot uses a stun, trip or silence on an enemy in a long cast. In a party everyone but the tank steps away from an enemy casting a skill that hits around itself. `BossRules` names, per NPC, the skills to run from and the skills to interrupt.
 - **Parties of bots** (`BotGroups`). Bots that hunt near each other, of one faction and close in level, form a party for 20 to 45 minutes. One leads and keeps hunting, the others follow and fight what it fights.
 
+## Outings (untested)
+
+A group of bots that fit together, a tank and healers first, meets, travels to the place, does the job and splits up. They call for members in faction chat, wait for the healer's mana between fights and give up after too many deaths. `/bot info dungeons` counts them.
+
+- **Dungeons** (`Dungeons`, `DungeonRuns`, `DungeonRunMinutes`, `DungeonMaxMinutes`, `DungeonMaxDeaths`, `DungeonRadius`). Five bots enter a dungeon through its portal like players and clear it up to its boss. They know Palace Cellar and Sharpwind Mines (level 20 to 30), Hadir Farm (45 to 50) and Howling Abyss (46 to 50).
+- **World bosses** (`BossHunts`, `BossHuntMinutes`, `BossMaxMinutes`, `BossMaxDeaths`, `BossRadius`). A raid goes after a boss of the open world. A boss they kill stays away for hours, for players too. `BossHunts` 0 turns the hunts off.
+- **Rifts** (`RiftGroups`, `RiftMaxDeaths`, `RiftRadius`). Raids go to a rift that is about to open and fight its waves. They win some and lose the harder ones. `RiftGroups` 0 keeps bots away.
+- Rifts are new on the server itself and open for players as well, at their time of the game day (`World.TowerDefEvents`, `World.TowerDefMonstersPerPlace`). `/towerdef list`, `/towerdef open <id>` and `/towerdef close <id>` control them. The goals shown by the original client are off, since nobody tried those packets yet (`World.TowerDefPackets`).
+
 ## Chat (untested)
 
 - Greet nearby players and remark on what they are doing.
@@ -103,7 +113,13 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 
 ## World activities (untested)
 
-- **Trade pack runs**: pick up a pack, carry it on foot to a trader in another zone, sell it and collect the payment mail (`PackRuns`).
+- **Trade pack runs**: get a pack, carry it to a trader in another zone, sell it and collect the payment mail (`PackRuns`).
+- **Making packs**: a bot buys the materials and makes the pack at a specialty workbench within `PackBenchMaxDistance` (`PackCraft`). Where that does not work out it is handed the pack (`PackHandOut`).
+- **Farm wagons**: `PackCartPercent` of bots from level `PackCartMinLevel` call a wagon, load the pack and drive it to the trader (`PackCarts`, `GiveCarts`, `PackCartPrice`, `PackCartSpeed`).
+- **Sea trade**: `SeaRunPercent` of bots from level `SeaRunMinLevel` take their pack over the sea when both traders are near a harbor. They call a clipper, steer it around land and other obstacles and swim ashore (`SeaRuns`, `SeaRunMaxActive`, `SeaRunMinDistance`, `SeaRunMaxDistance`, `GiveShips`, `ShipPrice`). `/bot info sea` counts the voyages.
+- **Carriages and airships**: bots wait at a stop or climb the tower, ride along and get off where they want to go (`TravelRides`, `TravelRidePercent`, `TravelRideMaxWaitSeconds`).
+- **Honor and badge shops**: bots spend honor on gear and potions and vocation badges on scrolls (`HonorShop`, `BadgeShop`, `HonorSaveForGear`, `HonorPotionsPerTrip`, `BadgeScrollStock`, `PointShopCheckMinutes`).
+- **Music and chairs**: a bot with an instrument plays a tune players nearby can hear, and bots in town sit down on free chairs and benches (`TownMusic`, `TownMusicSound`, `TownSongs`, `TownSit`, `TownSitPercent`).
 - **Farming**: plant seeds on public farms, come back and harvest when they are grown; labor is kept above `LaborReserve` (`Farm`).
 - **Crafting**: every `CraftCheckMinutes` a bot looks through its bag for a recipe it has the materials and the vocation skill for, travels to the nearest workbench of the right kind within `CraftMaxDistance` and makes up to `CraftMaxBatch` batches (`Crafting`). The same recipes turn ore into ingots, logs into lumber and hides into leather.
 - **What gets crafted**: gear the bot would wear and potions or food it is short of come first, then recipes of its favourite vocation (fixed by its name), then whatever sells for `CraftMinProfitPercent` more than its materials at auction house prices (`CraftForSale`). Materials of the chosen recipe are kept out of junk selling and auction listings.
@@ -122,6 +138,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Bots swim at the top of deep water instead of walking over the sea bed (`Swim`, `SwimSpeed`, `SwimMinDepth`), and leave their mount at the shore.
 - A bot dives only for the last stretch to a target or a goal under water, and goes back up for air when its breath runs low (`SwimSurfaceBreathPercent`).
 - Some bots go fishing at a shore near them: they take out a rod, cast the game's fishing skill into the water for a few minutes and put their weapon back (`Fishing`, `FishingPercent`, `FishingSessionMinutesMin/Max`, `FishingBreakMinutesMin/Max`, `FishingGiveGear`).
+- **Sport fishing** (`SportFishing`, `SportFishingPercent`, `SportFishingMinLevel`, `SportFishingRadius`, `SportFishingMaxFish`): a bot goes to a lake with a school, wakes it with bait, casts a lure, answers what the big fish does with the right skill, and carries the catch to a fish stand.
 - Recall is cast for real, with the cast bar players see (`TravelRecall`, `TravelRecallCast`).
 - On long trips a bot opens a portal to a return point of its faction with Hereafter Stones and steps through, and the portal stays open for players near it (`TravelPortals`, `TravelPortalMinSavedSeconds`, `TravelPortalCooldownMinutes`, `TravelPortalGiveStones`).
 - A bot the game teleported and then holds still, waiting for a client to confirm, is released after a few seconds.
@@ -160,7 +177,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Target population that the server fills by itself after a start (untested).
 - Online limit with rotating sessions, so different bots are on over a day (untested).
 - Load control: when the bot loops get busy, bots that no player can see move and think less often, down to `MinActivityPercent` (untested).
-- Watchdog: a bot loop stuck for 30 seconds is logged with where it stopped, and shows as `STUCK` in `/bot list`.
+- Watchdog: a bot loop or the loop of the monsters that does not come back for 5 seconds is logged with where it stopped, and shows as `STUCK` in `/bot info`. After 30 seconds the stacks of the server are saved when `dotnet-stack` is installed.
 
 ## Admin tools
 
@@ -173,16 +190,14 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 
 ## Not built yet
 
-- Ships.
-- Crafting a trade pack at a workbench (bots are handed the pack).
+- Sport fishing on the sea. Bots only fish in lakes.
+- Several packs on one wagon or ship.
 - Furniture inside a house (bots only decorate the garden).
-- Bounties, and spending honor at the honor shop.
+- Bounties, castles and sieges. The emulator does not have them yet.
 - Feeding a battle pet, healing it and reviving it (a dead pet is called again after a while).
-- Songs with sound and sitting on furniture (a bot with a lute or flute shows the playing animation in town, `TownMusic`).
-- Riding carriages and airships (bots walk).
 - Saving up for a named goal such as a mount or a glider upgrade.
 - A player's own other characters as bots.
 - Showing up in the who list (the emulator has no who list yet).
-- Boss rules for the game's own dungeons (`BossRules` is empty until someone fills in the NPC and skill ids).
+- Other dungeons than the four above, and boss rules for them (`BossRules` is empty until someone fills in the NPC and skill ids).
 - Standing behind a boss or at a set place in the room.
 - Buff food and scrolls before a hard fight.

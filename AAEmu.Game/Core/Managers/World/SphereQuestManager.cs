@@ -34,6 +34,11 @@ public class SphereQuestManager(WorldInstance parent) : ISphereQuestManager
         TickManager.Instance.OnTick.Subscribe(Tick, TimeSpan.FromMilliseconds(500), true);
     }
 
+    public void Stop()
+    {
+        TickManager.Instance.OnTick.UnSubscribe(Tick);
+    }
+
     public void Load()
     {
         // Load sphere data

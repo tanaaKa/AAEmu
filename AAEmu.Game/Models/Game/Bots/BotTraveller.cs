@@ -17,9 +17,9 @@ namespace AAEmu.Game.Models.Game.Bots;
 /// <summary>
 /// Takes a bot on a trip that was planned on the travel map, leg by leg. Walking is left to the mover and riding
 /// to <see cref="BotRider"/>, which calls the mount on its own when the mover has far to go.
-/// Bots cannot board a carriage or an airship (the mover does not move a bot that stands on something), so a
-/// transport leg is a stand-in: the bot walks the carriage's road, or with Bots.TravelTransferTeleport it waits
-/// at the stop for the time of the ride and is then moved to the other stop.
+/// Rides on carriages and airships are left to <see cref="BotPassenger"/>. With those switched off the bot walks the
+/// carriage's road, or with Bots.TravelTransferTeleport it waits at the stop for the time of the ride and is then
+/// moved to the other stop.
 /// Recall and portals are cast for real. The game then waits for a client to say it arrived, which the bot
 /// does by taking its place at the other end.
 /// </summary>
@@ -50,6 +50,15 @@ public class BotTraveller(Bot bot)
 
     /// <summary>How long the effect of a finished cast may take to show</summary>
     private static readonly TimeSpan s_spellGrace = TimeSpan.FromSeconds(6);
+
+    /// <summary>A rider hands over to its passenger this far from the stop of an airship, whose tower may stand anywhere around it, in meters</summary>
+    private const float AirshipRange = 60f;
+
+    /// <summary>A second aboard counts for this much of one on the road when the bot is in the mood for a ride</summary>
+    private const float RideMood = 0.5f;
+
+    /// <summary>After a ride that did not work out the bot travels without them for this long</summary>
+    private static readonly TimeSpan s_noRides = TimeSpan.FromMinutes(5);
 
     /// <summary>After a spell the game refused the bot travels without it for this long</summary>
     private static readonly TimeSpan s_spellRetry = TimeSpan.FromMinutes(10);
@@ -85,6 +94,9 @@ public class BotTraveller(Bot bot)
     private DateTime _rideUntil;
     private DateTime _recallReadyAt;
     private DateTime _portalReadyAt;
+    private DateTime _ridesReadyAt;
+    private bool _wantsRide;
+    private bool _riding;
     private DateTime _spellUntil;
     private int _spellTries;
     private float _bestDistance;
@@ -110,6 +122,9 @@ public class BotTraveller(Bot bot)
     /// <summary>How the bot is travelling right now, null when it is not</summary>
     public BotTravelLegKind? CurrentLeg => _legs is { } legs && _leg < legs.Count ? legs[_leg].Kind : null;
 
+    /// <summary>How long the rest of the trip was planned to take, in seconds</summary>
+    public float PlannedSeconds => _legs?.Skip(_leg).Sum(leg => leg.Seconds) ?? 0f;
+
     /// <summary>The legs of the current trip, for the bot list and for tests in game</summary>
     public string Route => _legs == null ? "" : string.Join(" > ", _legs.Skip(_leg).Select(leg => $"{leg.Kind} {leg.Seconds:F0}s"));
 
@@ -132,6 +147,7 @@ public class BotTraveller(Bot bot)
         try
         {
             _replanned = false;
+            _wantsRide = Random.Shared.Next(100) < Config.TravelRidePercent;
             if (!Plan(character, goal, now))
                 return false;
 
@@ -158,8 +174,16 @@ public class BotTraveller(Bot bot)
         _legs = null;
         _rideUntil = default;
         _spellUntil = default;
+        QuitRide();
         if (stop)
             bot.Mover.Stop();
+    }
+
+    private void QuitRide()
+    {
+        if (_riding)
+            bot.Brain.Passenger.Quit();
+        _riding = false;
     }
 
     /// <summary>
@@ -172,6 +196,8 @@ public class BotTraveller(Bot bot)
         _spellUntil = default;
         _recallReadyAt = default;
         _portalReadyAt = default;
+        _ridesReadyAt = default;
+        _riding = false;
         _lastUpdate = default;
         Arrived = false;
     }
@@ -211,6 +237,8 @@ public class BotTraveller(Bot bot)
             }
 
             var leg = _legs[_leg];
+            if (leg.Ride != null)
+                return TakeRide(character, now, leg);
             if (leg.Kind == BotTravelLegKind.Portal)
                 return Teleport(character, now, leg, true);
             if (leg.Kind == BotTravelLegKind.Recall)
@@ -236,11 +264,13 @@ public class BotTraveller(Bot bot)
     private bool Plan(Character character, JVector goal, DateTime now)
     {
         var position = character.Transform.World.Position;
+        // Nobody teleports with a trade pack on the back
+        var carriesPack = BotPackRunner.TradePackOf(character) != null;
         var options = new BotTravelOptions
         {
             WalkSpeed = Config.RunSpeed,
             MountSpeed = Config.MountSpeed,
-            CanMount = Config.Mounts && character.Level >= Config.MountMinLevel,
+            CanMount = Config.Mounts && character.Level >= Config.MountMinLevel && (!carriesPack || Config.PackRideWhileCarrying),
             MountMinDistance = Config.MountMinDistance,
             MountOverheadSeconds = MountOverheadSeconds
         };
@@ -251,10 +281,22 @@ public class BotTraveller(Bot bot)
             var map = BotTravelGraph.Get(character.ParentWorld);
             if (map != null)
             {
-                if (Config.TravelRecall && now >= _recallReadyAt)
+                var rides = Config.TravelRides && now >= _ridesReadyAt;
+                if (rides)
+                {
+                    options = options with
+                    {
+                        RideDeparture = (ride, seconds) => BotTransfers.Departure(ride, seconds, Config.RunSpeed, Config.TravelRideMaxWaitSeconds),
+                        RideWeight = _wantsRide ? RideMood : 1f
+                    };
+                }
+
+                // Whoever wants to ride does not take the short way
+                var maySpell = !carriesPack && !(rides && _wantsRide);
+                if (Config.TravelRecall && maySpell && now >= _recallReadyAt)
                     options = options with { RecallPoint = RecallPoint(character), RecallSeconds = Config.TravelRecallCastSeconds };
 
-                if (MayOpenPortal(character, now))
+                if (maySpell && MayOpenPortal(character, now))
                 {
                     options = options with
                     {
@@ -316,9 +358,11 @@ public class BotTraveller(Bot bot)
         var position = character.Transform.World.Position;
         var distance = BotTravelRules.Distance(position, target);
 
-        // The bot stops at the end of the trip and where a ride starts, everything else it passes
-        var stopsHere = onLastPoint && (_leg == _legs.Count - 1 || IsRide(_legs[_leg + 1]));
-        if (BotTravelRules.Reached(distance, stopsHere, ArriveRange, PassRange))
+        // The bot stops at the end of the trip and where it is teleported, everything else it passes
+        var next = onLastPoint && _leg < _legs.Count - 1 ? _legs[_leg + 1] : null;
+        var stopsHere = onLastPoint && (next == null || IsRide(next));
+        var atDock = next?.Ride is { } ride && BotTransfers.Get(ride.Line) is { IsAirship: true } && distance <= AirshipRange;
+        if (atDock || BotTravelRules.Reached(distance, stopsHere, ArriveRange, PassRange))
         {
             if (onLastPoint)
             {
@@ -364,6 +408,40 @@ public class BotTraveller(Bot bot)
             bot.Mover.Goto(target);
 
         return true;
+    }
+
+    /// <summary>
+    /// Leaves the bot to its passenger until the ride is over
+    /// </summary>
+    private bool TakeRide(Character character, DateTime now, BotTravelLeg leg)
+    {
+        var passenger = bot.Brain.Passenger;
+        if (!_riding)
+        {
+            passenger.Start(character, leg.Ride, now);
+            _riding = true;
+        }
+
+        _progressAt = now;
+        switch (passenger.Update(character, now))
+        {
+            case BotPassage.Busy:
+                return true;
+
+            case BotPassage.Arrived:
+                _riding = false;
+                passenger.Reset();
+                _leg++;
+                _via = 0;
+                _bestDistance = float.MaxValue;
+                return _leg < _legs.Count || Finish(true);
+
+            default:
+                _riding = false;
+                passenger.Reset();
+                _ridesReadyAt = now + s_noRides;
+                return Plan(character, _goal, now) || Finish(false);
+        }
     }
 
     private static bool IsRide(BotTravelLeg leg)
@@ -611,6 +689,7 @@ public class BotTraveller(Bot bot)
         _legs = null;
         _rideUntil = default;
         _spellUntil = default;
+        QuitRide();
         Arrived = arrived;
         if (arrived)
             Interlocked.Increment(ref s_arrived);

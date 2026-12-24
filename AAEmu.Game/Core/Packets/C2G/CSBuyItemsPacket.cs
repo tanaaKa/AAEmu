@@ -6,6 +6,7 @@ using AAEmu.Game.Core.Packets.G2C;
 using AAEmu.Game.Models.Game;
 using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Items.Actions;
+using AAEmu.Game.Models.Game.Items.Templates;
 using AAEmu.Game.Models.Game.Merchant;
 using AAEmu.Game.Models.StaticValues;
 using AAEmu.Game.Utils;
@@ -116,16 +117,32 @@ public class CSBuyItemsPacket() : GamePacket(CSOffsets.CSBuyItemsPacket, 1)
 
         var useAAPoint = stream.ReadBoolean();
 
-        if (money > Connection.ActiveChar.Money &&
-            honorPoints > Connection.ActiveChar.HonorPoint &&
-            vocationBadges > Connection.ActiveChar.VocationPoint)
+        if (money > Connection.ActiveChar.Money)
+        {
+            Connection.ActiveChar.SendErrorMessage(ErrorMessageType.NotEnoughMoney);
             return;
+        }
+
+        if (honorPoints > Connection.ActiveChar.HonorPoint)
+        {
+            Connection.ActiveChar.SendErrorMessage(ErrorMessageType.NotEnoughHonorPoint);
+            return;
+        }
+
+        if (vocationBadges > Connection.ActiveChar.VocationPoint)
+        {
+            Connection.ActiveChar.SendErrorMessage(ErrorMessageType.NotEnoughLivingPoint);
+            return;
+        }
 
         var tasks = new List<ItemTask>();
         foreach (var (itemId, grade, count) in itemsBuy)
         {
             // Omit grade when creating to prevent "cheating" when creating the grade
-            Connection.ActiveChar.Inventory.Bag.AcquireDefaultItem(ItemTaskType.StoreBuy, itemId, count, -1);
+            // Gear is handed out in the grade this merchant sells it in
+            var soldGrade = pack?.Items.Find(item => item.ItemTemplateId == itemId)?.Grade ?? 0;
+            var isGear = soldGrade > 0 && ItemManager.Instance.GetTemplate(itemId) is EquipItemTemplate;
+            Connection.ActiveChar.Inventory.Bag.AcquireDefaultItem(ItemTaskType.StoreBuy, itemId, count, isGear ? soldGrade : -1);
             // Connection.ActiveChar.Inventory.Bag.AcquireDefaultItem(ItemTaskType.StoreBuy, itemId, count, grade);
         }
 

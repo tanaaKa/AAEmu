@@ -25,8 +25,30 @@
         public float TravelMaxDirectDistance { get; set; } = 2500f;
 
         /// <summary>
-        /// How a bot takes a carriage or an airship. Bots cannot board one, so with false (the default) a bot
-        /// walks along the route of a carriage and does not use airships. With true it walks to the stop, waits
+        /// Bots ride on carriages and airships. They wait at the stop, take a seat in the carriage or climb the
+        /// tower and walk onto the deck, and get off where they want to go.
+        /// </summary>
+        public bool TravelRides { get; set; } = true;
+
+        /// <summary>
+        /// On this many of its trips a bot is in the mood for a ride, in percent. It then takes one even where walking
+        /// would be a bit quicker, and does not open a portal. On all other trips it rides only when that saves time.
+        /// </summary>
+        public int TravelRidePercent { get; set; } = 35;
+
+        /// <summary>
+        /// A bot does not wait longer than this for a carriage or an airship, in seconds
+        /// </summary>
+        public int TravelRideMaxWaitSeconds { get; set; } = 300;
+
+        /// <summary>
+        /// How often a bot says something while it waits for a ride or gets on, in percent. Needs Chatter and ChatEvents.
+        /// </summary>
+        public int TravelRideChatPercent { get; set; } = 15;
+
+        /// <summary>
+        /// What a bot does with the routes of carriages and airships when <see cref="TravelRides"/> is off. With false
+        /// it walks along the road of a carriage and does not use airships. With true it walks to the stop, waits
         /// there for as long as the ride would take and is then moved to the other stop.
         /// </summary>
         public bool TravelTransferTeleport { get; set; }
@@ -167,5 +189,25 @@
         /// The emotes bots use in town, by their id in express_texts. Empty for any emote that has an animation.
         /// </summary>
         public List<uint> TownIdleEmoteIds { get; set; } = [];
+
+        /// <summary>
+        /// A bot that hangs around in town may sit down on a free chair or bench
+        /// </summary>
+        public bool TownSit { get; set; } = true;
+
+        /// <summary>
+        /// How often a bot that hangs around near a free chair sits down, in percent
+        /// </summary>
+        public int TownSitPercent { get; set; } = 60;
+
+        /// <summary>
+        /// How far a bot goes for a chair, in meters
+        /// </summary>
+        public float TownSitRadius { get; set; } = 25f;
+
+        /// <summary>
+        /// The longest a bot stays on its chair, in seconds. The shortest is a third of it.
+        /// </summary>
+        public int TownSitSeconds { get; set; } = 90;
     }
 }

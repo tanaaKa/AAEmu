@@ -16,7 +16,12 @@
         /// <summary>
         /// A healer heals a party member whose health is below this percentage. Bots of other roles wait until it is 20 lower.
         /// </summary>
-        public int PartyHealBelowPercent { get; set; } = 65;
+        public int PartyHealBelowPercent { get; set; } = 80;
+
+        /// <summary>
+        /// A healer in a party uses its attack skills only while its mana is above this percentage and saves the rest for heals
+        /// </summary>
+        public int PartyHealerManaReserve { get; set; } = 45;
 
         /// <summary>
         /// A bot with a revive skill uses it on a dead party member once the fight is over

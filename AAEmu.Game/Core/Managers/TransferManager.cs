@@ -41,6 +41,11 @@ public class TransferManager
         _initialized = true;
     }
 
+    public void Stop()
+    {
+        TickManager.Instance.OnTick.UnSubscribe(TransferTick);
+    }
+
     private void TransferTick(TimeSpan delta)
     {
         var activeTransfers = GetTransfers();

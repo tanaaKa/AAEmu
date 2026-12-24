@@ -179,7 +179,8 @@ public class BotManager : Singleton<BotManager>
     private Timer _watchdog;
 
     /// <summary>
-    /// Which bot loops have not come back for several seconds and where they are, or null when all three are running
+    /// Which bot loops have not come back for several seconds and where they are, or null when all of them are running.
+    /// The loop that moves the monsters is watched as well.
     /// </summary>
     public string StuckLoops
     {
@@ -187,6 +188,7 @@ public class BotManager : Singleton<BotManager>
         {
             var stuck = new[] { _tickWatch, _moveWatch, _brainWatch }
                 .Select(watch => watch.Stuck(s_stuckAfter))
+                .Append(AIManager.Stuck(s_stuckAfter))
                 .Where(text => text != null)
                 .ToList();
             return stuck.Count == 0 ? null : string.Join("; ", stuck);
@@ -195,6 +197,7 @@ public class BotManager : Singleton<BotManager>
 
     private static readonly TimeSpan s_dumpAfter = TimeSpan.FromSeconds(30);
     private DateTime _nextStackDumpAt;
+    private DateTime _nextMonsterReport;
 
     /// <summary>
     /// Saves what every thread of the server is doing to a file in the log folder, when dotnet-stack is installed
@@ -217,11 +220,11 @@ public class BotManager : Singleton<BotManager>
 
             File.WriteAllText(file, process.StandardOutput.ReadToEnd());
             process.WaitForExit(60000);
-            Logger.Error($"Bot loops hang, the stacks of all threads were saved to {file}");
+            Logger.Error($"A loop hangs, the stacks of all threads were saved to {file}");
         }
         catch (Exception e)
         {
-            Logger.Warn($"Could not save a stack dump of the hanging bot loops, is dotnet-stack installed? {e.Message}");
+            Logger.Warn($"Could not save a stack dump of the hanging loop, is dotnet-stack installed? {e.Message}");
         }
     }
 
@@ -242,17 +245,32 @@ public class BotManager : Singleton<BotManager>
                 if (watch.ShouldReport(now))
                     Logger.Error($"Bot {stuck}. Bots stand still until it returns. A stack dump of the server process shows why: dotnet-stack report -p {Environment.ProcessId}");
 
-                if (watch.Stuck(s_dumpAfter) != null && now >= _nextStackDumpAt)
-                {
-                    _nextStackDumpAt = now + TimeSpan.FromMinutes(30);
-                    Task.Run(DumpStacks);
-                }
+                if (watch.Stuck(s_dumpAfter) != null)
+                    DumpStacksOnce(now);
             }
+
+            if (AIManager.Stuck(s_stuckAfter) is { } monsters && now >= _nextMonsterReport)
+            {
+                _nextMonsterReport = now + TimeSpan.FromMinutes(1);
+                Logger.Error($"The {monsters}. Monsters stand still until it returns.");
+            }
+
+            if (AIManager.Stuck(s_dumpAfter) != null)
+                DumpStacksOnce(now);
         }
         catch (Exception e)
         {
             Logger.Error(e, "Bot loop check failed");
         }
+    }
+
+    private void DumpStacksOnce(DateTime now)
+    {
+        if (now < _nextStackDumpAt)
+            return;
+
+        _nextStackDumpAt = now + TimeSpan.FromMinutes(30);
+        Task.Run(DumpStacks);
     }
 
     public bool Enabled => Config.Enabled;
@@ -484,6 +502,7 @@ public class BotManager : Singleton<BotManager>
                 {
                     EnsureDressed(connection.ActiveChar);
                     BotLeveler.Arm(connection.ActiveChar, Random.Shared);
+                    BotLeveler.Dress(connection.ActiveChar, Random.Shared);
                     BotGlider.GiveGlider(connection.ActiveChar);
 
                     // A bot that logged out to be refreshed comes back further along
@@ -566,6 +585,8 @@ public class BotManager : Singleton<BotManager>
         var rotation = target.Transform.World.Rotation;
 
         // No client is driving this character, so the server moves it and shows it again to everyone nearby
+        bot.Brain.Passenger.LetGo(character);
+        bot.Brain.Sailor.LetGo(character);
         bot.Mover.ClearPath();
         character.Hide();
         character.SetPosition(position.X + PlacementOffset, position.Y, position.Z, rotation.X, rotation.Y, rotation.Z);
@@ -593,6 +614,8 @@ public class BotManager : Singleton<BotManager>
         // A bot that is moved out of the saddle would leave its seat marked as taken
         if (character.IsRiding)
             bot.Brain.DismountLostMount(character);
+        bot.Brain.Passenger.LetGo(character);
+        bot.Brain.Sailor.LetGo(character);
 
         // Mobs that still hunt the bot would follow it to the new place and never leave their fight
         foreach (var hunter in character.IsInAggroListOf.Values)
@@ -651,6 +674,9 @@ public class BotManager : Singleton<BotManager>
                 BotGroups.Upkeep(now);
                 _tickWatch.At("arena queues");
                 BotArenaQueue.Upkeep(now);
+                _tickWatch.At("outings");
+                BotOutings.Upkeep(now);
+                BotDungeons.Upkeep(now);
             }
         }
         finally
@@ -970,7 +996,7 @@ public class BotManager : Singleton<BotManager>
             return false;
 
         return bot.Social.Leader == null && bot.Brain.Target == null && !character.IsInBattle && !character.IsInDuel && !character.IsDead
-               && bot.Arena.IsFree;
+               && bot.Arena.IsFree && !bot.Brain.Passenger.IsBusy && !bot.Brain.Outing.IsBusy;
     }
 
     /// <summary>Sessions that ended to make room for another bot since the server started, for the bot list</summary>

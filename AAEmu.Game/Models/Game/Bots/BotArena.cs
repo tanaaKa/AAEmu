@@ -211,7 +211,7 @@ public class BotArena(Bot bot)
         }
 
         // A client answers the order to load the arena with these two packets once it is done loading
-        FinishLoading(character);
+        bot.Dungeon.Arrive(character);
         bot.Send<CSEnteredInstantGameWorldPacket>(stream => stream.Write(1UL));
         State = BotArenaState.InGame;
         _since = now;
@@ -225,7 +225,7 @@ public class BotArena(Bot bot)
         if (character.Transform.InstanceId == WorldManager.DefaultInstanceId)
         {
             // The match is over and the server put the bot back where it came from
-            FinishLoading(character);
+            bot.Dungeon.Arrive(character);
             State = BotArenaState.None;
             bot.Brain.Grind = _grindBefore;
             Interlocked.Increment(ref s_finished);
@@ -253,22 +253,6 @@ public class BotArena(Bot bot)
         _since = now;
         Interlocked.Increment(ref s_leftEarly);
         bot.Send<CSLeaveInstantGamePacket>();
-    }
-
-    /// <summary>
-    /// Does what a client does once it has loaded the world it was sent to, and makes the bot visible there
-    /// </summary>
-    private void FinishLoading(Character character)
-    {
-        bot.Mover.Stop();
-        bot.Mover.ClearPath();
-        bot.Send<CSInstanceLoadedPacket>();
-
-        var position = character.Transform.World.Position;
-        var rotation = character.Transform.World.Rotation;
-        character.Hide();
-        character.SetPosition(position.X, position.Y, position.Z, rotation.X, rotation.Y, rotation.Z);
-        character.Show();
     }
 
     /// <summary>
@@ -355,7 +339,7 @@ public static class BotArenaQueue
     private static bool CanQueue(Bot bot, int playerLevel)
     {
         var character = bot.Character;
-        if (character == null || bot.IsLeaving || !bot.Arena.IsFree || !bot.Brain.Grind)
+        if (character == null || bot.IsLeaving || !bot.Arena.IsFree || !bot.Brain.Grind || bot.Brain.Passenger.IsBusy || bot.Brain.Outing.IsBusy)
             return false;
         if (bot.Social.Leader != null || bot.Brain.Target != null || character.IsInDuel)
             return false;

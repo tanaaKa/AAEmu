@@ -82,7 +82,8 @@ public class BotChatter(Bot bot)
     /// <param name="what">What happened</param>
     /// <param name="otherName">The player it happened with, for lines that address someone</param>
     /// <param name="chancePercent">How often the bot bothers to say something</param>
-    public void React(Character character, BotChatEvent what, string otherName, int chancePercent)
+    /// <param name="type">Where it says it, out loud when nothing else is asked for</param>
+    public void React(Character character, BotChatEvent what, string otherName, int chancePercent, ChatType type = ChatType.White)
     {
         if (!Config.Chatter || !Config.ChatEvents || Random.Shared.Next(100) >= chancePercent)
             return;
@@ -94,7 +95,7 @@ public class BotChatter(Bot bot)
         if (text == null)
             return;
 
-        Schedule(DateTime.UtcNow + TimeSpan.FromSeconds(1 + Random.Shared.NextDouble() * 2.5), ChatType.White, null, text);
+        Schedule(DateTime.UtcNow + TimeSpan.FromSeconds(1 + Random.Shared.NextDouble() * 2.5), type, null, text);
         Interlocked.Increment(ref s_saidLocal);
     }
 

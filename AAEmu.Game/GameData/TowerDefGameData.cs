@@ -12,6 +12,8 @@ public class TowerDefGameData : Singleton<TowerDefGameData>, IGameDataLoader
     private Dictionary<uint, TowerDef> _towerDefs;
     private Dictionary<uint, TowerDefProg> _towerDefProgs;
 
+    public IReadOnlyCollection<TowerDef> All => _towerDefs.Values;
+
     public void Load(SqliteConnection connection)
     {
         _towerDefs = [];
@@ -52,8 +54,9 @@ public class TowerDefGameData : Singleton<TowerDefGameData>, IGameDataLoader
                 while (reader.Read())
                 {
                     var towerDefId = reader.GetUInt32("tower_def_id");
+                    // Some waves belong to an event that is not in the data
                     if (!_towerDefs.TryGetValue(towerDefId, out var towerDef))
-                        return;
+                        continue;
 
                     var template = new TowerDefProg
                     {
@@ -81,7 +84,7 @@ public class TowerDefGameData : Singleton<TowerDefGameData>, IGameDataLoader
                 {
                     var towerDefProgId = reader.GetUInt32("tower_def_prog_id");
                     if (!_towerDefProgs.TryGetValue(towerDefProgId, out var towerDefProg))
-                        return;
+                        continue;
 
                     var template = new TowerDefProgSpawnTarget
                     {
@@ -107,7 +110,7 @@ public class TowerDefGameData : Singleton<TowerDefGameData>, IGameDataLoader
                 {
                     var towerDefProgId = reader.GetUInt32("tower_def_prog_id");
                     if (!_towerDefProgs.TryGetValue(towerDefProgId, out var towerDefProg))
-                        return;
+                        continue;
 
                     var template = new TowerDefProgKillTarget
                     {

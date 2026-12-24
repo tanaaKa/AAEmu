@@ -399,6 +399,14 @@ public class BotFisher(Bot bot)
                 return false;
         }
 
+        return TakeRod(character);
+    }
+
+    /// <summary>
+    /// Puts a rod in the bot's hand and remembers what it held before
+    /// </summary>
+    internal bool TakeRod(Character character)
+    {
         var equipment = character.Inventory.Equipment;
         var worn = equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand);
         if (worn != null && IsRod(worn))
@@ -426,7 +434,7 @@ public class BotFisher(Bot bot)
     /// <summary>
     /// Puts the weapons back that the bot held before it took out the rod
     /// </summary>
-    private void PutRodAway(Character character)
+    internal void PutRodAway(Character character)
     {
         var equipment = character.Inventory.Equipment;
         var worn = equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand);

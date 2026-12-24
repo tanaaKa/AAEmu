@@ -176,6 +176,8 @@ public static class Program
 
                 services.AddSingleton<FishSchoolManager>();
                 services.AddSingleton<IFishSchoolManager>(sp => sp.GetRequiredService<FishSchoolManager>());
+                services.AddSingleton<TowerDefManager>();
+                services.AddSingleton<ITowerDefManager>(sp => sp.GetRequiredService<TowerDefManager>());
 
                 services.AddSingleton<FormulaManager>();
                 services.AddSingleton<IFormulaManager>(sp => sp.GetRequiredService<FormulaManager>());

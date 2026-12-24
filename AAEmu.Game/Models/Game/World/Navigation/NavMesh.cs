@@ -50,6 +50,12 @@ public sealed class NavMesh(WorldTemplate template, Func<float, float, float> te
     /// <summary>How far a simplified route indoors may lie beside the points it was found on, in meters</summary>
     private const float IndoorTolerance = 0.5f;
 
+    /// <summary>The files of a square hold points indoors up to this far beyond its edges, in meters</summary>
+    private const float SquareOverlap = 8f;
+
+    /// <summary>Points in the files of two squares this close together are one and the same, in meters</summary>
+    private const float SamePointRange = 0.3f;
+
     /// <summary>
     /// What a place stands on
     /// </summary>
@@ -498,11 +504,35 @@ public sealed class NavMesh(WorldTemplate template, Func<float, float, float> te
             StepInto(search, current, block, link);
     }
 
-    private static void ExpandIndoor(NavSearch search, int current)
+    private void ExpandIndoor(NavSearch search, int current)
     {
         var (block, index) = (search.Nodes[current].Block, search.Nodes[current].Index);
         for (var link = block.LinkStart[index]; link < block.LinkStart[index + 1]; link++)
             StepInto(search, current, block, link);
+
+        if (block.Square is not { } square)
+            return;
+
+        // A building on the edge of two squares is cut in half, both halves share the points along the cut
+        var (x, y) = (block.Nodes[index].X - square.X * NavBlock.Size, block.Nodes[index].Y - square.Y * NavBlock.Size);
+        if (x < SquareOverlap)
+            GoOnIn(search, current, BlockOf(square.X - 1, square.Y));
+        if (x > NavBlock.Size - SquareOverlap)
+            GoOnIn(search, current, BlockOf(square.X + 1, square.Y));
+        if (y < SquareOverlap)
+            GoOnIn(search, current, BlockOf(square.X, square.Y - 1));
+        if (y > NavBlock.Size - SquareOverlap)
+            GoOnIn(search, current, BlockOf(square.X, square.Y + 1));
+    }
+
+    /// <summary>
+    /// Changes over to the same point indoors in the files of the next square
+    /// </summary>
+    private static void GoOnIn(NavSearch search, int current, NavBlock across)
+    {
+        var point = across?.NearestIndoor(search.Nodes[current].Place, SamePointRange) ?? -1;
+        if (point >= 0 && !search.IsDone(across, point))
+            search.Reach(across, point, current, across.Nodes[point], search.Nodes[current].Cost);
     }
 
     /// <summary>

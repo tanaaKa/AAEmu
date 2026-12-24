@@ -149,6 +149,29 @@ public class NavMeshTests
     }
 
     [Test]
+    public async Task Find_BuildingOnTheEdgeOfTwoSquares_GoesOnInTheNextOne()
+    {
+        // Stairs in one square lead up to a platform, both squares know the two points at their common edge
+        var scene = new Scene();
+        JVector[] shared = [new(104f, 254f, 40f), new(104f, 258f, 40f)];
+        JVector[] stairs = [new(100f, 240f, 0f), new(100f, 245f, 20f), new(100f, 250f, 40f), .. shared];
+        JVector[] platform = [.. shared, new(110f, 262f, 40f), new(120f, 262f, 40f)];
+        scene.AddSquare(0, 0, 16, (_, _) => false, indoor: stairs, door: new JVector(100f, 236f, 0f));
+        scene.AddSquare(0, 1, 16, (_, _) => true, indoor: platform);
+        var (ground, goal) = (new JVector(100f, 200f, 0f), platform[^1]);
+
+        var up = scene.Mesh.Find(ground, goal);
+        var down = scene.Mesh.Find(goal, ground);
+
+        await Assert.That(up.Kind).IsEqualTo(NavRouteKind.Complete);
+        await Assert.That(up.Points[^1]).IsEqualTo(goal);
+        await Assert.That(up.Points.Any(point => (point - stairs[2]).Length() < 1f)).IsTrue();
+        await Assert.That(up.Points.Zip(up.Points.Skip(1)).All(step => (step.First - step.Second).Length() > 0.5f)).IsTrue();
+        await Assert.That(down.Kind).IsEqualTo(NavRouteKind.Complete);
+        await Assert.That(down.Points[^1]).IsEqualTo(ground);
+    }
+
+    [Test]
     public async Task Find_HillBehindTheCorner_AddsPointsWhereTheGroundRises()
     {
         var scene = new Scene((x, y) => y < 80f ? 0f : (y - 80f) * 0.5f * (y < 140f ? 1f : 0f) + (y >= 140f ? 30f : 0f));

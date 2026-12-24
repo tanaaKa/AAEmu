@@ -5,7 +5,7 @@ Bots run inside `AAEmu.Game` as ordinary `Character` objects that own a `GameCon
 - Base commit: `develop` at `7af74fc` (2026-12-21)
 - Work branch: `feature/playerbots`
 - Target client: ArcheAge 1.2
-- Status (2026-12-21): phase 1 code is written, builds, and its 10 unit tests pass. It has never run inside a live server, because phase 0 (client, `compact.sqlite3`, MySQL) is not done on this machine. See "Progress" below.
+- Status (2026-12-24): phases 0 to 6 are done and run on the server. Phase 7 is written except for what the emulator itself lacks. Phase 8 goes on. See "Progress" below, and `FEATURES.md` for what was tried in game.
 - Scope: a local project. No contribution to AAEmu is planned. The AAEmu remote is named `upstream`, is fetch-only (push URL disabled), and is used to pull fixes.
 
 ## Progress
@@ -368,6 +368,28 @@ Came out of a decision pass of 120 ms on average and 391 ms at worst in `/bot in
 | `ItemManager`, `MailManager`, `HousingManager` | Lists of containers, mails and houses are safe to read while another thread changes them. An autosave could fail when a bot called its mount at the same moment |
 | `Directory.Build.props` | Debug builds are optimized, which halves the time of all loops. `-p:Optimize=false` gives the old kind of build for a debugger |
 | `StepTimes`, `/bot info server` | Names the steps that take most of the decision time |
+
+### Rest of the ArcheAge activities, written 2026-12-24 (played by bots offline, untested in game)
+
+| File | What it does |
+| --- | --- |
+| `BotOuting.cs`, `BotDungeon*.cs`, `BotBoss*.cs`, `BotRift.cs` | Groups of bots for dungeons, world bosses and rifts. |
+| `Models/Game/TowerDefs/`, `TowerDefManager.cs`, `Scripts/Commands/TowerDef.cs` | Rifts on the server, for players and bots. |
+| `BotTransfers.cs`, `BotPassenger.cs` | Rides on carriages and airships. |
+| `BotPackMaker.cs`, `BotCart.cs` | Packs made at the workbench, farm wagons. |
+| `BotSeaGrid.cs`, `BotSeaChart.cs`, `BotSailor.cs` | Depth map of the sea, harbors and ways between them, steering a clipper. |
+| `BotLake.cs`, `BotAngler.cs` | Sport fishing in lakes. |
+| `BotPointShopper.cs`, `BotSongs.cs`, `BotChair.cs` | Honor and badge shops, music with sound, chairs. |
+
+Faults of the emulator that were in the way and are fixed, for players too:
+
+- A big fish on the line froze after it was reeled in on uneven ground, and was pushed away instead of pulled in (`DashSkillController.cs`, `LeapSkillController.cs`). Nobody could land one.
+- A buff that ran out in the moment it was refreshed could lock up the server's buffs (`Buff.cs`). The loop of the monsters then stood still until a restart. The watchdog in `BotManager` now watches that loop as well.
+- A fish stand paid twice for one fish (`DoodadFuncBuyFish.cs`).
+- Monsters, portals and bosses of rifts stood around all the time. With `World.TowerDefEvents` they only come while the rift is open (`NpcSpawner.IsHeldBack`).
+- Instances that ended were not cleaned up fully (`WorldInstance.cs`, `Dungeon.cs`, `InstantGame.cs` and the managers they use).
+
+Blocked until the emulator has them: bounties, castles and sieges, the who list.
 
 ## How it fits the existing server
 

@@ -47,6 +47,14 @@ public class VehicleSeat(BaseUnit parentVehicle)
         }
     }
 
+    /// <summary>
+    /// Whether somebody can still sit down on a seat
+    /// </summary>
+    public bool HasFreeSeat(uint seatObjId)
+    {
+        return !_seats.ContainsKey(seatObjId) || GetFreeSeat(seatObjId) != -1;
+    }
+
     private int GetFreeSeat(uint seatObjId)
     {
         if (!_seats.TryGetValue(seatObjId, out var value)) { return -1; }

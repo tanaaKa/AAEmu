@@ -188,7 +188,7 @@ public static class BotTactics
     }
 
     /// <summary>
-    /// True for armor or a weapon of the kind the bot wears that is better than the piece it has on
+    /// True for armor that suits the bot or a weapon of the kind it holds that is better than the piece it has on
     /// </summary>
     public static bool IsGearUpgrade(Character character, Item item)
     {
@@ -196,30 +196,20 @@ public static class BotTactics
         if (template == null || template.LevelRequirement > character.Level)
             return false;
 
-        Item worn;
         if (template is ArmorTemplate armor && armor.WearableTemplate != null)
         {
             var slot = BotOutfitter.ArmorSlot(armor.WearableTemplate.SlotTypeId);
             if (slot == null)
                 return false;
 
-            worn = character.Inventory.Equipment.GetItemBySlot((int)slot.Value);
-            if (worn == null)
-                return true;
-            if (worn.Template is not ArmorTemplate wornArmor || wornArmor.WearableTemplate?.TypeId != armor.WearableTemplate.TypeId)
-                return false;
-        }
-        else if (template is WeaponTemplate weapon && weapon.HoldableTemplate != null)
-        {
-            worn = character.Inventory.Equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand);
-            if (worn?.Template is not WeaponTemplate wornWeapon || wornWeapon.HoldableTemplate?.Id != weapon.HoldableTemplate.Id)
-                return false;
-        }
-        else
-        {
-            return false;
+            return BotOutfitter.IsBetterArmor(character, armor, item.Grade, character.Inventory.Equipment.GetItemBySlot((int)slot.Value));
         }
 
-        return BotOutfitter.IsUpgrade(template.Level, item.Grade, worn.Template?.Level ?? 0, worn.Grade);
+        if (template is not WeaponTemplate { HoldableTemplate: not null } weapon)
+            return false;
+
+        var held = character.Inventory.Equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand);
+        return held?.Template is WeaponTemplate heldWeapon && heldWeapon.HoldableTemplate?.Id == weapon.HoldableTemplate.Id
+            && BotOutfitter.IsUpgrade(template.Level, item.Grade, heldWeapon.Level, held.Grade);
     }
 }

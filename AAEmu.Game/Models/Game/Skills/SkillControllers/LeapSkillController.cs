@@ -22,6 +22,12 @@ public class LeapSkillController : SkillController
     public int DistanceOffset { get; set; }
 
     private readonly float _calculatedSpeed;
+
+    /// <summary>
+    /// How long a leap may take at most. On uneven ground its end can lie out of reach, and a unit that leaps does nothing else.
+    /// </summary>
+    private readonly TimeSpan _limit;
+    private TimeSpan _elapsed;
     private JVector _endPosition;
     public enum LeapDirection
     {
@@ -69,6 +75,7 @@ public class LeapSkillController : SkillController
         var distance = MathUtil.CalculateDistance(ownerPos, _endPosition, true);
         var durationSec = Duration > 0 ? Duration / 1000f : 0.5f;
         _calculatedSpeed = distance / durationSec;
+        _limit = TimeSpan.FromSeconds(durationSec * 2 + 0.5);
 
         Logger.Debug("LeapSC: owner={0} target={1} dist={2:F1} offset={3:F1}m dir={4} dur={5}ms endPos=({6:F1},{7:F1},{8:F1}) speed={9:F1}",
             owner.ObjId, target.ObjId, distToTarget, offsetMeters, Direction, Duration,
@@ -94,6 +101,13 @@ public class LeapSkillController : SkillController
         if (SourceBuffId == 0 && Owner.Buffs.HasEffectsMatchingCondition(e => e.Template.Stun || e.Template.Sleep))
         {
             Logger.Debug("LeapSC.Tick: owner={0} stunned/sleeping (voluntary leap), ending", Owner.ObjId);
+            End();
+            return;
+        }
+        _elapsed += delta;
+        if (_elapsed > _limit)
+        {
+            Logger.Debug("LeapSC.Tick: owner={0} takes too long, ending", Owner.ObjId);
             End();
             return;
         }

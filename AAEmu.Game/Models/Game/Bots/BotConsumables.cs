@@ -2,7 +2,6 @@
 using AAEmu.Game.Core.Managers;
 using AAEmu.Game.Core.Managers.UnitManagers;
 using AAEmu.Game.Core.Managers.World;
-using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Items.Templates;
@@ -46,9 +45,6 @@ public class BotConsumables(Bot bot)
     private static readonly TimeSpan s_backoff = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan s_shopInterval = TimeSpan.FromSeconds(30);
     private static readonly ConcurrentDictionary<uint, (BotConsumableKind Kind, uint BuffId)> s_kinds = new();
-
-    /// <summary>How close a bot has to stand to a merchant to buy, in meters</summary>
-    private const float ShopReach = 2.5f;
 
     private static int s_potions;
     private static int s_meals;
@@ -331,7 +327,7 @@ public class BotConsumables(Bot bot)
             return false;
         }
 
-        if (character.GetDistanceTo(merchant) > ShopReach)
+        if (character.GetDistanceTo(merchant) > BotMerchant.Reach)
         {
             if (!_shopping)
             {
@@ -358,21 +354,8 @@ public class BotConsumables(Bot bot)
 
         _shopping = false;
         _nextShop = now + s_shopInterval;
-        var merchantObjId = merchant.ObjId;
         var before = Stock(character, Classify(ItemManager.Instance.GetTemplate(buyId)).Kind);
-        // Field order of CSBuyItemsPacket, with one item to buy and nothing from the buy back list
-        bot.Send<CSBuyItemsPacket>(stream =>
-        {
-            stream.WriteBc(merchantObjId);
-            stream.WriteBc(0);
-            stream.Write(0u);
-            stream.Write((byte)1);
-            stream.Write((byte)0);
-            stream.Write(buyId);
-            stream.Write((byte)0);
-            stream.Write(buyCount);
-            stream.Write((byte)ShopCurrencyType.Money);
-        });
+        BotMerchant.Buy(bot, merchant, buyId, 0, buyCount);
 
         var got = Stock(character, Classify(ItemManager.Instance.GetTemplate(buyId)).Kind) - before;
         if (got > 0)

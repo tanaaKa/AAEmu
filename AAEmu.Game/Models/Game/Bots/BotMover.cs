@@ -8,6 +8,7 @@ using AAEmu.Game.Models.Game.Models;
 using AAEmu.Game.Models.Game.Skills;
 using AAEmu.Game.Models.Game.Units;
 using AAEmu.Game.Models.Game.Units.Movements;
+using AAEmu.Game.Models.Game.World;
 using AAEmu.Game.Models.StaticValues;
 using AAEmu.Game.Utils;
 using Jitter2.LinearMath;
@@ -67,6 +68,8 @@ public class BotMover(Bot bot)
 
     private readonly object _lock = new();
     private Queue<JVector> _path;
+    // The way the bot was told to take, which is not searched again
+    private Queue<JVector> _givenWay;
     private JVector _pathGoal;
     private DateTime _pathSearchedAt;
     private DateTime _pathRetryAt;
@@ -85,6 +88,12 @@ public class BotMover(Bot bot)
     private Unit _chaseTarget;
     private float _chaseRange;
     private bool _moving;
+    private Slave _wagon;
+    private float _wagonHeading;
+
+    /// <summary>A wagon turns this fast, in degrees per second</summary>
+    private const float WagonTurn = 90f;
+
     private Units.Mate _mount;
     private DateTime _pausedUntil;
 
@@ -165,6 +174,25 @@ public class BotMover(Bot bot)
             Mode = BotMoveMode.Goto;
         }
     }
+
+    /// <summary>
+    /// Walk along a given way and stop at its end. The bot takes the heights of its points,
+    /// for places where the ground below says nothing: the stairs of a tower.
+    /// </summary>
+    /// <param name="way">Points in walking order, at least one</param>
+    public void GotoAlong(IReadOnlyList<JVector> way, [CallerFilePath] string file = "", [CallerMemberName] string member = "")
+    {
+        lock (_lock)
+        {
+            Goto(way[^1], file, member);
+            _path = _givenWay = new Queue<JVector>(way);
+        }
+    }
+
+    /// <summary>
+    /// True while the bot walks the way it was given with <see cref="GotoAlong"/>
+    /// </summary>
+    public bool IsOnGivenWay => _path is { } path && ReferenceEquals(path, _givenWay);
 
     /// <summary>
     /// Keep walking after a character until told otherwise
@@ -327,6 +355,18 @@ public class BotMover(Bot bot)
             if (chase != null && chase.Transform.InstanceId != character.Transform.InstanceId)
                 chase = _chaseTarget = null;
 
+            // A bot on a deck or a lift goes where that goes
+            if (bot.Brain.Passenger.TryStep(character, deltaSeconds, out var carried))
+            {
+                _mount = null;
+                _swimming = false;
+                _moving = false;
+                _path = null;
+                if (carried != null)
+                    Send(character, carried);
+                return;
+            }
+
             // A riding bot moves its mount, which carries it along
             _mount = BotRider.MountOf(character);
             if (_mount != null && character.ParentWorld?.GetBaseUnit(_mount.ObjId) == null)
@@ -337,11 +377,13 @@ public class BotMover(Bot bot)
                 return;
             }
 
+            _wagon = _mount == null ? bot.Brain.Cart.Driven : null;
+
             // A bot in the air is flown by its glider, whatever the mover was told meanwhile. Asked on every tick,
             // also on the ground: that is how the glider learns which way the bot is heading.
             var glideGoal = chase?.Transform.World.Position
                 ?? (Mode == BotMoveMode.Follow && _followTarget != null ? _followTarget.Transform.World.Position : _destination);
-            if (_mount == null && bot.Brain.Glider.TryStep(character, deltaSeconds, glideGoal, out var glide))
+            if (_mount == null && _wagon == null && bot.Brain.Glider.TryStep(character, deltaSeconds, glideGoal, out var glide))
             {
                 _swimming = false;
                 Send(character, BotGlider.ToMoveType(glide));
@@ -350,10 +392,10 @@ public class BotMover(Bot bot)
                 return;
             }
 
-            if ((chase == null && Mode == BotMoveMode.None) || !CanMove(character, _mount) || DateTime.UtcNow < _pausedUntil)
+            if ((chase == null && Mode == BotMoveMode.None) || !CanMove(character, _mount, _wagon) || DateTime.UtcNow < _pausedUntil)
             {
                 Halt(character);
-                if (CanMove(character, _mount))
+                if (_wagon == null && CanMove(character, _mount, null))
                     Float(character, deltaSeconds, chase);
                 return;
             }
@@ -428,12 +470,14 @@ public class BotMover(Bot bot)
             }
 
             var distance = MathUtil.CalculateDistance(position, _destination);
-            var speed = _mount != null ? Config.MountSpeed * _mount.MoveSpeedMul
+            var speed = _wagon != null ? Config.PackCartSpeed
+                : _mount != null ? Config.MountSpeed * _mount.MoveSpeedMul
                 : (_swimming ? Config.SwimSpeed : Config.RunSpeed) * character.MoveSpeedMul;
             var maxStep = speed * MathF.Min(deltaSeconds, coarse ? MaxCoarseSeconds : MaxTickSeconds);
 
             // Far goals are walked along a route, waypoint by waypoint. Reaching a waypoint is not arriving.
-            var waypoint = NextWaypoint(character, position, distance);
+            var onGivenWay = IsOnGivenWay;
+            var waypoint = onGivenWay ? NextOnGivenWay(position) : NextWaypoint(character, position, distance);
             var viaWaypoint = waypoint.HasValue;
             var stepGoal = waypoint ?? _destination;
             var stepDistance = viaWaypoint ? MathUtil.CalculateDistance(position, stepGoal) : distance;
@@ -454,13 +498,14 @@ public class BotMover(Bot bot)
             if (step.Travelled > 0f)
             {
                 var floor = WorldManager.Instance.GetHeight(character.Transform.ZoneId, step.X, step.Y, position.Z);
-                var swimZ = SwimHeightAt(character, step.X, step.Y, floor, position.Z);
-                if (swimZ.HasValue && _mount != null)
+                var swimZ = onGivenWay ? null : SwimHeightAt(character, step.X, step.Y, floor, position.Z);
+                if (swimZ.HasValue && (_mount != null || _wagon != null))
                 {
                     // A mount is left at the shore, the bot goes on swimming on the next tick
                     Halt(character);
                     bot.Brain.LeaveMountAtShore(character);
                     _mount = null;
+                    _wagon = null;
                     return;
                 }
 
@@ -479,12 +524,15 @@ public class BotMover(Bot bot)
                 }
                 else
                 {
-                    z = BotSteering.ResolveHeight(position.Z, stepGoal.Z, floor, step.Travelled, stepDistance);
+                    z = BotSteering.ResolveHeight(position.Z, stepGoal.Z, onGivenWay ? 0f : floor, step.Travelled, stepDistance);
                 }
 
-                SendMove(character, step.X, step.Y, z, step.HeadingDeg, speed);
+                if (_wagon != null)
+                    Drive(step.X, step.Y, z, _moving ? BotCartRules.TurnTowards(_wagonHeading, step.HeadingDeg, WagonTurn * deltaSeconds) : step.HeadingDeg, speed);
+                else
+                    SendMove(character, step.X, step.Y, z, step.HeadingDeg, speed);
                 _moving = true;
-                if (chase == null && !character.IsInBattle)
+                if (chase == null && !character.IsInBattle && !onGivenWay)
                     WatchTurns(character, position, step.HeadingDeg, viaWaypoint);
             }
 
@@ -539,6 +587,18 @@ public class BotMover(Bot bot)
 
         _path = null;
         _pathRetryAt = now + s_ditherStraight;
+    }
+
+    private JVector? NextOnGivenWay(JVector position)
+    {
+        while (_path.TryPeek(out var next))
+        {
+            if (MathUtil.CalculateDistance(position, next) >= WaypointReachedRange)
+                return next;
+            _path.Dequeue();
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -621,10 +681,11 @@ public class BotMover(Bot bot)
     /// <param name="fallbackZ">Height to look at where the ground is unknown</param>
     internal static float? WaterSurface(Character character, float x, float y, float floorZ, float fallbackZ)
     {
-        var world = character.ParentWorld;
-        if (world == null)
-            return null;
+        return character.ParentWorld is { } world ? WaterSurface(world, x, y, floorZ, fallbackZ) : null;
+    }
 
+    internal static float? WaterSurface(WorldInstance world, float x, float y, float floorZ, float fallbackZ)
+    {
         var probe = new JVector(x, y, floorZ != 0f ? floorZ + 0.3f : fallbackZ);
         if (!world.IsWater(probe))
             return null;
@@ -737,7 +798,7 @@ public class BotMover(Bot bot)
     /// <summary>
     /// Mirrors the conditions that stop an NPC from walking, see Npc.MoveTowards
     /// </summary>
-    private static bool CanMove(Character character, Units.Mate mount)
+    private static bool CanMove(Character character, Units.Mate mount, Slave wagon)
     {
         if (character.IsDead || character.DisabledSetPosition)
             return false;
@@ -749,7 +810,7 @@ public class BotMover(Bot bot)
             return false;
 
         // Standing on a ship, an elevator or someone else's mount: positions are relative there, left for a later phase
-        if (character.Transform.Parent != null && mount == null)
+        if (character.Transform.Parent != null && mount == null && wagon == null)
             return false;
 
         if (character.DisplacedUntil.HasValue && character.DisplacedUntil.Value > DateTime.UtcNow)
@@ -779,6 +840,13 @@ public class BotMover(Bot bot)
             return;
 
         _moving = false;
+        if (_wagon != null)
+        {
+            var at = _wagon.Transform.World.Position;
+            Drive(at.X, at.Y, at.Z, _wagonHeading, 0f);
+            return;
+        }
+
         if (character.DisabledSetPosition || (character.Transform.Parent != null && _mount == null))
             return;
 
@@ -826,6 +894,31 @@ public class BotMover(Bot bot)
         moveType.DeltaMovement[1] = 127; // full forward input
         moveType.Flags = MoveTypeFlags.Moving | (character.IsInBattle ? MoveTypeFlags.InCombat : 0);
         Send(character, moveType);
+    }
+
+    /// <summary>
+    /// Moves the wagon the bot drives, which carries it along
+    /// </summary>
+    private void Drive(float x, float y, float z, float headingDeg, float speed)
+    {
+        _wagonHeading = headingDeg;
+        var objId = _wagon.ObjId;
+        var moveType = BotCart.CreateMoveType(x, y, z, headingDeg, speed);
+        bot.Send<CSMoveUnitPacket>(stream =>
+        {
+            stream.WriteBc(objId);
+            stream.Write((byte)MoveTypeEnum.Vehicle);
+            stream.Write(moveType);
+        });
+    }
+
+    /// <summary>
+    /// Runs something while the bot takes no step
+    /// </summary>
+    internal void Exclusively(Action action)
+    {
+        lock (_lock)
+            action();
     }
 
     internal static UnitMoveType CreateMoveType(Character character, float x, float y, float z)

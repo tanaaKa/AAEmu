@@ -31,6 +31,7 @@ public class BotSocial(Bot bot)
     private Character _leader;
     private bool _assist = true;
     private bool _inBotGroup;
+    private bool _isFollowing;
     private DateTime _rollsDueAt;
     // A player who called for a group and whom the bot walks to
     private Character _caller;
@@ -66,11 +67,23 @@ public class BotSocial(Bot bot)
     public Character Leader => _leader;
 
     /// <summary>
+    /// The leader the bot walks after, null when it is on its own or was told to stay behind
+    /// </summary>
+    public Character FollowedLeader => _isFollowing ? _leader : null;
+
+    /// <summary>
     /// Called by the connection for every packet the server sends to this bot, on whatever thread sends it.
     /// Only the few kinds the bot reacts to are kept, and they are handled later on the bot's own tick.
     /// </summary>
     public void Receive(GamePacket packet)
     {
+        if (packet is SCNotifyResurrectionPacket)
+        {
+            // Not kept with the others, a dead bot does not look through them
+            bot.Brain.OfferRevive();
+            return;
+        }
+
         if (packet is not (SCAskToJoinTeamPacket or SCChatMessagePacket or SCDuelChallengedPacket or SCDuelEndedPacket or SCCanStartTradePacket
             or SCTradeLockUpdatePacket or SCTradeOkUpdatePacket or SCTradeMadePacket or SCTradeCanceledPacket
             or SCExpeditionInvitationPacket or SCFamilyInvitationPacket or SCLootDicePacket or SCInviteToInstantGamePacket
@@ -89,6 +102,7 @@ public class BotSocial(Bot bot)
         _leader = null;
         _assist = true;
         _inBotGroup = false;
+        _isFollowing = false;
         _rollsDueAt = default;
         _caller = null;
         bot.Party.Reset();
@@ -201,16 +215,17 @@ public class BotSocial(Bot bot)
                 if (!BotManager.IsBot(owner) || BotManager.Instance.GetBot(owner.Name)?.Party.LeadsGroup(now) == true)
                     leader = owner;
             }
-
-            // The bot that led this party of bots is done leading, so everyone goes their own way again
-            if (leader == null && _inBotGroup)
-                LeaveTeam(character);
         }
         else if (team != null && bot.Party.LeadsGroupUntil != default && now >= bot.Party.LeadsGroupUntil)
         {
             bot.Party.LeadsGroupUntil = default;
             LeaveTeam(character);
         }
+
+        // The bot that led this party of bots is done leading, so everyone goes their own way again.
+        // A raid that lost its leader has made one of the others its owner.
+        if (team != null && leader == null && _inBotGroup)
+            LeaveTeam(character);
 
         if (leader != null)
         {
@@ -219,7 +234,10 @@ public class BotSocial(Bot bot)
         }
 
         if (ReferenceEquals(leader, _leader))
+        {
+            ResumeFollow(character);
             return;
+        }
 
         var hadLeader = _leader != null;
         var wasBotGroup = _inBotGroup;
@@ -241,7 +259,7 @@ public class BotSocial(Bot bot)
             _inBotGroup = BotManager.IsBot(leader);
             _assist = true;
             bot.Brain.Grind = false;
-            bot.Mover.Follow(leader);
+            FollowLeader();
             Logger.Info($"Bot {bot.Name} now follows party leader {leader.Name}");
             if (!_inBotGroup)
                 Chatter.React(character, BotChatEvent.PartyJoined, leader.Name, 80);
@@ -249,6 +267,7 @@ public class BotSocial(Bot bot)
         else
         {
             _inBotGroup = false;
+            _isFollowing = false;
             bot.Mover.SetFollowSlot(0f, 0f);
             bot.Mover.Stop();
             // Back to what it did before it joined
@@ -257,6 +276,28 @@ public class BotSocial(Bot bot)
             if (!wasBotGroup)
                 Chatter.React(character, BotChatEvent.PartyLeft, null, 60);
         }
+    }
+
+    /// <summary>
+    /// Has the bot walk after its leader until it is told otherwise
+    /// </summary>
+    public void FollowLeader()
+    {
+        _isFollowing = true;
+        if (_leader != null)
+            bot.Mover.Follow(_leader);
+    }
+
+    /// <summary>
+    /// The mover lets go of a leader that went to another world, and a duel or a step out of a boss's reach ends in a stop
+    /// </summary>
+    private void ResumeFollow(Character character)
+    {
+        var leader = _leader;
+        if (leader == null || !_isFollowing || leader.ObjId == 0 || bot.Mover.Mode != BotMoveMode.None || character.IsInDuel || bot.Arena.InGame)
+            return;
+        if (leader.Transform.InstanceId == character.Transform.InstanceId)
+            bot.Mover.Follow(leader);
     }
 
     /// <summary>
@@ -551,11 +592,12 @@ public class BotSocial(Bot bot)
             case BotChatCommand.Follow:
                 _assist = true;
                 bot.Brain.Grind = false;
-                bot.Mover.Follow(leader);
+                FollowLeader();
                 Say(leader, "Following you");
                 break;
             case BotChatCommand.Stay:
                 _assist = false;
+                _isFollowing = false;
                 bot.Brain.StopCombat();
                 bot.Mover.Stop();
                 Say(leader, "Staying here");
@@ -569,6 +611,7 @@ public class BotSocial(Bot bot)
                 break;
             case BotChatCommand.Grind:
                 _assist = false;
+                _isFollowing = false;
                 bot.Mover.Stop();
                 bot.Brain.Grind = true;
                 Say(leader, "Hunting around here");
@@ -603,7 +646,7 @@ public class BotSocial(Bot bot)
                     bot.Party.Formation = formation;
                     _assist = true;
                     bot.Brain.Grind = false;
-                    bot.Mover.Follow(leader);
+                    FollowLeader();
                     if (type == ChatType.Whisper)
                         Say(leader, $"Formation: {formation.ToString().ToLowerInvariant()}");
                 }
@@ -643,6 +686,11 @@ public class BotSocial(Bot bot)
         }
     }
 
+    /// <summary>
+    /// Whispers something to a player
+    /// </summary>
+    public void Tell(Character to, string message) => Say(to, message);
+
     private void Say(Character to, string message)
     {
         if (!Config.ChatReplies)
@@ -664,7 +712,7 @@ public class BotSocial(Bot bot)
     /// <summary>True when the bot is free to walk to a player who calls for a group</summary>
     public bool CanAnswerGroupCall(Character character)
     {
-        return _leader == null && _caller == null && bot.Brain.Grind && !character.IsDead && !character.IsInDuel
+        return _leader == null && _caller == null && bot.Brain.Grind && !bot.Brain.Outing.IsBusy && !character.IsDead && !character.IsInDuel
                && !bot.Brain.PackRunner.IsBusy && TeamManager.Instance.GetActiveTeamByUnit(character.Id) == null;
     }
 

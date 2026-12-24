@@ -1,7 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using System.Text;
 
-using AAEmu.Commons.Exceptions;
 using AAEmu.Commons.Network;
 using AAEmu.Commons.Network.Core;
 using AAEmu.Game.Core.Managers.World;
@@ -130,19 +129,14 @@ public class GameProtocolHandler : BaseProtocolHandler
             stream.Insert(stream.Count, buf, offset, bytes);
             while (stream is { Count: > 0 })
             {
-                ushort len;
-                try
+                // A lone byte is the first half of the next length field.
+                if (stream.Count < sizeof(ushort))
                 {
-                    len = stream.ReadUInt16();
-                }
-                catch (MarshalException)
-                {
-                    //Logger.Warn("Error on reading type {0}", type);
-                    stream.Rollback();
                     connection.LastPacket = stream;
-                    stream = null;
-                    continue;
+                    break;
                 }
+
+                var len = stream.ReadUInt16();
                 var packetLen = len + stream.Pos;
                 if (packetLen <= stream.Count)
                 {

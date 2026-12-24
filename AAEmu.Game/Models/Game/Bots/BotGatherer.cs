@@ -247,6 +247,10 @@ public class BotGatherer(Bot bot)
             return false;
         }
 
+        // A scroll that speeds the work up is read first
+        if (bot.Brain.PointShopper.ReadScrollFor(character, _skillId, now))
+            return true;
+
         var result = UseDoodad(character, node, _skillId);
         if (result != SkillResult.Success)
         {

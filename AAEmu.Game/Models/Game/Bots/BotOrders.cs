@@ -226,7 +226,7 @@ public class BotOrders(Bot bot)
             case BotChatCommand.Passive:
                 SetStance(BotStance.Passive, whispered, say, "I will not fight");
                 bot.Brain.StopCombat();
-                bot.Mover.Follow(leader);
+                bot.Social.FollowLeader();
                 return true;
             case BotChatCommand.Defensive:
                 SetStance(BotStance.Defensive, whispered, say, "I will only fight what attacks me");

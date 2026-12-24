@@ -413,6 +413,10 @@ public class BotFarmer(Bot bot)
             return false;
         }
 
+        // A scroll that speeds the work up is read first
+        if (bot.Brain.PointShopper.ReadScrollFor(character, _harvestSkillId, now))
+            return true;
+
         Interlocked.Increment(ref s_harvestAttempts);
         var result = BotGatherer.UseDoodad(character, plant, _harvestSkillId);
         if (result != SkillResult.Success)

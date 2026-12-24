@@ -210,7 +210,9 @@ public partial class InstantGame
         }
 
         // TODO: Unbind all events from characters
+        _world.CleanupInstance();
         WorldManager.Instance.RemoveWorld(_world.Id);
+        _world.ReleaseId();
         InstantGameManager.Instance.RemoveGame(this);
     }
 

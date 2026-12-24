@@ -147,6 +147,23 @@ public class WorldConfig
     public int NpcUnwatchedPassDivider { get; set; } = 4;
 
     /// <summary>
+    /// Rifts open at their time of the game day and waves of monsters come down, as the game data describes it.
+    /// See <see cref="Core.Managers.TowerDefManager"/>. With false they never open, as the emulator had it.
+    /// </summary>
+    public bool TowerDefEvents { get; set; } = true;
+
+    /// <summary>
+    /// How many monsters of a rift stand at one of its places at a time
+    /// </summary>
+    public int TowerDefMonstersPerPlace { get; set; } = 8;
+
+    /// <summary>
+    /// Sends the packets the original game shows the goals of a rift with. Whether the client takes them is not known yet
+    /// and a wrong packet disconnects it. The command /towerdef start 3 sends one to yourself to try it.
+    /// </summary>
+    public bool TowerDefPackets { get; set; }
+
+    /// <summary>
     /// When false, heightmaps get loaded on-demand only. Should increase boot times and lower memory use
     /// </summary>
     // TODO: Also apply this to missionX.bai files

@@ -33,6 +33,11 @@ public class NpcSpawner : Spawner<Npc>
     private bool IsSpawnScheduled { get; set; } = false;
     private bool IsDespawnScheduled { get; set; } = false;
     private bool RespawnDenied { get; set; }
+
+    /// <summary>True for an npc that only comes when an event calls it</summary>
+    [JsonIgnore]
+    public bool IsHeldBack { get; set; }
+
     // ReSharper disable once InconsistentNaming
     // ReSharper disable once ChangeFieldTypeToSystemThreadingLock
     private readonly object _spawnLock = new(); // Lock for thread safety, each spawner has its own
@@ -181,6 +186,9 @@ public class NpcSpawner : Spawner<Npc>
             Logger.Warn($"[Spawn [SpawnerId={SpawnerId}, UnitId={UnitId}] Template is null. Cannot determine if NPC can be spawned.");
             return false;
         }
+
+        if (IsHeldBack)
+            return false;
 
         if (HasCorpse())
         {

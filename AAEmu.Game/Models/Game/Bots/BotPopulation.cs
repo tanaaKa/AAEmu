@@ -1,7 +1,6 @@
 ﻿using AAEmu.Game.Core.Managers;
 using AAEmu.Game.Core.Managers.UnitManagers;
 using AAEmu.Game.Core.Managers.World;
-using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Items.Templates;
@@ -100,7 +99,6 @@ public class BotGearShopper(Bot bot)
 {
     private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
 
-    private const float ShopReach = 2.5f;
     private static readonly TimeSpan s_interval = TimeSpan.FromSeconds(2);
 
     private DateTime _nextCheck;
@@ -196,7 +194,7 @@ public class BotGearShopper(Bot bot)
             return false;
         }
 
-        if (character.GetDistanceTo(merchant) > ShopReach)
+        if (character.GetDistanceTo(merchant) > BotMerchant.Reach)
         {
             if (!_shopping)
             {
@@ -223,22 +221,8 @@ public class BotGearShopper(Bot bot)
 
         _shopping = false;
         _nextShop = now + TimeSpan.FromMinutes(1);
-        var merchantObjId = merchant.ObjId;
-        var buyId = pick.Id;
         var before = character.Money;
-        // Field order of CSBuyItemsPacket, with one item to buy and nothing from the buy back list
-        bot.Send<CSBuyItemsPacket>(stream =>
-        {
-            stream.WriteBc(merchantObjId);
-            stream.WriteBc(0);
-            stream.Write(0u);
-            stream.Write((byte)1);
-            stream.Write((byte)0);
-            stream.Write(buyId);
-            stream.Write(pickGrade);
-            stream.Write(1);
-            stream.Write((byte)ShopCurrencyType.Money);
-        });
+        BotMerchant.Buy(bot, merchant, pick.Id, pickGrade, 1);
 
         if (character.Money < before)
         {

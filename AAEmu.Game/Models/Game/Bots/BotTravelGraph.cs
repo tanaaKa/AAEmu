@@ -29,6 +29,9 @@ public static class BotTravelGraph
     /// <summary>How fast a transport goes when its template does not say, same sum as Transfer.GoToPath</summary>
     private const float TransferBaseSpeed = 1.6f;
 
+    /// <summary>What getting back to the ground after a flight counts for, in seconds</summary>
+    private const float DescendSeconds = 40f;
+
     private static readonly TimeSpan s_retryEmpty = TimeSpan.FromMinutes(1);
 
     private static BotTravelMap s_map;
@@ -192,9 +195,22 @@ public static class BotTravelGraph
             }
         }
 
+        // Stops of the transports bots get on, one point each
+        var boarding = new List<(BotTransferLine Line, int FirstPoint)>();
+        if (Config.TravelRides)
+        {
+            foreach (var line in BotTransfers.Load(world))
+            {
+                boarding.Add((line, points.Count));
+                foreach (var stop in line.Schedule.Stops)
+                    points.Add(new BotTravelPoint(OnGround(world, stop.Position), BotTravelPurpose.TransferStop, 0, line.Id));
+            }
+        }
+
+        var firstBoarding = boarding.Count > 0 ? boarding[0].FirstPoint : points.Count;
         var nodes = BotTravelRules.Cluster(points, Config.TravelClusterRadius, out var nodeOfPoint);
 
-        // The stops went in last, two for each ride and in the order of the rides
+        // The ends of the carriage roads went in before them, two for each road and in the order of the roads
         var links = new List<BotTravelLink>();
         var walkOptions = new BotTravelOptions
         {
@@ -204,7 +220,7 @@ public static class BotTravelGraph
             MountMinDistance = Config.MountMinDistance,
             MountOverheadSeconds = BotTraveller.MountOverheadSeconds
         };
-        var firstStop = points.Count - hops.Count * 2;
+        var firstStop = firstBoarding - hops.Count * 2;
         var flown = 0;
         for (var i = 0; i < hops.Count; i++)
         {
@@ -232,12 +248,37 @@ public static class BotTravelGraph
             }
         }
 
+        // From every stop of a transport to every other one
+        var rides = 0;
+        foreach (var (line, firstPoint) in boarding)
+        {
+            for (var from = 0; from < line.Schedule.Stops.Count; from++)
+            {
+                for (var to = 0; to < line.Schedule.Stops.Count; to++)
+                {
+                    var (start, end) = (nodeOfPoint[firstPoint + from], nodeOfPoint[firstPoint + to]);
+                    if (start == end)
+                        continue;
+
+                    var seconds = line.Schedule.RideSeconds(from, to) + (line.IsAirship ? DescendSeconds : 0f);
+                    links.Add(new BotTravelLink(start, end, BotTravelLegKind.Ride, seconds, null, new BotTravelRide(line.Id, from, to)));
+                    rides++;
+                }
+            }
+        }
+
         var hubs = nodes.Count(node => node.Purposes.HasFlag(BotTravelPurpose.QuestHub));
         s_summary = $"{nodes.Count} places ({hubs} quest hubs from {givers} quest givers, {merchants} merchants, {auctioneers} auctioneers, "
-                    + $"{mailboxes} mailboxes), {routes} transport routes with {hops.Count} rides, {links.Count} links"
-                    + (flown > 0 ? $", {flown} rides by air left out" : "");
+                    + $"{mailboxes} mailboxes), {routes} transport routes with {hops.Count} roads, {links.Count} links"
+                    + (rides > 0 ? $", {rides} rides between the stops of {boarding.Count} transports" : flown > 0 ? $", {flown} rides by air left out" : "");
         Logger.Info($"Bot travel map: {s_summary}");
         return new BotTravelMap(nodes, links, Config.TravelWalkLinkDistance);
+    }
+
+    private static JVector OnGround(WorldInstance world, JVector position)
+    {
+        var height = world.Template?.GetHeight(position.X, position.Y) ?? 0f;
+        return height > 0f ? position with { Z = height } : position;
     }
 
     private static bool IsMailbox(uint doodadTemplateId)

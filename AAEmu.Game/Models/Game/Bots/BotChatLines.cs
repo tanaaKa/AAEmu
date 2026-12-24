@@ -33,7 +33,24 @@ public enum BotChatEvent
     CloseCall,
     TradeDeclined,
     TradeAccepted,
-    TradeDone
+    TradeDone,
+    RideWait,
+    RideBoarded,
+    SongStarted,
+    OutingCall,
+    OutingDone,
+    OutingFailed,
+
+    /// <summary>Asks others to come and kill a world boss</summary>
+    BossCall,
+    BossDown,
+
+    /// <summary>The group came for a boss that is not there</summary>
+    BossAbsent,
+
+    /// <summary>Asks others to come to a rift that opens soon</summary>
+    RiftCall,
+    RiftDone
 }
 
 /// <summary>
@@ -426,6 +443,68 @@ public static class BotChatLines
         [
             "thanks!", "ty", "ty {name}", "thank you", "oh nice, thanks", "appreciate it", "thanks {name}, you are the best",
             "ty ty", "thanks a lot", "you are too kind", "thx, will put it to good use", "for me? thanks"
+        ],
+        [BotChatEvent.RideWait] =
+        [
+            "anyone know when the next one comes?", "is it late again", "did i just miss it", "how long till it gets here", "waiting is half the trip",
+            "this better go where i think it goes", "i could have walked by now", "any minute now", "so who else is waiting", "should have brought a book",
+            "public transport in every universe huh", "bet it leaves the second i go afk", "finally a break for my feet", "do we need a ticket for this?"
+        ],
+        [BotChatEvent.RideBoarded] =
+        [
+            "all aboard", "window seat!", "wake me up when we are there", "nobody jump off please", "ok this view is worth it", "hold on to your packs",
+            "beats walking", "next stop, somewhere", "time to afk for a bit", "lets gooo", "is this thing safe", "remember to get off this time",
+            "best ride in the game", "are we there yet"
+        ],
+        [BotChatEvent.SongStarted] =
+        [
+            "this one is called {name}", "{name}, hope i still remember how it goes", "anyone know this one?", "taking requests. i know like three songs",
+            "tips are welcome", "please hold your tomatoes", "practiced this all week", "{name}! sing along if you know it", "ok here goes nothing",
+            "my neighbors hate this song", "no wonderwall today, just {name}", "live from the auction house"
+        ],
+        [BotChatEvent.OutingCall] =
+        [
+            "LFM {name}", "LFM dungeon run, whisper me", "lfm {name}, meeting at the entrance", "{name} group forming, need a healer", "anyone up for {name}?", "LF tank for {name}",
+            "{name} run, all welcome, bring food", "need 2 more for {name}", "{name}! who is in?", "chill {name} run, no gear check",
+            "lfm {name}, must have hands", "{name} in 10, last call", "any dps for {name}? yes, any. we are desperate"
+        ],
+        [BotChatEvent.OutingDone] =
+        [
+            "gg", "gg all", "gg wp", "nice run", "clean", "that went well", "ty for group", "same time tomorrow?", "{name} done, finally",
+            "no loot for me, as always", "good group, ty", "ggs", "that was actually smooth", "one more run?"
+        ],
+        [BotChatEvent.OutingFailed] =
+        [
+            "well, we tried", "that could have gone better", "blame the lag", "who pulled that", "we do not talk about this run", "next time",
+            "repair bill gonna hurt", "gg i guess", "ok who forgot to heal", "{name} 1, us 0", "i need a break after that"
+        ],
+        [BotChatEvent.BossCall] =
+        [
+            "{name} is up!", "world boss group forming, whisper me", "LFM {name}, meeting nearby", "{name} raid forming, all welcome", "who wants to kill {name}?", "world boss {name}, need dps",
+            "need a healer for {name}", "{name} up, first come first served", "anyone for {name}? we have a plan. sort of", "LFM {name}, bring food and friends",
+            "{name}! before the others get there", "boss time, {name}, who is in?", "killing {name} in 10, come if you want a piece",
+            "looking for brave souls. or bored ones. {name}", "{name} spotted, group up"
+        ],
+        [BotChatEvent.BossDown] =
+        [
+            "gg", "{name} down!", "gg all", "rip {name}", "and stay down", "easy. do not look at my repair bill", "who got the loot", "grats all",
+            "nice kill", "that is how it is done", "worth it", "see you at the next spawn", "one more for the wall", "it dropped what", "gg wp"
+        ],
+        [BotChatEvent.BossAbsent] =
+        [
+            "of course it is dead already", "somebody was faster", "well, no boss", "anyone know the spawn timer?", "camped. again.",
+            "all that way for nothing", "so where is {name}", "guess we wait a few hours. or not", "{name} called in sick", "next time i check first"
+        ],
+        [BotChatEvent.RiftCall] =
+        [
+            "{name} soon, LFM", "rift group forming, who is in?", "{name} in a few minutes, who is coming?", "raid for {name}, all welcome", "LFM {name}, need healers", "{name}! bring food and potions",
+            "joining {name}? whisper me", "{name} group, any class, just show up", "sky is about to open up again, {name} group forming", "{name} raid, need dps, need tanks, need everything",
+            "free loot falls from the sky at {name}. there are a few monsters too", "going to {name}, safer with more people", "{name} time. last one there tanks"
+        ],
+        [BotChatEvent.RiftDone] =
+        [
+            "{name} closed, gg all", "gg", "and it stays closed. until next time", "gg wp everyone", "that was a lot of monsters", "my bags are full, worth it", "nice raid, ty",
+            "same time tomorrow?", "we held it!", "ty all, good group", "repair bill says hi", "easy. ok not easy", "who else is out of potions", "grats all"
         ],
         [BotChatEvent.CloseCall] =
         [

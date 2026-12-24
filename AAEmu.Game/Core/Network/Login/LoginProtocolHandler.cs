@@ -1,7 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
-using AAEmu.Commons.Exceptions;
 using AAEmu.Commons.Network;
 using AAEmu.Commons.Network.Core;
 using AAEmu.Game.Core.Managers;
@@ -16,7 +15,6 @@ public class LoginProtocolHandler : BaseProtocolHandler
     private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
 
     private readonly ConcurrentDictionary<uint, Type> _packets = new();
-    private PacketStream _lastPacket;
     private LoadTask _loadTask;
 
     public override void OnConnect(ISession session)
@@ -48,29 +46,27 @@ public class LoginProtocolHandler : BaseProtocolHandler
 
     public override void OnReceive(ISession session, byte[] buf, int offset, int bytes)
     {
-        var stream = new PacketStream();
         var connection = LoginNetwork.Instance.GetConnection();
-        if (_lastPacket != null)
+        if (connection == null)
+            return;
+
+        var stream = new PacketStream();
+        if (connection.LastPacket != null)
         {
-            stream.Insert(0, _lastPacket);
-            _lastPacket = null;
+            stream.Insert(0, connection.LastPacket);
+            connection.LastPacket = null;
         }
         stream.Insert(stream.Count, buf, offset, bytes);
         while (stream != null && stream.Count > 0)
         {
-            ushort len;
-            try
+            // A lone byte is the first half of the next length field.
+            if (stream.Count < sizeof(ushort))
             {
-                len = stream.ReadUInt16();
-            }
-            catch (MarshalException)
-            {
-                //Logger.Warn("Error on reading type {0}", type);
-                stream.Rollback();
                 connection.LastPacket = stream;
-                stream = null;
-                continue;
+                break;
             }
+
+            var len = stream.ReadUInt16();
             var packetLen = len + stream.Pos;
             if (packetLen <= stream.Count)
             {

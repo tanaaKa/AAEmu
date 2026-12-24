@@ -51,6 +51,26 @@ public class AIManager : Singleton<AIManager>, IAIManager
         Slowest = $"{took:0.0} ms for NPC {ai.Owner?.TemplateId} in {ai.GetCurrentBehavior()?.GetType().Name ?? "no behavior"}";
     }
 
+    private static long s_passStarted;
+    private static NpcAi s_current;
+
+    /// <summary>
+    /// Names the NPC a pass hangs at, null while passes come back in time
+    /// </summary>
+    public static string Stuck(TimeSpan limit)
+    {
+        var started = Interlocked.Read(ref s_passStarted);
+        if (started == 0)
+            return null;
+
+        var busy = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+        if (busy < limit)
+            return null;
+
+        var ai = Volatile.Read(ref s_current);
+        return $"monster loop busy for {busy.TotalSeconds:F0} s at NPC {ai?.Owner?.TemplateId} in {ai?.GetCurrentBehavior()?.GetType().Name ?? "no behavior"}";
+    }
+
     /// <summary>How many NPCs the last pass went over</summary>
     public static int TickedCount { get; private set; }
 
@@ -119,6 +139,7 @@ public class AIManager : Singleton<AIManager>, IAIManager
         }
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        Interlocked.Exchange(ref s_passStarted, started);
         var turnStarted = started;
         var longestTurn = 0L;
         NpcAi slowest = null;
@@ -140,6 +161,7 @@ public class AIManager : Singleton<AIManager>, IAIManager
                     continue;
                 }
 
+                Volatile.Write(ref s_current, npcai);
                 if (divider > 1 && owner.AggroTable.IsEmpty && !owner.IsInBattle && owner.Region?.LastWatchedLook != _watchedLook)
                 {
                     if ((owner.ObjId + _pass) % divider != 0)
@@ -184,6 +206,7 @@ public class AIManager : Singleton<AIManager>, IAIManager
         AwakeCount = (int)(NpcAi.Awake - awakeBefore);
         PutOffCount = putOff;
         Times.AddSince(started);
+        Interlocked.Exchange(ref s_passStarted, 0);
     }
 
     public void Stop()

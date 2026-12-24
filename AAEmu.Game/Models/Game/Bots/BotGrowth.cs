@@ -378,6 +378,10 @@ public class BotGrowth(Bot bot)
                 if (template.UseSkillId == 0 || template.Id == Item.DawnStone)
                     continue;
 
+                // Bots pay for these with coins, what costs honor or badges has to be earned
+                if (template.HonorPrice > 0 || template.LivingPointPrice > 0)
+                    continue;
+
                 var skill = SkillManager.Instance.GetSkillTemplate(template.UseSkillId);
                 if (skill?.Effects == null)
                     continue;

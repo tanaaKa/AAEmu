@@ -352,7 +352,7 @@ public class BotCrafter(Bot bot)
                 JVector? bench = null;
                 if (craft.ReqDoodadId != 0)
                 {
-                    bench = NearestBench(benches, craft.ReqDoodadId, position);
+                    bench = NearestBench(benches, craft.ReqDoodadId, position, Config.CraftMaxDistance);
                     if (bench == null)
                     {
                         Interlocked.Increment(ref s_noBench);
@@ -525,13 +525,16 @@ public class BotCrafter(Bot bot)
         return market.TryGetValue(template.Id, out var price) && price > 0 ? price : fair;
     }
 
-    private static JVector? NearestBench(Dictionary<uint, List<JVector>> benches, uint doodadTemplateId, JVector from)
+    /// <summary>
+    /// The nearest workbench of a kind, null when none is in reach
+    /// </summary>
+    internal static JVector? NearestBench(Dictionary<uint, List<JVector>> benches, uint doodadTemplateId, JVector from, float maxDistance)
     {
         if (!benches.TryGetValue(doodadTemplateId, out var places))
             return null;
 
         JVector? best = null;
-        var bestDistance = Config.CraftMaxDistance;
+        var bestDistance = maxDistance;
         foreach (var place in places)
         {
             var distance = MathUtil.CalculateDistance(from, place);
@@ -579,7 +582,7 @@ public class BotCrafter(Bot bot)
     /// <summary>
     /// Where the workbenches of a world stand, by the kind of workbench
     /// </summary>
-    private static Dictionary<uint, List<JVector>> Benches(WorldInstance world)
+    internal static Dictionary<uint, List<JVector>> Benches(WorldInstance world)
     {
         if (world == null)
             return [];

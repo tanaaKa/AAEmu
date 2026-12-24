@@ -55,6 +55,7 @@ public class Dungeon
     public bool IsSystem { get; init; }
     public bool FinishedLoading { get; set; }
     private readonly DateTime _createTime = DateTime.UtcNow;
+    private int _isDestroyed;
 
     /// <summary>
     /// For system dungeons like the mirage and the library
@@ -263,6 +264,10 @@ public class Dungeon
     /// </summary>
     public bool DestroyDungeon()
     {
+        // The last player to give up access and the tick that finds the team gone can both end up here
+        if (Interlocked.Exchange(ref _isDestroyed, 1) != 0)
+            return true;
+
         Logger.Info($"[Dungeon] instanceId={_zoneInstanceId?.InstanceId}, zoneId={_zoneInstanceId?.ZoneId}: Destroying dungeon...");
 
         TickManager.Instance.OnTick.UnSubscribe(AreaClearTick);
@@ -289,7 +294,7 @@ public class Dungeon
         World.CleanupInstance();
 
         WorldManager.Instance.RemoveWorld(World.Id);
-        WorldIdManager.Instance.ReleaseId(World.Id);
+        World.ReleaseId();
 
         World.DungeonInstance = null;
         World = null;

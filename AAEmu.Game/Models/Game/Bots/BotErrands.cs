@@ -63,6 +63,12 @@ public class BotErrands(Bot bot)
     /// <summary>Shortest time at a place, so the bot does not turn on its heel</summary>
     private const int MinStaySeconds = 3;
 
+    /// <summary>A bot does not start to play this close to somebody who does, in meters</summary>
+    private const float MusicDistance = 40f;
+
+    /// <summary>How often a bot says something about the song it plays</summary>
+    private const int MusicChatPercent = 30;
+
     private static readonly TimeSpan s_checkInterval = TimeSpan.FromSeconds(20);
     private static readonly object s_emoteLock = new();
     private static List<uint> s_emotes;
@@ -83,6 +89,7 @@ public class BotErrands(Bot bot)
     private DateTime _idleUntil;
     private uint _musicBuff;
     private static int s_songs;
+    private readonly BotChair _chair = new(bot);
     private DateTime _anywhereUntil;
     private DateTime _lastMailVisit;
 
@@ -105,6 +112,9 @@ public class BotErrands(Bot bot)
     /// <summary>True while the bot is on an errand or hanging around after one</summary>
     public bool IsBusy => State != BotErrandState.None;
 
+    /// <summary>True while the bot sits on a chair</summary>
+    public bool IsSitting => _chair.IsSitting;
+
     /// <summary>
     /// Whether <see cref="BotTrader"/> may work now: the bot stands at an auctioneer or a mailbox, errands are off,
     /// or there is neither in reach and the bot does it from where it stands for a while
@@ -123,6 +133,8 @@ public class BotErrands(Bot bot)
     {
         BotErrandState.Travelling => $"going to {PlaceName(Kind)}",
         BotErrandState.AtPlace => $"at {PlaceName(Kind)}",
+        BotErrandState.Idling when _musicBuff != 0 => "playing music in town",
+        BotErrandState.Idling when _chair.IsSitting => "sitting in town",
         BotErrandState.Idling => "hanging around in town",
         _ => ""
     };
@@ -227,6 +239,7 @@ public class BotErrands(Bot bot)
     public void Reset()
     {
         StopMusic(bot.Character);
+        _chair.GetUp(bot.Character);
         Kind = BotErrandKind.None;
         State = BotErrandState.None;
         _anywhereUntil = default;
@@ -286,13 +299,12 @@ public class BotErrands(Bot bot)
                     return StartIdle(character, now);
 
                 case BotErrandState.Idling:
+                    if (_chair.IsBusy && _chair.Update(character, now))
+                        _idleUntil = now + TimeSpan.FromSeconds(IdleSeconds(Config.TownSitSeconds / 3, Config.TownSitSeconds, Random.Shared));
                     if (now < _idleUntil)
                         return true;
 
-                    StopMusic(character);
-
-                    Kind = BotErrandKind.None;
-                    State = BotErrandState.None;
+                    EndIdle(character);
                     return false;
 
                 default:
@@ -312,6 +324,20 @@ public class BotErrands(Bot bot)
             _nextCheck = now + RetryTime;
             return false;
         }
+    }
+
+    /// <summary>
+    /// Ends the hanging around at once, for when the bot is attacked or called away
+    /// </summary>
+    public void EndIdle(Character character)
+    {
+        if (State != BotErrandState.Idling)
+            return;
+
+        StopMusic(character);
+        _chair.GetUp(character);
+        Kind = BotErrandKind.None;
+        State = BotErrandState.None;
     }
 
     private static TimeSpan RetryTime => TimeSpan.FromMinutes(Math.Max(1, Config.ErrandRetryMinutes));
@@ -456,7 +482,10 @@ public class BotErrands(Bot bot)
         _idleUntil = now + TimeSpan.FromSeconds(IdleSeconds(Config.TownIdleSecondsMin, Config.TownIdleSecondsMax, random));
         Interlocked.Increment(ref s_idles);
 
-        if (bot.NearPlayer && StartMusic(character, random.Next(100)))
+        if (bot.NearPlayer && StartMusic(character, now, random.Next(100)))
+            return true;
+
+        if (bot.NearPlayer && Config.TownSit && random.Next(100) < Config.TownSitPercent && _chair.Look(character, now))
             return true;
 
         // An emote nobody is there to see is not sent
@@ -488,20 +517,42 @@ public class BotErrands(Bot bot)
     /// <summary>
     /// A bot with a lute or a flute plays it for as long as it hangs around
     /// </summary>
-    private bool StartMusic(Character character, int roll)
+    private bool StartMusic(Character character, DateTime now, int roll)
     {
         if (!Config.TownMusic || roll >= Config.TownMusicPercent)
             return false;
 
         var instrument = character.Inventory.Equipment.GetItemBySlot((int)EquipmentItemSlot.Musical);
-        var buffId = instrument == null ? 0 : MusicBuffOf((ItemCategory)instrument.Template.CategoryId);
+        var category = (ItemCategory)(instrument?.Template.CategoryId ?? 0);
+        var buffId = MusicBuffOf(category);
         if (buffId == 0)
             return false;
+
+        // Two songs at once are no fun to listen to
+        if (WorldManager.GetAround<Character>(character, MusicDistance).Any(IsPlaying))
+            return false;
+
+        if (Config.TownMusicSound)
+        {
+            var song = BotSongs.Pick(Config.TownSongs, Random.Shared);
+            var (program, octaves) = BotSongs.SoundOf(category);
+            if (BotSongs.ToMidi(song.Score, program, octaves) is { } midi)
+            {
+                character.BroadcastPacket(new SCSendUserMusicPacket(character.ObjId, character.Name, midi), true);
+                _idleUntil = now + TimeSpan.FromSeconds(BotSongs.Seconds(song.Score) + 1f);
+                bot.Social.Chatter.React(character, BotChatEvent.SongStarted, song.Title, MusicChatPercent);
+            }
+        }
 
         character.Buffs.AddBuff(buffId, character);
         _musicBuff = buffId;
         Interlocked.Increment(ref s_songs);
         return true;
+    }
+
+    private static bool IsPlaying(Character character)
+    {
+        return character.Buffs.CheckBuff((uint)BuffConstants.LutePlay) || character.Buffs.CheckBuff((uint)BuffConstants.FlutePlay);
     }
 
     private void StopMusic(Character character)
@@ -510,6 +561,7 @@ public class BotErrands(Bot bot)
             return;
 
         character?.Buffs.RemoveBuff(_musicBuff);
+        character?.BroadcastPacket(new SCPauseUserMusicPacket(character.ObjId), true);
         _musicBuff = 0;
     }
 

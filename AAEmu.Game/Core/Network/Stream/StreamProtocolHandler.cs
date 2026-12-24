@@ -1,6 +1,5 @@
 ﻿using System.Collections.Concurrent;
 using System.Text;
-using AAEmu.Commons.Exceptions;
 using AAEmu.Commons.Network;
 using AAEmu.Commons.Network.Core;
 using AAEmu.Game.Core.Network.Connections;
@@ -77,18 +76,19 @@ public class StreamProtocolHandler : BaseProtocolHandler
             stream.Insert(stream.Count, buf, offset, bytes);
             while (stream != null && stream.Count > 0)
             {
-                ushort len;
-                try
+                // A lone byte is the first half of the next length field.
+                if (stream.Count < sizeof(ushort))
                 {
-                    len = stream.ReadUInt16();
-                }
-                catch (MarshalException)
-                {
-                    //Logger.Warn("Error on reading type {0}", type);
-                    stream.Rollback();
                     connection.LastPacket = stream;
-                    stream = null;
-                    continue;
+                    break;
+                }
+
+                var len = stream.ReadUInt16();
+                if (len < sizeof(ushort))
+                {
+                    Logger.Warn("Closing connection from {0}, invalid packet length {1}", connection.Ip, len);
+                    connection.Shutdown();
+                    return;
                 }
 
                 var packetLen = len + stream.Pos;

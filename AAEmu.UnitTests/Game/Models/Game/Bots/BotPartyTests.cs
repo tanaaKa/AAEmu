@@ -8,7 +8,21 @@ public class BotPartyTests
     [Test]
     public async Task PickRole_Vitalism_IsHealerEvenWithDefense()
     {
-        await Assert.That(BotPartyRules.PickRole([AbilityType.Adamant, AbilityType.Love, AbilityType.None])).IsEqualTo(BotRole.Healer);
+        await Assert.That(BotPartyRules.PickRole([AbilityType.Love, AbilityType.Adamant, AbilityType.None])).IsEqualTo(BotRole.Healer);
+        await Assert.That(BotPartyRules.PickRole([AbilityType.Magic, AbilityType.Adamant, AbilityType.Love])).IsEqualTo(BotRole.Healer);
+    }
+
+    [Test]
+    public async Task PickRole_FighterWithVitalism_IsNoHealer()
+    {
+        await Assert.That(BotPartyRules.PickRole([AbilityType.Adamant, AbilityType.Love, AbilityType.None])).IsEqualTo(BotRole.Tank);
+        await Assert.That(BotPartyRules.PickRole([AbilityType.Wild, AbilityType.Love, AbilityType.Vocation])).IsEqualTo(BotRole.Damage);
+    }
+
+    [Test]
+    public async Task PickRole_MageWithDefense_IsNoTank()
+    {
+        await Assert.That(BotPartyRules.PickRole([AbilityType.Magic, AbilityType.Adamant, AbilityType.None])).IsEqualTo(BotRole.Damage);
     }
 
     [Test]
@@ -99,6 +113,13 @@ public class BotPartyTests
     }
 
     [Test]
+    public async Task HealThreshold_AfterAFight_OnlyTheHealerHealsMore()
+    {
+        await Assert.That(BotPartyRules.HealThreshold(BotRole.Healer, 65, false)).IsEqualTo(90);
+        await Assert.That(BotPartyRules.HealThreshold(BotRole.Damage, 65, false)).IsEqualTo(45);
+    }
+
+    [Test]
     public async Task PickHealTarget_SeveralHurt_PicksTheLowestInReach()
     {
         var members = new List<(int, float, bool)> { (60, 5f, false), (30, 10f, false), (10, 80f, false), (0, 3f, true) };
@@ -112,6 +133,16 @@ public class BotPartyTests
         var members = new List<(int, float, bool)> { (90, 5f, false), (70, 10f, false) };
 
         await Assert.That(BotPartyRules.PickHealTarget(members, 65, 25f)).IsEqualTo(-1);
+    }
+
+    [Test]
+    [Arguments(BotRole.Healer, 44, true)]
+    [Arguments(BotRole.Healer, 45, false)]
+    [Arguments(BotRole.Damage, 5, false)]
+    [Arguments(BotRole.Tank, 5, false)]
+    public async Task SavesMana_HealerRunsLow_KeepsTheRestForHeals(BotRole role, int manaPercent, bool expected)
+    {
+        await Assert.That(BotPartyRules.SavesMana(role, manaPercent, 45)).IsEqualTo(expected);
     }
 
     [Test]

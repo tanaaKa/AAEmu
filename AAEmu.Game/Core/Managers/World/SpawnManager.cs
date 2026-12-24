@@ -29,6 +29,9 @@ public class SpawnManager(WorldInstance parentWorld)
     private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
     private bool _loaded;
 
+    /// <summary>True once all spawners of the world are known</summary>
+    public bool IsLoaded => _loaded;
+
     /// <summary>
     /// WorldInstance that owns this spawn manager
     /// </summary>

@@ -23,6 +23,7 @@ public class Buff
 
     private readonly object _lock = new();
     private int _count;
+    private int _isStopped;
 
     public uint Index { get; set; }
     public Skill Skill { get; set; }
@@ -31,7 +32,17 @@ public class Buff
     public Unit Caster { get; set; }
     public SkillCaster SkillCaster { get; set; }
     public BaseUnit Owner { get; set; }
-    public EffectState State { get; set; }
+    public EffectState State
+    {
+        get;
+        set
+        {
+            // A buff that is put on again can run out again
+            if (value == EffectState.Created)
+                Volatile.Write(ref _isStopped, 0);
+            field = value;
+        }
+    }
     public bool InUse { get; set; }
     public int Duration { get; set; }
     public double Tick { get; set; }
@@ -218,22 +229,24 @@ public class Buff
 
     private void StopEffectTask(bool replace)
     {
-        lock (_lock)
-        {
-            Events.OnTimeout(this, new OnTimeoutArgs());
-            Triggers.UnsubscribeEvents();
-            Owner.Buffs.RemoveEffect(this);
-            Template.Dispel(Caster, Owner, this, replace);
+        // No lock is held here. A buff that ran out used to wait for the buff list of its owner while the list waited
+        // for the same buff to be refreshed, and all monsters stood still from then on.
+        if (Interlocked.Exchange(ref _isStopped, 1) != 0)
+            return;
 
-            if (Template.FactionId > 0 && Owner is NPChar.Npc npc)
-            {
-                npc.SetFaction(npc.Template.FactionId);
-            }
-            else if (Template.FactionId > 0 && Owner is Unit owner)
-            {
-                owner.SetFaction(saveFactions[owner.Id]);
-                saveFactions.Remove(owner.Id);
-            }
+        Events.OnTimeout(this, new OnTimeoutArgs());
+        Triggers.UnsubscribeEvents();
+        Owner.Buffs.RemoveEffect(this);
+        Template.Dispel(Caster, Owner, this, replace);
+
+        if (Template.FactionId > 0 && Owner is NPChar.Npc npc)
+        {
+            npc.SetFaction(npc.Template.FactionId);
+        }
+        else if (Template.FactionId > 0 && Owner is Unit owner)
+        {
+            owner.SetFaction(saveFactions[owner.Id]);
+            saveFactions.Remove(owner.Id);
         }
     }
 

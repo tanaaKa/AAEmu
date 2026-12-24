@@ -95,8 +95,8 @@ public class MathUtil
 
     public static sbyte ConvertDegreeToDoodadDirection(double degree)
     {
-        while (degree < 0f)
-            degree += 360f;
+        if (degree < 0f)
+            degree = degree % 360f + 360f;
         if (degree > 90f && degree <= 180f)
             return (sbyte)(((degree - 90f) / 90f * 37f + 90f) * -1);
         if (degree > 180f)
@@ -413,10 +413,7 @@ public class MathUtil
     /// <returns></returns>
     public static double ClampDegAngle(double angle)
     {
-        while (angle > 180.0)
-            angle -= 360.0;
-        while (angle < -180.0)
-            angle += 360.0;
-        return angle;
+        // Taking off one turn after the other never ends for a very large angle
+        return Math.IEEERemainder(angle, 360.0);
     }
 }

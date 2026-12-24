@@ -8,6 +8,7 @@ using AAEmu.Game.Models.Game.Items.Actions;
 using AAEmu.Game.Models.Game.Items.Templates;
 using AAEmu.Game.Models.Game.NPChar;
 using AAEmu.Game.Models.Game.Quests.Templates;
+using AAEmu.Game.Models.Game.Skills;
 
 using NLog;
 
@@ -90,6 +91,66 @@ public class BotOutfitter(Bot bot)
         return level > wornLevel || (level == wornLevel && grade > wornGrade);
     }
 
+    // The armor types as the item data numbers them
+    public const uint Cloth = 1;
+    public const uint Leather = 2;
+    public const uint Plate = 3;
+
+    /// <summary>A piece of the right armor type is worn in place of one of another type that is up to this many levels higher</summary>
+    public const int ArmorTypeWorth = 10;
+
+    /// <summary>
+    /// The armor type that suits a main skill tree. Every character starts in cloth, whatever its tree.
+    /// </summary>
+    public static uint ArmorTypeOf(AbilityType tree)
+    {
+        return tree switch
+        {
+            AbilityType.Fight or AbilityType.Adamant => Plate,
+            AbilityType.Wild or AbilityType.Vocation => Leather,
+            _ => Cloth
+        };
+    }
+
+    /// <summary>
+    /// Whether an armor piece is better than the one worn. The right type comes first, then level and grade.
+    /// </summary>
+    /// <param name="wantedType">The armor type that suits the character</param>
+    /// <param name="type">Armor type of the piece</param>
+    /// <param name="wornType">Armor type of what is worn in its slot</param>
+    public static bool IsBetterArmor(uint wantedType, uint type, int level, byte grade, uint wornType, int wornLevel, byte wornGrade)
+    {
+        if (type == wornType)
+            return IsUpgrade(level, grade, wornLevel, wornGrade);
+        return type == wantedType && level >= wornLevel - ArmorTypeWorth;
+    }
+
+    /// <summary>
+    /// Whether a character is better off with an armor piece than with what it wears in that slot, where nothing is worse than anything
+    /// </summary>
+    public static bool IsBetterArmor(Character character, ArmorTemplate armor, byte grade, Item worn)
+    {
+        if (worn == null)
+            return true;
+        return worn.Template is ArmorTemplate { WearableTemplate: not null } wornArmor
+            && IsBetterArmor(WantedArmorType(character), armor.WearableTemplate.TypeId, armor.Level, grade, wornArmor.WearableTemplate.TypeId, wornArmor.Level, worn.Grade);
+    }
+
+    /// <summary>
+    /// The armor type a character looks for, 0 when it wears nothing to go by
+    /// </summary>
+    public static uint WantedArmorType(Character character)
+    {
+        return AppConfiguration.Instance.Bots.ArmorByClass ? ArmorTypeOf(character.Ability1) : ChestArmorType(character);
+    }
+
+    /// <summary>The type of the armor on a character's chest, 0 for none</summary>
+    public static uint ChestArmorType(Character character)
+    {
+        var chest = character.Inventory?.Equipment?.GetItemBySlot((int)EquipmentItemSlot.Chest);
+        return (chest?.Template as ArmorTemplate)?.WearableTemplate?.TypeId ?? 0;
+    }
+
     /// <summary>
     /// Which stacks to throw out to get a bag back to the wanted free space: the cheapest first
     /// </summary>
@@ -107,7 +168,7 @@ public class BotOutfitter(Bot bot)
     }
 
     /// <summary>
-    /// Whether an item is worth having for a character. It is armor of the type it wears or the kind of weapon it holds,
+    /// Whether an item is worth having for a character. It is armor of the type that suits it or the kind of weapon it holds,
     /// it may wear it, and it is better than what is in that slot.
     /// </summary>
     public static bool WantsGear(Character character, ItemTemplate template, byte grade)
@@ -125,12 +186,13 @@ public class BotOutfitter(Bot bot)
             if (slot == null)
                 return false;
 
-            // An empty slot takes the armor type of the shirt
             worn = equipment.GetItemBySlot((int)slot.Value);
-            var like = worn ?? equipment.GetItemBySlot((int)EquipmentItemSlot.Chest);
-            if (like?.Template is not ArmorTemplate { WearableTemplate: not null } likeArmor
-                || likeArmor.WearableTemplate.TypeId != armor.WearableTemplate.TypeId)
-                return false;
+            if (worn != null)
+                return IsBetterArmor(character, armor, grade, worn);
+
+            // An empty slot takes the type that suits the character or that of its shirt, and any cloak
+            var type = armor.WearableTemplate.TypeId;
+            return slot == EquipmentItemSlot.Back || type == WantedArmorType(character) || type == ChestArmorType(character);
         }
         else if (template is WeaponTemplate { HoldableTemplate: not null } weapon)
         {
@@ -143,7 +205,30 @@ public class BotOutfitter(Bot bot)
             return false;
         }
 
-        return worn == null || IsUpgrade(template.Level, grade, worn.Template?.Level ?? 0, worn.Grade);
+        return IsUpgrade(template.Level, grade, worn.Template?.Level ?? 0, worn.Grade);
+    }
+
+    /// <summary>
+    /// Whether the bag already holds a piece for the same slot that is at least as good and only waits to be put on
+    /// </summary>
+    public static bool HasAsGood(Character character, ItemTemplate template, byte grade)
+    {
+        foreach (var item in character.Inventory.Bag.Items.ToList())
+        {
+            if (item?.Template != null && SharesSlot(item.Template, template)
+                && !IsUpgrade(template.Level, grade, item.Template.Level, item.Grade) && WantsGear(character, item.Template, item.Grade))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool SharesSlot(ItemTemplate one, ItemTemplate other)
+    {
+        if (one is ArmorTemplate { WearableTemplate: not null } armor && other is ArmorTemplate { WearableTemplate: not null } otherArmor)
+            return armor.WearableTemplate.SlotTypeId == otherArmor.WearableTemplate.SlotTypeId;
+
+        return one is WeaponTemplate && other is WeaponTemplate;
     }
 
     /// <summary>
@@ -278,13 +363,11 @@ public class BotOutfitter(Bot bot)
                     continue;
                 }
 
-                // Same armor type as what is worn there, a mage does not change into plate.
-                // An empty slot takes whatever fits.
                 worn = inventory.Equipment.GetItemBySlot((int)slot.Value);
-                if (worn != null && (worn.Template is not ArmorTemplate wornArmor
-                                     || wornArmor.WearableTemplate?.TypeId != armor.WearableTemplate.TypeId))
+                if (!IsBetterArmor(character, armor, item.Grade, worn))
                 {
-                    Interlocked.Increment(ref s_gearWrongKind);
+                    var isSameType = worn.Template is ArmorTemplate wornArmor && wornArmor.WearableTemplate?.TypeId == armor.WearableTemplate.TypeId;
+                    Interlocked.Increment(ref isSameType ? ref s_gearNotBetter : ref s_gearWrongKind);
                     continue;
                 }
             }
@@ -297,16 +380,17 @@ public class BotOutfitter(Bot bot)
                     Interlocked.Increment(ref s_gearWrongKind);
                     continue;
                 }
+                if (!IsUpgrade(template.Level, item.Grade, worn.Template.Level, worn.Grade))
+                {
+                    Interlocked.Increment(ref s_gearNotBetter);
+                    continue;
+                }
+
                 slot = EquipmentItemSlot.Mainhand;
             }
 
             if (slot == null)
                 continue;
-            if (worn != null && !IsUpgrade(template.Level, item.Grade, worn.Template?.Level ?? 0, worn.Grade))
-            {
-                Interlocked.Increment(ref s_gearNotBetter);
-                continue;
-            }
 
             var itemId = item.Id;
             var wornId = worn?.Id ?? 0;
@@ -347,7 +431,8 @@ public class BotOutfitter(Bot bot)
         if (template == null || !template.Sellable || template.LootQuestId != 0 || questItem)
             return false;
 
-        return template is not SummonMateTemplate && !BotGliderRules.IsGlider(template) && !BotConsumables.IsConsumable(template);
+        return template is not SummonMateTemplate && !BotGliderRules.IsGlider(template) && !BotConsumables.IsConsumable(template)
+            && !BotPointShopper.IsKept(template);
     }
 
     private static List<(ulong ItemId, long Value)> JunkIn(Character character, List<Item> items)

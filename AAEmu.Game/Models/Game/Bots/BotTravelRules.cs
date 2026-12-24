@@ -30,7 +30,10 @@ public enum BotTravelLegKind
     Recall,
 
     /// <summary>A portal the bot opens to a return point and steps through</summary>
-    Portal
+    Portal,
+
+    /// <summary>Aboard a carriage or an airship</summary>
+    Ride
 }
 
 /// <summary>One thing of interest: an NPC, a mailbox or a stop</summary>
@@ -66,7 +69,8 @@ public sealed class BotTravelNode
 /// <param name="Kind">What kind of connection</param>
 /// <param name="Seconds">How long it takes</param>
 /// <param name="Via">Points on the way, without the two ends</param>
-public sealed record BotTravelLink(int From, int To, BotTravelLegKind Kind, float Seconds, IReadOnlyList<JVector> Via = null);
+/// <param name="Ride">The transport to take, null for any other connection. What is waited for it comes on top of the seconds.</param>
+public sealed record BotTravelLink(int From, int To, BotTravelLegKind Kind, float Seconds, IReadOnlyList<JVector> Via = null, BotTravelRide Ride = null);
 
 /// <summary>One part of a planned trip</summary>
 /// <param name="Kind">How this part is travelled</param>
@@ -75,7 +79,8 @@ public sealed record BotTravelLink(int From, int To, BotTravelLegKind Kind, floa
 /// <param name="Seconds">How long it should take</param>
 /// <param name="ToNode">Id of the place it ends at, -1 when it ends somewhere else</param>
 /// <param name="Via">Points on the way, without the two ends. Never null.</param>
-public sealed record BotTravelLeg(BotTravelLegKind Kind, JVector From, JVector To, float Seconds, int ToNode, IReadOnlyList<JVector> Via);
+/// <param name="Ride">The transport to take, null when none is taken</param>
+public sealed record BotTravelLeg(BotTravelLegKind Kind, JVector From, JVector To, float Seconds, int ToNode, IReadOnlyList<JVector> Via, BotTravelRide Ride = null);
 
 /// <summary>One ride of a transport between two of its stops</summary>
 public sealed record BotTransferHop(JVector From, JVector To, float Length, IReadOnlyList<JVector> Via);
@@ -109,6 +114,15 @@ public readonly record struct BotTravelOptions
 
     /// <summary>What a portal costs: its cast time and what the traveller counts for the stones it burns, in seconds</summary>
     public float PortalSeconds { get; init; }
+
+    /// <summary>
+    /// When a transport leaves for a ride, given when the traveller comes to its stop. Both count in seconds from
+    /// the start of the trip, infinite is for a ride that cannot be taken. Null when the traveller takes no rides.
+    /// </summary>
+    public Func<BotTravelRide, float, float> RideDeparture { get; init; }
+
+    /// <summary>What a second aboard or waiting counts for next to a second on the road, 0 for the same</summary>
+    public float RideWeight { get; init; }
 }
 
 /// <summary>
@@ -455,7 +469,9 @@ public sealed class BotTravelMap
         var portals = options.PortalPoints ?? [];
         var total = firstPortal + portals.Count;
 
+        // What a way counts for decides, how long it takes tells when a transport is caught
         var cost = new float[total];
+        var clock = new float[total];
         var previous = new int[total];
         var viaLink = new BotTravelLink[total];
         var done = new bool[total];
@@ -477,13 +493,14 @@ public sealed class BotTravelMap
         cost[start] = 0f;
         queue.Enqueue(start, 0f);
 
-        void Relax(int source, int target, float seconds, BotTravelLink link)
+        void Relax(int source, int target, float seconds, BotTravelLink link, float weight = 1f)
         {
-            var reached = cost[source] + seconds;
+            var reached = cost[source] + seconds * weight;
             if (done[target] || reached >= cost[target])
                 return;
 
             cost[target] = reached;
+            clock[target] = clock[source] + seconds;
             previous[target] = source;
             viaLink[target] = link;
             queue.Enqueue(target, reached);
@@ -536,7 +553,17 @@ public sealed class BotTravelMap
             if (current < count && _linksFrom.TryGetValue(current, out var links))
             {
                 foreach (var link in links)
-                    Relax(current, link.To, MathF.Max(0f, link.Seconds), link);
+                {
+                    if (link.Ride == null)
+                    {
+                        Relax(current, link.To, MathF.Max(0f, link.Seconds), link);
+                        continue;
+                    }
+
+                    var leaves = options.RideDeparture?.Invoke(link.Ride, clock[current]) ?? float.PositiveInfinity;
+                    if (!float.IsPositiveInfinity(leaves))
+                        Relax(current, link.To, MathF.Max(0f, leaves - clock[current]) + link.Seconds, link, options.RideWeight > 0f ? options.RideWeight : 1f);
+                }
             }
         }
 
@@ -554,7 +581,7 @@ public sealed class BotTravelMap
 
             if (link != null)
             {
-                legs.Add(new BotTravelLeg(link.Kind, a, b, link.Seconds, toNode, link.Via ?? []));
+                legs.Add(new BotTravelLeg(link.Kind, a, b, link.Ride == null ? link.Seconds : clock[vertex] - clock[source], toNode, link.Via ?? [], link.Ride));
             }
             else if (vertex == recall)
             {

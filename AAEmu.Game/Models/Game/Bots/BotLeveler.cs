@@ -73,6 +73,12 @@ public static class BotLeveler
         EquipmentItemSlot.Mainhand, EquipmentItemSlot.Offhand, EquipmentItemSlot.Ranged, EquipmentItemSlot.Musical
     ];
 
+    private static readonly EquipmentItemSlot[] s_armorSlots =
+    [
+        EquipmentItemSlot.Head, EquipmentItemSlot.Chest, EquipmentItemSlot.Waist, EquipmentItemSlot.Legs,
+        EquipmentItemSlot.Hands, EquipmentItemSlot.Feet, EquipmentItemSlot.Arms
+    ];
+
     private static readonly EquipmentItemSlot[] s_weaponSlots =
     [
         EquipmentItemSlot.Mainhand, EquipmentItemSlot.Offhand, EquipmentItemSlot.Ranged, EquipmentItemSlot.Musical
@@ -90,6 +96,7 @@ public static class BotLeveler
     private static int s_gearGiven;
     private static int s_gearRefused;
     private static int s_armed;
+    private static int s_dressed;
     private static int s_placed;
     private static int s_placedBelowLevel;
     private static int s_notPlaced;
@@ -108,7 +115,7 @@ public static class BotLeveler
             var average = prepared > 0 ? (double)s_levelSum / prepared : 0;
             var gearKnown = s_gearKnown < 0 ? "not looked up yet" : s_gearKnown.ToString();
             return $"{prepared} bots made above level 1 (average level {average:0.#}), {s_notRaised} not raised, "
-                   + $"{s_treesGiven} skill trees given, {s_gearGiven} gear pieces given, {s_gearRefused} refused, {s_armed} bots without weapons armed, gear items known: {gearKnown}, "
+                   + $"{s_treesGiven} skill trees given, {s_gearGiven} gear pieces given, {s_gearRefused} refused, {s_armed} bots without weapons armed, {s_dressed} bots got the armor of their class, gear items known: {gearKnown}, "
                    + $"{s_placed} placed at quest NPCs ({s_placedBelowLevel} of them at a lower level's), {s_notPlaced} left at the race start, {s_errors} errors";
         }
     }
@@ -664,7 +671,65 @@ public static class BotLeveler
     }
 
     /// <summary>
-    /// Replaces what the character wears with gear of its level: the armor type it wears and the kinds of weapon it holds
+    /// Gives a bot that wears the wrong type of armor for its main skill tree a set of the right one for its level.
+    /// Everybody starts in cloth, and there is no plate for the lowest levels.
+    /// </summary>
+    /// <param name="character">A character that is not in the world yet</param>
+    /// <param name="random">Source of the random choices</param>
+    /// <returns>True when the bot got at least one piece</returns>
+    public static bool Dress(Character character, Random random)
+    {
+        try
+        {
+            if (!Config.ArmorByClass || character.Inventory?.Equipment is not { } equipment || BotOutfitter.ChestArmorType(character) == BotOutfitter.WantedArmorType(character))
+                return false;
+
+            var type = BotOutfitter.WantedArmorType(character);
+            var given = 0;
+            foreach (var slot in s_armorSlots)
+            {
+                var worn = equipment.GetItemBySlot((int)slot);
+                if (PickArmor(character, slot, type, worn, random.Next()) is { } choice && Equip(character, equipment, worn, choice))
+                    given++;
+            }
+
+            if (given == 0)
+                return false;
+
+            Interlocked.Increment(ref s_dressed);
+            Logger.Info($"Bot {character.Name} got {given} pieces of the armor for {character.Ability1} at level {character.Level}");
+            return true;
+        }
+        catch (Exception e)
+        {
+            ReportError(e, $"Could not dress bot {character.Name}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The best armor piece of a type for a slot at the character's level
+    /// </summary>
+    /// <returns>Null when the one it wears is better</returns>
+    private static BotGearCandidate? PickArmor(Character character, EquipmentItemSlot slot, uint type, Item worn, int pick)
+    {
+        if (!Gear().TryGetValue((slot, false, type), out var candidates))
+            return null;
+
+        var wornLevel = worn?.Template?.Level ?? 0;
+        if (worn?.Template is ArmorTemplate { WearableTemplate: not null } armor && armor.WearableTemplate.TypeId != type)
+        {
+            // Only the right type takes the place of another one
+            if (type != BotOutfitter.WantedArmorType(character))
+                return null;
+            wornLevel = Math.Max(0, wornLevel - BotOutfitter.ArmorTypeWorth - 1);
+        }
+
+        return PickGear(candidates, slot, false, type, character.Level, wornLevel, (byte)character.Gender, pick);
+    }
+
+    /// <summary>
+    /// Replaces what the character wears with gear of its level: the armor type that suits it and the kinds of weapon it holds
     /// </summary>
     private static int GiveGear(Character character, Random random, EquipmentItemSlot[] slots = null)
     {
@@ -674,38 +739,25 @@ public static class BotLeveler
 
         var gear = Gear();
         var given = 0;
-        var chestType = (equipment.GetItemBySlot((int)EquipmentItemSlot.Chest)?.Template as ArmorTemplate)?.WearableTemplate?.TypeId;
+        var wantedType = BotOutfitter.WantedArmorType(character);
 
         foreach (var slot in slots ?? s_gearSlots)
         {
             var worn = equipment.GetItemBySlot((int)slot);
-            bool isWeapon;
-            uint kind;
+            var pick = random.Next();
+            BotGearCandidate? choice = null;
             if (worn?.Template is WeaponTemplate { HoldableTemplate: not null } weapon)
             {
-                isWeapon = true;
-                kind = weapon.HoldableTemplate.Id;
+                var kind = weapon.HoldableTemplate.Id;
+                if (gear.TryGetValue((slot, true, kind), out var candidates))
+                    choice = PickGear(candidates, slot, true, kind, character.Level, worn.Template.Level, (byte)character.Gender, pick);
             }
-            else if (worn?.Template is ArmorTemplate { WearableTemplate: not null } armor)
+            else if (BotOutfitter.ArmorSlot(SlotTypeOf(slot)) == slot)
             {
-                isWeapon = false;
-                kind = armor.WearableTemplate.TypeId;
-            }
-            else if (worn == null && chestType != null && BotOutfitter.ArmorSlot(SlotTypeOf(slot)) == slot)
-            {
-                // Nothing there yet: the armor type of the shirt, a mage does not put on a plate helmet
-                isWeapon = false;
-                kind = chestType.Value;
-            }
-            else
-            {
-                continue;
+                // All cloaks are cloth, and at the lowest levels there is nothing else either
+                choice = PickArmor(character, slot, wantedType, worn, pick) ?? PickArmor(character, slot, BotOutfitter.Cloth, worn, pick);
             }
 
-            if (!gear.TryGetValue((slot, isWeapon, kind), out var candidates))
-                continue;
-
-            var choice = PickGear(candidates, slot, isWeapon, kind, character.Level, worn?.Template?.Level ?? 0, (byte)character.Gender, random.Next());
             if (choice == null)
                 continue;
 

@@ -183,9 +183,20 @@ public partial class WorldInstance(WorldTemplate template, uint channelId, bool 
     ~WorldInstance()
     {
         CleanupInstance();
-        if (!IsFixedInstanceId)
-            WorldIdManager.Instance.ReleaseId(Id);
+        ReleaseId();
         Logger.Info($"WorldInstance {this} removed");
+    }
+
+    private int _idReleased;
+
+    /// <summary>
+    /// Gives the instance id back for the next instance. Only the first call counts, a second release would free the id
+    /// of whatever instance got it in between.
+    /// </summary>
+    public void ReleaseId()
+    {
+        if (!IsFixedInstanceId && Interlocked.Exchange(ref _idReleased, 1) == 0)
+            WorldIdManager.Instance.ReleaseId(Id);
     }
 
     /// <summary>
@@ -729,6 +740,12 @@ public partial class WorldInstance(WorldTemplate template, uint channelId, bool 
         {
             Logger.Error(e);
         }
+
+        // Without this the threads and ticks of the instance go on for as long as the server runs
+        SphereQuestManager?.Stop();
+        GimmickManager?.Stop();
+        TransferManager?.Stop();
+        Physics?.Stop();
         Logger.Debug($"Removed objects from WorldInstance {this}");
     }
     

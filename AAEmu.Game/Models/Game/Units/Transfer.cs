@@ -52,6 +52,11 @@ public class Transfer : Unit
     public DateTime WaitTime { get; set; }
     public uint TimeLeft => WaitTime > DateTime.UtcNow ? (uint)(WaitTime - DateTime.UtcNow).TotalMilliseconds : 0;
 
+    /// <summary>
+    /// How long it waits where the last part of a cyclic route ends, in seconds. It does not wait at the first point then.
+    /// </summary>
+    public double WaitTimeAtTheEnd => Template.Cyclic && Routes.Count > 0 && Routes.Count <= Template.TransferAllPaths.Count ? Template.TransferAllPaths[Routes.Count - 1].WaitTimeEnd : 0;
+
     #region Attributes
 
     public int Str
@@ -701,6 +706,12 @@ public class Transfer : Unit
                     transfer.TransferPath = transfer.Routes[transfer.Steering];
                     var s = transfer.TransferPath[transfer.MoveStepIndex];
                     transfer.vTarget = new JVector(s.X, s.Y, s.Z);
+                    // The last stop can be at the end of the last part, some airships stand 100 m beside their dock otherwise
+                    if (transfer.WaitTimeAtTheEnd > 0)
+                    {
+                        transfer.WaitTime = DateTime.UtcNow.AddSeconds(transfer.WaitTimeAtTheEnd);
+                        StopMove(transfer);
+                    }
                 }
                 else
                 {
@@ -725,7 +736,7 @@ public class Transfer : Unit
             else
             {
                 // здесь будет пауза в начале участка пути, если она есть в базе данных
-                if (transfer.MoveStepIndex == 0 && transfer.Steering == 0 && (transfer.Template.TransferAllPaths[transfer.Steering].WaitTimeStart > 0 || transfer.Template.WaitTime > 0))
+                if (transfer.MoveStepIndex == 0 && transfer.Steering == 0 && transfer.WaitTimeAtTheEnd <= 0 && (transfer.Template.TransferAllPaths[transfer.Steering].WaitTimeStart > 0 || transfer.Template.WaitTime > 0))
                 {
                     time = transfer.Template.TransferAllPaths[transfer.Steering].WaitTimeStart > 0
                         ? transfer.Template.TransferAllPaths[transfer.Steering].WaitTimeStart
