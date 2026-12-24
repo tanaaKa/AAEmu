@@ -645,8 +645,10 @@ public static class BotExpeditionsKeeper
         }
     }
 
+    private static readonly BotChatMemory s_talkMemory = new();
+
     /// <summary>
-    /// Every so often one bot of the group starts a bit of small talk and one or two others answer
+    /// Every so often one bot of the group starts a bit of small talk and some others answer
     /// </summary>
     private static void SmallTalk(DateTime now, Watch watch, List<Online> speakers, ChatType type, IReadOnlyList<BotChatThread> threads, string guild)
     {
@@ -664,32 +666,27 @@ public static class BotExpeditionsKeeper
 
         var speaker = speakers[random.Next(speakers.Count)];
         var slots = BotExpeditionsLines.Slots(null, speaker.Character.Level, guild);
-        var first = random.Next(threads.Count);
-        for (var i = 0; i < threads.Count; i++)
-        {
-            var thread = threads[(first + i) % threads.Count];
-            if (!BotChatLines.TryFill(thread.Opener, slots, out var opener))
-                continue;
+        slots["day"] = BotChatLines.DayName(DateTime.Now);
+        var subject = BotChatTopicLines.PickSubject(threads, Config.ChatOffTopicPercent, DateTime.Now, random);
+        var thread = BotChatLines.PickThread(subject, slots, random, s_talkMemory, out var opener);
+        if (thread == null)
+            return;
 
-            Say(speaker, now, type, opener);
-            if (random.Next(100) >= Config.ChatBanterPercent)
+        Say(speaker, now, type, opener);
+        if (random.Next(100) >= Config.ChatBanterPercent)
+            return;
+
+        var others = speakers.Where(bot => bot != speaker).ToList();
+        var delay = 0;
+        foreach (var answer in BotChatLines.PickAnswers(thread, slots, random))
+        {
+            if (others.Count == 0)
                 return;
 
-            var others = speakers.Where(bot => bot != speaker).ToList();
-            var delay = 0;
-            foreach (var answer in thread.Answers.OrderBy(_ => random.Next()).Take(random.Next(1, 3)))
-            {
-                if (others.Count == 0)
-                    return;
-
-                var other = others[random.Next(others.Count)];
-                others.Remove(other);
-                delay += random.Next(4, 10);
-                if (BotChatLines.TryFill(answer, BotExpeditionsLines.Slots(null, other.Character.Level, guild), out var text))
-                    Say(other, now + TimeSpan.FromSeconds(delay), type, text);
-            }
-
-            return;
+            var other = others[random.Next(others.Count)];
+            others.Remove(other);
+            delay += random.Next(4, 10);
+            Say(other, now + TimeSpan.FromSeconds(delay), type, answer);
         }
     }
 

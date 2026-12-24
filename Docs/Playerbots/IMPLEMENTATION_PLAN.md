@@ -392,6 +392,15 @@ Faults of the emulator that were in the way and are fixed, for players too:
 
 Blocked until the emulator has them: bounties, castles and sieges, the who list.
 
+### More varied chat, written 2026-12-24 (untested in game)
+
+| File | What it does |
+| --- | --- |
+| `BotChatTopicLines.cs` | What bots talk about besides the game, sorted by subject, with holiday tables that only count around their dates. `ChatOffTopicPercent` decides how often. New lines go here. |
+| `BotChatMemory.cs` | Remembers the lines used lately for each table on its own. It used to be the last 40 lines of all tables together. |
+| `BotChatLines.cs` | Choices such as `[cat\|dog]` in a line, an even pick among the lines that fit, and answers that have their slots filled. Bots used to say `{mob}` literally in answers. |
+| `BotChatter.cs`, `BotExpeditionsKeeper.cs` | Conversations of different length, also out loud near a player and in guild chat. |
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |

@@ -94,7 +94,9 @@ A group of bots that fit together, a tank and healers first, meets, travels to t
 ## Chat (untested)
 
 - Greet nearby players and remark on what they are doing.
-- Hold short conversations with each other in faction chat and zone shout.
+- Hold short conversations with each other in faction chat, zone shout, guild chat and out loud near a player. One to four others answer, somebody else may butt in, and the one who started it may have the last word.
+- Talk about the game or about something else (`ChatOffTopicPercent`, 50 by default, 0 keeps them on the game). The other subjects are memes, tech, other games, food, daily life, silly debates, odd thoughts, shows and music, old internet jokes, and the holidays around their dates.
+- Lines vary. Many have parts that change each time, and half of a list has to be used before a line comes back.
 - Answer players' greetings, questions, group requests and whispers.
 - Each bot has its own typing style: lowercase, capitalized, proper, or loud.
 - Trash talk, meme lines and kill taunts.

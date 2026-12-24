@@ -95,7 +95,7 @@ public static class BotExpeditionsLines
     [
         new("anyone up for some questing later", "sure, ping me", "maybe after this level", "im in"),
         new("how is everyone doing", "good, grinding", "tired lol", "cant complain"),
-        new("what level is everyone", "getting there", "lower than i would like", "{level}"),
+        new("what level is everyone", "getting there", "lower than i would like", "[one|two|three] more than last week", "do not ask"),
         new("we should do a guild trade run some time", "yes please", "i dont even have a cart", "count me in"),
         new("does anyone have a farm yet", "not yet", "saving for one", "i wish"),
         new("who has spare labor", "nobody ever", "lol", "all gone on gathering"),

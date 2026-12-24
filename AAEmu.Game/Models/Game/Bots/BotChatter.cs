@@ -21,8 +21,17 @@ public class BotChatter(Bot bot)
     /// <summary>How far a bot's say reaches for our purposes, and how near a player has to be for a bot to talk, in meters</summary>
     private const float LocalRadius = 35f;
 
-    /// <summary>How many of the last lines are remembered so the same one is not said twice in a row</summary>
-    private const int RecentLines = 40;
+    /// <summary>How many of the last subjects are left out when a conversation is not about the game</summary>
+    private const int RecentSubjects = 4;
+
+    /// <summary>How often a remark near a player starts a conversation with the bots around, in percent</summary>
+    private const int LocalTalkPercent = 35;
+
+    /// <summary>How often a bot that has nothing to do with a conversation throws a line in, in percent</summary>
+    private const int BystanderPercent = 15;
+
+    /// <summary>How often the bot that started a conversation has the last word, in percent</summary>
+    private const int ClosingPercent = 30;
 
     private static readonly TimeSpan s_checkInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan s_minGap = TimeSpan.FromSeconds(3);
@@ -32,8 +41,8 @@ public class BotChatter(Bot bot)
     private static readonly TimeSpan s_replyGap = TimeSpan.FromSeconds(3);
 
     private static readonly object s_lock = new();
-    private static readonly Queue<string> s_recent = new();
-    private static readonly HashSet<string> s_recentSet = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly BotChatMemory s_memory = new();
+    private static readonly Queue<IReadOnlyList<BotChatThread>> s_recentSubjects = new();
     private static readonly Dictionary<(uint Sender, string Message), DateTime> s_heard = [];
     private static DateTime s_nextWorldAt;
     private static DateTime s_nextReplyAt;
@@ -254,8 +263,21 @@ public class BotChatter(Bot bot)
         }
 
         // Someone in the middle of a fight does not chat about the view
-        if (bot.Brain.Target == null)
-            Speak(now, ChatType.White, BotChatLines.Ambient, slots, 0, 3);
+        if (bot.Brain.Target != null)
+            return;
+
+        var random = Random.Shared;
+        if (random.Next(100) < LocalTalkPercent)
+        {
+            var online = OnlineBots();
+            if (online.Any(other => other != bot && CanHear(other.Character, character, ChatType.White)))
+            {
+                StartTalk(now, ChatType.White, character, online, PickSubject(BotChatLines.Zone));
+                return;
+            }
+        }
+
+        Speak(now, ChatType.White, random.Next(100) < Config.ChatOffTopicPercent ? BotChatTopicLines.Mutter : BotChatLines.Ambient, slots, 0, 3);
     }
 
     /// <summary>
@@ -290,45 +312,83 @@ public class BotChatter(Bot bot)
 
         // One in four conversations is a shout in the speaker's zone, the rest go to the whole faction
         var inZone = random.Next(4) == 0;
-        var threads = inZone ? BotChatLines.Zone : BotChatLines.World;
-        var type = inZone ? ChatType.Shout : ChatType.Ally;
-        var slots = speaker.Social.Chatter.Slots(speakerCharacter, null);
+        speaker.Social.Chatter.StartTalk(now, inZone ? ChatType.Shout : ChatType.Ally, speakerCharacter, online,
+            PickSubject(inZone ? BotChatLines.Zone : BotChatLines.World));
+    }
 
-        var first = random.Next(threads.Count);
-        for (var i = 0; i < threads.Count; i++)
+    /// <summary>
+    /// Picks what the next conversation is about, the game or something else that was not talked about lately
+    /// </summary>
+    private static IReadOnlyList<BotChatThread> PickSubject(IReadOnlyList<BotChatThread> aboutTheGame)
+    {
+        lock (s_lock)
         {
-            var thread = threads[(first + i) % threads.Count];
-            if (!BotChatLines.TryFill(thread.Opener, slots, out var opener) || SaidRecently(opener))
-                continue;
+            var subject = BotChatTopicLines.PickSubject(aboutTheGame, Config.ChatOffTopicPercent, DateTime.Now, Random.Shared, s_recentSubjects.Contains);
+            if (subject != aboutTheGame)
+            {
+                s_recentSubjects.Enqueue(subject);
+                while (s_recentSubjects.Count > RecentSubjects)
+                    s_recentSubjects.Dequeue();
+            }
 
-            Remember(opener);
-            speaker.Social.Chatter.Schedule(now, type, null, opener);
-            Interlocked.Increment(ref s_saidWorld);
-
-            if (random.Next(100) < Config.ChatBanterPercent)
-                ScheduleAnswers(now, type, speaker, speakerCharacter, online, thread);
-            return;
+            return subject;
         }
     }
 
-    private static void ScheduleAnswers(DateTime now, ChatType type, Bot speaker, Character speakerCharacter, List<Bot> online, BotChatThread thread)
+    /// <summary>
+    /// Has the bot start a conversation, and others that can hear it answer
+    /// </summary>
+    private void StartTalk(DateTime now, ChatType type, Character character, List<Bot> online, IReadOnlyList<BotChatThread> threads)
     {
         var random = Random.Shared;
-        var others = online.Where(other => other != speaker && CanHear(other.Character, speakerCharacter, type)).ToList();
-        var answers = thread.Answers.OrderBy(_ => random.Next()).Take(random.Next(1, 3)).ToList();
-        var delay = 0;
+        var slots = Slots(character, null);
+        var thread = BotChatLines.PickThread(threads, slots, random, s_memory, out var opener);
+        if (thread == null)
+            return;
 
+        Schedule(now, type, null, opener);
+        CountLine(type);
+
+        if (random.Next(100) >= Config.ChatBanterPercent)
+            return;
+
+        // The answers are about the same zone and monster as the first line
+        slots["name"] = character.Name;
+        var others = online.Where(other => other != bot && CanHear(other.Character, character, type)).ToList();
+        var answers = BotChatLines.PickAnswers(thread, slots, random);
+        if (random.Next(100) < BystanderPercent && BotChatLines.PickFresh(BotChatTopicLines.Bystander, slots, random, s_memory) is { } remark)
+            answers.Add(remark);
+
+        var delay = 0;
+        string answeredBy = null;
         foreach (var answer in answers)
         {
             if (others.Count == 0)
-                return;
+                break;
 
             var other = others[random.Next(others.Count)];
             others.Remove(other);
-            delay += random.Next(4, 10);
+            answeredBy = other.Name;
+            delay += random.Next(3, 12);
             other.Social.Chatter.Schedule(now + TimeSpan.FromSeconds(delay), type, null, answer);
-            Interlocked.Increment(ref s_saidWorld);
+            CountLine(type);
         }
+
+        if (answeredBy == null || random.Next(100) >= ClosingPercent)
+            return;
+
+        slots["name"] = answeredBy;
+        var closing = BotChatLines.PickFresh(BotChatTopicLines.Closing, slots, random, s_memory);
+        Schedule(now + TimeSpan.FromSeconds(delay + random.Next(4, 12)), type, null, closing);
+        CountLine(type);
+    }
+
+    private static void CountLine(ChatType type)
+    {
+        if (type == ChatType.White)
+            Interlocked.Increment(ref s_saidLocal);
+        else
+            Interlocked.Increment(ref s_saidWorld);
     }
 
     /// <summary>
@@ -478,16 +538,12 @@ public class BotChatter(Bot bot)
 
     private void Speak(DateTime now, ChatType type, IReadOnlyList<string> lines, Dictionary<string, string> slots, int minDelay, int maxDelay)
     {
-        var text = BotChatLines.Pick(lines, slots, Random.Shared, SaidRecently);
+        var text = BotChatLines.PickFresh(lines, slots, Random.Shared, s_memory);
         if (text == null)
             return;
 
-        Remember(text);
         Schedule(now + TimeSpan.FromSeconds(Random.Shared.Next(minDelay, maxDelay + 1)), type, null, text);
-        if (type == ChatType.White)
-            Interlocked.Increment(ref s_saidLocal);
-        else
-            Interlocked.Increment(ref s_saidWorld);
+        CountLine(type);
     }
 
     private void Send(ChatType type, string target, string text)
@@ -512,7 +568,11 @@ public class BotChatter(Bot bot)
     /// </summary>
     private Dictionary<string, string> Slots(Character character, string addressee)
     {
-        var slots = new Dictionary<string, string>(StringComparer.Ordinal) { ["level"] = character.Level.ToString() };
+        var slots = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["level"] = character.Level.ToString(),
+            ["day"] = BotChatLines.DayName(DateTime.Now)
+        };
 
         try
         {
@@ -606,25 +666,6 @@ public class BotChatter(Bot bot)
             s_playersCountedAt = now;
             s_playersOnline = WorldManager.Instance.GetAllCharacters().Count(player => !BotManager.IsBot(player));
             return s_playersOnline;
-        }
-    }
-
-    private static bool SaidRecently(string text)
-    {
-        lock (s_lock)
-            return s_recentSet.Contains(text);
-    }
-
-    private static void Remember(string text)
-    {
-        lock (s_lock)
-        {
-            if (!s_recentSet.Add(text))
-                return;
-
-            s_recent.Enqueue(text);
-            while (s_recent.Count > RecentLines)
-                s_recentSet.Remove(s_recent.Dequeue());
         }
     }
 }

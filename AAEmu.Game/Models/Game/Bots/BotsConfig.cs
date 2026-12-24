@@ -210,6 +210,12 @@ namespace AAEmu.Game.Models.Game.Bots
         public int ChatBanterPercent { get; set; } = 60;
 
         /// <summary>
+        /// Chance in percent that bots talk about something other than the game, such as memes, food, work or other
+        /// games. With 0 they stay with the game.
+        /// </summary>
+        public int ChatOffTopicPercent { get; set; } = 50;
+
+        /// <summary>
         /// Bots take a duel when challenged, unless they are fighting, hurt, or the challenger is far away.
         /// When false every challenge is turned down.
         /// </summary>
