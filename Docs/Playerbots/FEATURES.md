@@ -96,6 +96,9 @@ A group of bots that fit together, a tank and healers first, meets, travels to t
 - Greet nearby players and remark on what they are doing.
 - Hold short conversations with each other in faction chat, zone shout, guild chat and out loud near a player. One to four others answer, somebody else may butt in, and the one who started it may have the last word.
 - Talk about the game or about something else (`ChatOffTopicPercent`, 50 by default, 0 keeps them on the game). The other subjects are memes, tech, other games, food, daily life, silly debates, odd thoughts, shows and music, old internet jokes, and the holidays around their dates.
+- Pass on world events while they happen (`ChatWorldEvents`). A rift that opens soon, opens, gets to a new wave, is won or runs out of time. A zone that heats up, goes to war or gets peace. A world boss that dies or is back. Fights between players, who is on a roll, and who just killed the bot. They tell their own faction, and a bot in the zone shouts about it as well. Everything is taken from the server, so it is really going on.
+- Talk about such things in general at any time (`ChatEventTalkPercent`, 30 by default, of the talk about the game). Rifts, open world fights, honor, pirates, the Kraken, the Red Dragon, castles.
+- Mutter about the war or the rift around them when a player is near.
 - Lines vary. Many have parts that change each time, and half of a list has to be used before a line comes back.
 - Answer players' greetings, questions, group requests and whispers.
 - Each bot has its own typing style: lowercase, capitalized, proper, or loud.

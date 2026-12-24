@@ -677,6 +677,8 @@ public class BotManager : Singleton<BotManager>
                 _tickWatch.At("outings");
                 BotOutings.Upkeep(now);
                 BotDungeons.Upkeep(now);
+                _tickWatch.At("world news");
+                BotWorldNews.Upkeep(now);
             }
         }
         finally

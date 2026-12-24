@@ -401,6 +401,14 @@ Blocked until the emulator has them: bounties, castles and sieges, the who list.
 | `BotChatLines.cs` | Choices such as `[cat\|dog]` in a line, an even pick among the lines that fit, and answers that have their slots filled. Bots used to say `{mob}` literally in answers. |
 | `BotChatter.cs`, `BotExpeditionsKeeper.cs` | Conversations of different length, also out loud near a player and in guild chat. |
 
+### World events in chat, written 2026-12-24 (tried offline on the real server code, untested in game)
+
+| File | What it does |
+| --- | --- |
+| `BotWorldEventLines.cs` | What bots say about rifts, wars, world bosses and fights between players. `News` goes to the faction, `Here` is shouted in the zone, `Talk` is used at any time and never claims that something is going on. New lines go here. |
+| `BotWorldNews.cs` | Looks at the rifts, the state of the zones, the world bosses and who dies in the open world every three seconds, and has a bot of each side that has a player online talk about it. One thing every 25 to 60 seconds, what happens where a player is comes first, and nothing older than two minutes. |
+| `BotChatter.cs` | Lines that name a zone work now. The name was looked up in a column that does not exist, so bots never used any of those lines. The same went for the zone in answers to "where is" questions. |
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |

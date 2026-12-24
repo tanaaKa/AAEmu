@@ -27,6 +27,9 @@ public class BotChatter(Bot bot)
     /// <summary>How often a remark near a player starts a conversation with the bots around, in percent</summary>
     private const int LocalTalkPercent = 35;
 
+    /// <summary>How often a remark near a player is about the war or the rift around them, in percent</summary>
+    private const int EventMutterPercent = 40;
+
     /// <summary>How often a bot that has nothing to do with a conversation throws a line in, in percent</summary>
     private const int BystanderPercent = 15;
 
@@ -67,7 +70,7 @@ public class BotChatter(Bot bot)
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
     /// <summary>Lines said since the server started, for the bot list</summary>
-    public static string Diagnostics => $"{s_saidLocal} said nearby, {s_saidWorld} in channels, {s_saidReplies} answers to players";
+    public static string Diagnostics => $"{s_saidLocal} said nearby, {s_saidWorld} in channels, {s_saidReplies} answers to players, {BotWorldNews.Diagnostics}";
 
     /// <summary>
     /// Forgets everything, for when the bot leaves the world
@@ -267,6 +270,12 @@ public class BotChatter(Bot bot)
             return;
 
         var random = Random.Shared;
+        if (random.Next(100) < EventMutterPercent && BotWorldNews.MutterAt(character.Transform.ZoneId) is { } mutter)
+        {
+            Speak(now, ChatType.White, mutter, slots, 0, 3);
+            return;
+        }
+
         if (random.Next(100) < LocalTalkPercent)
         {
             var online = OnlineBots();
@@ -331,26 +340,33 @@ public class BotChatter(Bot bot)
                     s_recentSubjects.Dequeue();
             }
 
-            return subject;
+            return BotWorldEventLines.OrTalk(subject, aboutTheGame, Config.ChatEventTalkPercent, Random.Shared);
         }
     }
 
     /// <summary>
     /// Has the bot start a conversation, and others that can hear it answer
     /// </summary>
-    private void StartTalk(DateTime now, ChatType type, Character character, List<Bot> online, IReadOnlyList<BotChatThread> threads)
+    /// <param name="now">When the first line is said</param>
+    /// <param name="facts">Values the lines can mention on top of what the bot knows by itself, such as where a rift is</param>
+    /// <returns>False when no conversation fits</returns>
+    public bool StartTalk(DateTime now, ChatType type, Character character, List<Bot> online, IReadOnlyList<BotChatThread> threads,
+        IReadOnlyDictionary<string, string> facts = null)
     {
         var random = Random.Shared;
         var slots = Slots(character, null);
+        foreach (var (key, value) in facts ?? new Dictionary<string, string>())
+            slots[key] = value;
+
         var thread = BotChatLines.PickThread(threads, slots, random, s_memory, out var opener);
         if (thread == null)
-            return;
+            return false;
 
         Schedule(now, type, null, opener);
         CountLine(type);
 
         if (random.Next(100) >= Config.ChatBanterPercent)
-            return;
+            return true;
 
         // The answers are about the same zone and monster as the first line
         slots["name"] = character.Name;
@@ -375,12 +391,13 @@ public class BotChatter(Bot bot)
         }
 
         if (answeredBy == null || random.Next(100) >= ClosingPercent)
-            return;
+            return true;
 
         slots["name"] = answeredBy;
         var closing = BotChatLines.PickFresh(BotChatTopicLines.Closing, slots, random, s_memory);
         Schedule(now + TimeSpan.FromSeconds(delay + random.Next(4, 12)), type, null, closing);
         CountLine(type);
+        return true;
     }
 
     private static void CountLine(ChatType type)
@@ -579,7 +596,7 @@ public class BotChatter(Bot bot)
             var zoneId = character.Transform.ZoneId;
             var zone = ZoneManager.Instance.GetZoneByKey(zoneId) ?? ZoneManager.Instance.GetZoneById(zoneId);
             if (zone != null)
-                slots["zone"] = LocalizationManager.Instance.Get("zone_groups", "name", zone.GroupId);
+                slots["zone"] = ZoneName(zone.GroupId);
 
             var questId = bot.Brain.CurrentQuestId;
             if (questId != 0)
@@ -623,6 +640,11 @@ public class BotChatter(Bot bot)
             slots["name"] = addressee;
         return slots;
     }
+
+    /// <summary>
+    /// The name of a zone as the map shows it. The game data keeps it in another column than all other names.
+    /// </summary>
+    internal static string ZoneName(uint zoneGroupId) => LocalizationManager.Instance.Get("zone_groups", "display_text", zoneGroupId);
 
     private static Character NearestPlayer(Character character)
     {

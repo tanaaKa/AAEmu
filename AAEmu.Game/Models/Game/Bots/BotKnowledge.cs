@@ -167,7 +167,7 @@ public static class BotKnowledge
             var zone = ZoneManager.Instance.GetZoneByKey(zoneKey);
             var askerZone = ZoneManager.Instance.GetZoneByKey(asker.Transform.ZoneId);
             if (zone != null && zone.GroupId != askerZone?.GroupId)
-                zoneName = LocalizationManager.Instance.Get("zone_groups", "name", zone.GroupId);
+                zoneName = BotChatter.ZoneName(zone.GroupId);
         }
 
         return BotKnowledgeRules.DescribePlace(asker.Transform.World.Position, position, zoneName);

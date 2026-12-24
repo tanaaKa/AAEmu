@@ -216,6 +216,17 @@ namespace AAEmu.Game.Models.Game.Bots
         public int ChatOffTopicPercent { get; set; } = 50;
 
         /// <summary>
+        /// Bots tell their faction about rifts, zones at war, world bosses and fights between players while they happen
+        /// </summary>
+        public bool ChatWorldEvents { get; set; } = true;
+
+        /// <summary>
+        /// Chance in percent that a conversation about the game is about such events in general, as in who would win against
+        /// the Kraken. Also held while nothing goes on.
+        /// </summary>
+        public int ChatEventTalkPercent { get; set; } = 30;
+
+        /// <summary>
         /// Bots take a duel when challenged, unless they are fighting, hurt, or the challenger is far away.
         /// When false every challenge is turned down.
         /// </summary>

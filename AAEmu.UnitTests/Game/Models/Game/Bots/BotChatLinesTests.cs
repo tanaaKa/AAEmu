@@ -70,10 +70,11 @@ public class BotChatLinesTests
     private static readonly Dictionary<string, string> s_everySlot = new()
     {
         ["level"] = "1", ["zone"] = "z", ["quest"] = "q", ["mob"] = "m", ["name"] = "n",
-        ["class"] = "c", ["item"] = "i", ["price"] = "p", ["day"] = "d"
+        ["class"] = "c", ["item"] = "i", ["price"] = "p", ["day"] = "d",
+        ["event"] = "e", ["minutes"] = "5", ["wave"] = "3", ["hero"] = "h", ["kills"] = "4", ["crimson"] = "r", ["ghast"] = "g"
     };
 
-    private static IEnumerable<IReadOnlyList<BotChatThread>> AllThreads => BotChatTopicLines.AllSubjects.Append(BotChatLines.World).Append(BotChatLines.Zone);
+    private static IEnumerable<IReadOnlyList<BotChatThread>> AllThreads => BotChatTopicLines.AllSubjects.Append(BotChatLines.World).Append(BotChatLines.Zone).Concat(BotWorldEventLines.All);
 
     /// <summary>
     /// Every sentence a line can turn into
@@ -92,6 +93,7 @@ public class BotChatLinesTests
     public async Task Lines_AllTables_UseOnlyKnownSlots()
     {
         var all = AllThreads.SelectMany(threads => threads).SelectMany(thread => thread.Answers.Prepend(thread.Opener))
+            .Concat(BotWorldEventLines.WarMutter).Concat(BotWorldEventLines.RiftMutter)
             .Concat(BotChatTopicLines.Mutter).Concat(BotChatTopicLines.Bystander).Concat(BotChatTopicLines.Closing)
             .Concat(BotChatLines.Ambient).Concat(BotChatLines.Greet).Concat(BotChatLines.LevelUpLocal)
             .Concat(BotChatLines.LevelUpWorld).Concat(BotChatLines.QuestDone).Concat(BotChatLines.Died)
@@ -117,7 +119,8 @@ public class BotChatLinesTests
         IReadOnlyList<string>[] tables =
         [
             BotChatLines.Ambient, BotChatLines.Greet, BotChatLines.KillTaunt, BotChatLines.Died, BotChatLines.QuestDone, BotChatLines.LevelUpLocal,
-            BotChatLines.LevelUpWorld, BotChatLines.WhisperFallback, BotChatTopicLines.Mutter, BotChatTopicLines.Bystander, BotChatTopicLines.Closing
+            BotChatLines.LevelUpWorld, BotChatLines.WhisperFallback, BotChatTopicLines.Mutter, BotChatTopicLines.Bystander, BotChatTopicLines.Closing,
+            BotWorldEventLines.WarMutter, BotWorldEventLines.RiftMutter
         ];
         foreach (var table in tables)
             await Assert.That(table.Distinct().Count()).IsEqualTo(table.Count);

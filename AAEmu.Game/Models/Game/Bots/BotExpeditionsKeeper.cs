@@ -668,6 +668,7 @@ public static class BotExpeditionsKeeper
         var slots = BotExpeditionsLines.Slots(null, speaker.Character.Level, guild);
         slots["day"] = BotChatLines.DayName(DateTime.Now);
         var subject = BotChatTopicLines.PickSubject(threads, Config.ChatOffTopicPercent, DateTime.Now, random);
+        subject = BotWorldEventLines.OrTalk(subject, threads, Config.ChatEventTalkPercent, random);
         var thread = BotChatLines.PickThread(subject, slots, random, s_talkMemory, out var opener);
         if (thread == null)
             return;

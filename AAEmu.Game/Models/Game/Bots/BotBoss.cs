@@ -80,6 +80,12 @@ public sealed class BotBoss(uint npcId, string name, int level, NpcGradeType gra
     public NpcGradeType Grade => grade;
     public TimeSpan Respawn => respawn;
 
+    /// <summary>What puts it up in the world</summary>
+    public NpcSpawner Spawner { get; init; }
+
+    /// <summary>Whether it stands in the world alive</summary>
+    public bool IsUp => Spawner != null && Spawner.SpawnedNpcs.TryGetValue(Spawner.SpawnerId, out var npcs) && npcs.ToArray().Any(npc => npc is { IsDead: false } && npc.ObjId != 0);
+
     /// <summary>A boss that was not there or was killed is left alone until then</summary>
     public DateTime AbsentUntil { get; set; }
 }
@@ -118,7 +124,7 @@ public static class BotBosses
                 continue;
 
             bosses.Add(new BotBoss(npc.Id, LocalizationManager.Instance.Get("npcs", "name", npc.Id, npc.Name), npc.Level, npc.NpcGradeId, place,
-                TimeSpan.FromSeconds(template.SpawnDelayMin)));
+                TimeSpan.FromSeconds(template.SpawnDelayMin)) { Spawner = spawner });
         }
 
         return s_bosses = bosses;
