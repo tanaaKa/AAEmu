@@ -341,6 +341,7 @@ public class BotCmd : ICommand
         ("skills", "Skills", () => $"{(BotBrain.RotationRulesMatched < 0 ? "not checked yet" : BotBrain.RotationRulesMatched.ToString())} of {BotRotations.Rules.Count} skill rules matched, {BotBrain.Sprints} sprints ({BotBrain.SprintSkillInfo})"),
         ("fights", "Fights", () => BotCombatRules.Diagnostics),
         ("tactics", "Tactics", () => BotTactics.Diagnostics),
+        ("roles", "Roles", () => BotBuilds.Diagnostics),
         ("deaths", "Deaths", () => BotDeaths.Diagnostics),
         ("flee", "Flee", () => BotFlee.Diagnostics),
         ("consumables", "Consumables", () => BotConsumables.Diagnostics),

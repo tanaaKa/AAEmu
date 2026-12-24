@@ -49,6 +49,17 @@ public static class BotCombatRules
         return enabled && bystandersInReach > 0;
     }
 
+    /// <summary>Health in percent below which a bot uses what protects it</summary>
+    public const int DefendHealth = 75;
+
+    /// <summary>
+    /// Whether it is time for a skill that protects the bot. A tank also uses it when several enemies are on it.
+    /// </summary>
+    public static bool NeedsDefence(BotRole role, int health, int enemiesInReach)
+    {
+        return health < DefendHealth || (role == BotRole.Tank && enemiesInReach > 1);
+    }
+
     /// <summary>How far away a target looks when its neighbours are counted in, lower is better</summary>
     public static float PullScore(float distance, int adds, float penaltyPerAdd)
     {

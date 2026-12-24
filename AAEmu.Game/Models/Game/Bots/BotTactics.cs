@@ -97,6 +97,29 @@ public static class BotTacticsRules
 
         return new JVector(enemy.X + x / length * distance, enemy.Y + y / length * distance, self.Z);
     }
+
+    // Straight away first, then more and more to the side, in degrees
+    private static readonly float[] s_turns = [0f, 30f, -30f, 60f, -60f, 90f, -90f];
+
+    /// <summary>
+    /// The place at the wanted distance from an enemy that does not lead to mobs which have not noticed the bot yet
+    /// </summary>
+    /// <returns>Null when there are mobs on all sides</returns>
+    public static JVector? SafeDodgePoint(JVector self, JVector enemy, float distance, IReadOnlyList<JVector> dangers, float dangerRadius)
+    {
+        var straight = DodgePoint(self, enemy, distance);
+        foreach (var turn in s_turns)
+        {
+            var (sin, cos) = MathF.SinCos(turn * MathF.PI / 180f);
+            var x = straight.X - enemy.X;
+            var y = straight.Y - enemy.Y;
+            var point = new JVector(enemy.X + x * cos - y * sin, enemy.Y + x * sin + y * cos, self.Z);
+            if (!BotBuildRules.LeadsToDanger(self, point, dangers, dangerRadius))
+                return point;
+        }
+
+        return null;
+    }
 }
 
 /// <summary>
@@ -208,8 +231,7 @@ public static class BotTactics
         if (template is not WeaponTemplate { HoldableTemplate: not null } weapon)
             return false;
 
-        var held = character.Inventory.Equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand);
-        return held?.Template is WeaponTemplate heldWeapon && heldWeapon.HoldableTemplate?.Id == weapon.HoldableTemplate.Id
-            && BotOutfitter.IsUpgrade(template.Level, item.Grade, heldWeapon.Level, held.Grade);
+        var held = BotOutfitter.HeldLike(character, weapon, item.Grade, out _);
+        return held != null && BotOutfitter.IsUpgrade(template.Level, item.Grade, held.Template.Level, held.Grade);
     }
 }

@@ -487,6 +487,9 @@ public static class BotLeveler
                     return trees > 0;
             }
 
+            if (trees > 0)
+                ArmForRole(character, random, true);
+
             var gear = 0;
             if (Config.SeedGear)
             {
@@ -538,11 +541,11 @@ public static class BotLeveler
 
     /// <summary>
     /// Gives the character the second and third skill tree a player of that level has chosen, through the same
-    /// call the client's choice ends up in
+    /// call the client's choice ends up in. They come from a build that suits its first tree, or at random without <c>RoleBuilds</c>.
     /// </summary>
     private static int GiveTrees(Character character, int level, Random random)
     {
-        var given = 0;
+        var given = BotBuilds.Align(character, level);
         try
         {
             var wanted = TreeCount(level);
@@ -629,11 +632,7 @@ public static class BotLeveler
             if (equipment == null)
                 return false;
 
-            // The first of its trees that comes with weapons decides, a mage with Defense keeps to its staff
-            var items = new[] { character.Ability1, character.Ability2, character.Ability3 }
-                .Select(tree => CharacterManager.Instance.GetStartingItems(tree))
-                .FirstOrDefault(start => start is { Mainhand: > 0 });
-            items ??= CharacterManager.Instance.GetStartingItems(WeaponsOf(character.Ability1));
+            var items = StartingWeapons(character);
             if (items == null)
                 return false;
 
@@ -669,6 +668,77 @@ public static class BotLeveler
             return false;
         }
     }
+
+    /// <summary>
+    /// The weapons a new character with the trees of a bot gets
+    /// </summary>
+    private static EquipItemsTemplate StartingWeapons(Character character)
+    {
+        var trees = BotBuilds.TreesOf(character);
+        var role = Config.RoleBuilds ? BotPartyRules.PickRole(trees) : BotRole.Damage;
+
+        // A sword and a shield for tanks, a staff for healers
+        if (role != BotRole.Damage)
+            return CharacterManager.Instance.GetStartingItems(role == BotRole.Tank ? AbilityType.Fight : AbilityType.Love);
+
+        // The first of its trees that comes with weapons decides, a mage with Defense keeps to its staff
+        return trees.Select(tree => CharacterManager.Instance.GetStartingItems(tree)).FirstOrDefault(start => start is { Mainhand: > 0 })
+            ?? CharacterManager.Instance.GetStartingItems(WeaponsOf(character.Ability1));
+    }
+
+    /// <summary>
+    /// Gives a bot other weapons when the ones it holds do not suit its role. A tank without a shield cannot use half of its skills.
+    /// </summary>
+    /// <param name="character">A character that is not in the world yet</param>
+    /// <param name="random">Source of the random choices</param>
+    /// <param name="newTrees">Its skill trees have just changed</param>
+    /// <returns>True when it got other weapons</returns>
+    public static bool ArmForRole(Character character, Random random, bool newTrees)
+    {
+        try
+        {
+            if (!Config.RoleBuilds || character.Inventory?.Equipment is not { } equipment || StartingWeapons(character) is not { Mainhand: > 0, Offhand: > 0 } items)
+                return false;
+
+            var isTank = BotPartyRules.PickRole(BotBuilds.TreesOf(character)) == BotRole.Tank;
+            var offhandKind = KindOf(equipment.GetItemBySlot((int)EquipmentItemSlot.Offhand)?.Template);
+            var wrongOffhand = offhandKind != KindOf(ItemManager.Instance.GetTemplate(items.Offhand));
+            var wrongMainhand = KindOf(equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand)?.Template) != KindOf(ItemManager.Instance.GetTemplate(items.Mainhand));
+            if (!(isTank && wrongOffhand) && !(newTrees && wrongMainhand))
+                return false;
+
+            // The main hand first, a weapon for both hands has to go before there is room for a shield
+            var given = 0;
+            foreach (var (slot, templateId) in new[] { (EquipmentItemSlot.Mainhand, items.Mainhand), (EquipmentItemSlot.Offhand, items.Offhand) })
+            {
+                var worn = equipment.GetItemBySlot((int)slot);
+                var kind = KindOf(ItemManager.Instance.GetTemplate(templateId));
+                if (KindOf(worn?.Template) == kind)
+                    continue;
+
+                var choice = Gear().TryGetValue((slot, true, kind), out var candidates)
+                    ? PickGear(candidates, slot, true, kind, character.Level, 0, (byte)character.Gender, random.Next())
+                    : null;
+                if (Equip(character, equipment, worn, choice ?? new BotGearCandidate(templateId, slot, true, 0, 1, 0, 0)))
+                    given++;
+            }
+
+            if (given == 0)
+                return false;
+
+            Interlocked.Increment(ref s_armed);
+            Logger.Info($"Bot {character.Name} got weapons for its role at level {character.Level}");
+            return true;
+        }
+        catch (Exception e)
+        {
+            ReportError(e, $"Could not give bot {character.Name} weapons for its role");
+            return false;
+        }
+    }
+
+    /// <summary>The kind of a weapon, shield or instrument, 0 for anything else</summary>
+    private static uint KindOf(ItemTemplate template) => (template as WeaponTemplate)?.HoldableTemplate?.Id ?? 0;
 
     /// <summary>
     /// Gives a bot that wears the wrong type of armor for its main skill tree a set of the right one for its level.

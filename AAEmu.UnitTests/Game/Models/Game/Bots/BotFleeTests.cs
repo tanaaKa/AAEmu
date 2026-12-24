@@ -12,26 +12,26 @@ public class BotFleeTests
     [Test]
     public async Task ShouldFlee_LowHealthAndTargetHealthy_Runs()
     {
-        await Assert.That(BotFlee.ShouldFlee(20, 80, 1, 70, 0, false, false, s_limits)).IsTrue();
+        await Assert.That(BotFlee.ShouldFlee(20, 80, 1, 70, 0, false, s_limits)).IsTrue();
     }
 
     [Test]
     public async Task ShouldFlee_LowHealthButTargetNearlyDead_StaysToFinishIt()
     {
-        await Assert.That(BotFlee.ShouldFlee(20, 80, 1, 10, 0, false, false, s_limits)).IsFalse();
+        await Assert.That(BotFlee.ShouldFlee(20, 80, 1, 10, 0, false, s_limits)).IsFalse();
     }
 
     [Test]
     public async Task ShouldFlee_LowHealthWithTwoAttackers_RunsWhateverTheTargetHealth()
     {
-        await Assert.That(BotFlee.ShouldFlee(20, 80, 2, 10, 0, false, false, s_limits)).IsTrue();
+        await Assert.That(BotFlee.ShouldFlee(20, 80, 2, 10, 0, false, s_limits)).IsTrue();
     }
 
     [Test]
     public async Task ShouldFlee_HealthyBot_Stays()
     {
-        await Assert.That(BotFlee.ShouldFlee(80, 80, 1, 100, 0, false, false, s_limits)).IsFalse();
-        await Assert.That(BotFlee.ShouldFlee(26, 80, 1, 100, 0, false, false, s_limits)).IsFalse();
+        await Assert.That(BotFlee.ShouldFlee(80, 80, 1, 100, 0, false, s_limits)).IsFalse();
+        await Assert.That(BotFlee.ShouldFlee(26, 80, 1, 100, 0, false, s_limits)).IsFalse();
     }
 
     [Test]
@@ -40,54 +40,42 @@ public class BotFleeTests
     [Arguments(3, 70, false)]
     public async Task ShouldFlee_Outnumbered_RunsOnceHurt(int attackers, int health, bool expected)
     {
-        await Assert.That(BotFlee.ShouldFlee(health, 80, attackers, 100, 0, false, false, s_limits)).IsEqualTo(expected);
+        await Assert.That(BotFlee.ShouldFlee(health, 80, attackers, 100, 0, false, s_limits)).IsEqualTo(expected);
     }
 
     [Test]
     public async Task ShouldFlee_InADuel_NeverRuns()
     {
-        await Assert.That(BotFlee.ShouldFlee(5, 0, 1, 100, 10, false, true, s_limits)).IsFalse();
-        await Assert.That(BotFlee.ShouldFlee(5, 0, 6, 100, 10, false, true, s_limits)).IsFalse();
-    }
-
-    [Test]
-    public async Task ShouldFlee_InAPlayersParty_HoldsOutLonger()
-    {
-        // Alone it runs at 20%, in a party only below half the limit
-        await Assert.That(BotFlee.ShouldFlee(20, 80, 1, 70, 0, true, false, s_limits)).IsFalse();
-        await Assert.That(BotFlee.ShouldFlee(10, 80, 1, 70, 0, true, false, s_limits)).IsTrue();
-
-        // And two more attackers are fine
-        await Assert.That(BotFlee.ShouldFlee(30, 80, 5, 100, 0, true, false, s_limits)).IsFalse();
-        await Assert.That(BotFlee.ShouldFlee(30, 80, 6, 100, 0, true, false, s_limits)).IsTrue();
+        await Assert.That(BotFlee.ShouldFlee(5, 0, 1, 100, 10, true, s_limits)).IsFalse();
+        await Assert.That(BotFlee.ShouldFlee(5, 0, 6, 100, 10, true, s_limits)).IsFalse();
     }
 
     [Test]
     public async Task ShouldFlee_MuchStrongerEnemy_RunsEarlier()
     {
-        await Assert.That(BotFlee.ShouldFlee(35, 80, 1, 90, 3, false, false, s_limits)).IsFalse();
-        await Assert.That(BotFlee.ShouldFlee(35, 80, 1, 90, 4, false, false, s_limits)).IsTrue();
+        await Assert.That(BotFlee.ShouldFlee(35, 80, 1, 90, 3, false, s_limits)).IsFalse();
+        await Assert.That(BotFlee.ShouldFlee(35, 80, 1, 90, 4, false, s_limits)).IsTrue();
     }
 
     [Test]
     public async Task ShouldFlee_OutOfManaAndHurt_Runs()
     {
-        await Assert.That(BotFlee.ShouldFlee(40, 2, 1, 90, 0, false, false, s_limits)).IsTrue();
-        await Assert.That(BotFlee.ShouldFlee(40, 2, 1, 40, 0, false, false, s_limits)).IsFalse();
-        await Assert.That(BotFlee.ShouldFlee(60, 2, 1, 90, 0, false, false, s_limits)).IsFalse();
+        await Assert.That(BotFlee.ShouldFlee(40, 2, 1, 90, 0, false, s_limits)).IsTrue();
+        await Assert.That(BotFlee.ShouldFlee(40, 2, 1, 40, 0, false, s_limits)).IsFalse();
+        await Assert.That(BotFlee.ShouldFlee(60, 2, 1, 90, 0, false, s_limits)).IsFalse();
     }
 
     [Test]
     public async Task ShouldFlee_NobodyAttackingOrDead_Stays()
     {
-        await Assert.That(BotFlee.ShouldFlee(10, 80, 0, 100, 0, false, false, s_limits)).IsFalse();
-        await Assert.That(BotFlee.ShouldFlee(0, 80, 2, 100, 0, false, false, s_limits)).IsFalse();
+        await Assert.That(BotFlee.ShouldFlee(10, 80, 0, 100, 0, false, s_limits)).IsFalse();
+        await Assert.That(BotFlee.ShouldFlee(0, 80, 2, 100, 0, false, s_limits)).IsFalse();
     }
 
     [Test]
     public async Task ShouldFlee_FleeingSwitchedOffByZeroLimit_Stays()
     {
-        await Assert.That(BotFlee.ShouldFlee(1, 0, 9, 100, 0, false, false, new BotFleeLimits(0, 3, 4))).IsFalse();
+        await Assert.That(BotFlee.ShouldFlee(1, 0, 9, 100, 0, false, new BotFleeLimits(0, 3, 4))).IsFalse();
     }
 
     [Test]
@@ -100,6 +88,28 @@ public class BotFleeTests
         await Assert.That(point.Value.X).IsEqualTo(970f).Within(0.01f);
         await Assert.That(point.Value.Y).IsEqualTo(1000f).Within(0.01f);
         await Assert.That(point.Value.Z).IsEqualTo(100f);
+    }
+
+    [Test]
+    public async Task PickFleePoint_OtherMobsOnTheWay_RunsAroundThem()
+    {
+        var position = new JVector(0f, 0f, 100f);
+        JVector[] dangers = [new JVector(-25f, 0f, 100f)];
+
+        var point = BotFlee.PickFleePoint(position, [new JVector(5f, 0f, 100f)], null, 30f, Flat, 6f, dangers: dangers);
+
+        await Assert.That(point.HasValue).IsTrue();
+        await Assert.That(BotBuildRules.LeadsToDanger(position, point.Value, dangers, BotFlee.DangerRadius)).IsFalse();
+    }
+
+    [Test]
+    public async Task PickFleePoint_MobsOnAllSides_StaysAndFights()
+    {
+        var dangers = Enumerable.Range(0, 36).Select(i => new JVector(20f * MathF.Cos(i * MathF.PI / 18f), 20f * MathF.Sin(i * MathF.PI / 18f), 100f)).ToList();
+
+        var point = BotFlee.PickFleePoint(new JVector(0f, 0f, 100f), [new JVector(5f, 0f, 100f)], null, 30f, Flat, 6f, dangers: dangers);
+
+        await Assert.That(point.HasValue).IsFalse();
     }
 
     [Test]
@@ -198,6 +208,12 @@ public class BotFleeTests
     {
         await Assert.That(BotFlee.PreferredRange([20f, 25f, 4f], 15f)).IsEqualTo(16f);
         await Assert.That(BotFlee.PreferredRange([30f, 30f], 15f)).IsEqualTo(BotFlee.MaxKiteRange);
+    }
+
+    [Test]
+    public async Task PreferredRange_OnlyLongCooldowns_IsZero()
+    {
+        await Assert.That(BotFlee.PreferredRange([20f, 25f], 15f, false)).IsEqualTo(0f);
     }
 
     [Test]

@@ -199,6 +199,8 @@ public class SkillManager(IAnimationManager animationManager, IPlotManager plotM
         return _passiveBuffs.GetValueOrDefault(id);
     }
 
+    public IReadOnlyCollection<PassiveBuffTemplate> GetPassiveBuffTemplates() => _passiveBuffs.Values;
+
     public List<SkillModifier> GetModifiersByOwnerId(uint id)
     {
         if (_skillModifiers.TryGetValue(id, out var ownerId))

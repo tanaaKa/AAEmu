@@ -63,7 +63,7 @@
         public int TitleGivePercent { get; set; } = 15;
 
         /// <summary>
-        /// Bots sometimes swap one of their three skill trees for another
+        /// Bots sometimes swap one of their three skill trees for another. With <see cref="RoleBuilds"/> only for one that suits the others.
         /// </summary>
         public bool TreeSwaps { get; set; } = true;
 

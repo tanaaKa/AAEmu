@@ -421,6 +421,15 @@ public abstract class BaseCombatBehavior : Behavior
             abusers.Add((aggro.TotalAggro, aggro.Owner));
         if (abusers.Count > 1)
             abusers.Sort(static (a, b) => b.Aggro.CompareTo(a.Aggro));
+
+        // A taunt counts for more than any aggro
+        if (abusers.Count > 1 && Ai.Owner.Taunter is { } taunter)
+        {
+            var index = abusers.FindIndex(abuser => ReferenceEquals(abuser.Owner, taunter));
+            if (index > 0)
+                (abusers[0], abusers[index]) = (abusers[index], abusers[0]);
+        }
+
         return abusers;
     }
 

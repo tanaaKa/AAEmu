@@ -25,6 +25,9 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Defend themselves, attack a target on command, and hunt on their own (verified).
 - Auto attack, skill use, rest at low health, revive after death (verified).
 - Skill rotations per skill tree: heals when hurt, buffs, attacks in a set order (untested).
+- **Builds** (`RoleBuilds`): the three skill trees of a bot fit together and make a tank, a healer or a damage dealer. About one new bot in five is a tank and one in five a healer. Bots from before get matching second and third trees at login, their first tree stays. A tank carries a sword and a shield (untested in game).
+- Skill points go into the skills of the role first, then the basics of the other trees and passives. Skills a bot never casts are not learned. Points spent on something else are taken back (untested in game).
+- Bots with ranged skills fight from a distance (`StandBack`) and come closer when they cannot cast from there. Long buffs are only cast when they are missing (untested in game).
 - Learn new skills as they level (verified).
 - Songs and other toggle skills: on during a fight, off afterwards or when mana runs low (untested).
 - Channeled skills from the rotation table (untested).
@@ -73,9 +76,9 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 ## Group play (untested)
 
 - **Roles** from the skill trees (`PartyRoles`). Vitalism makes a healer, defense a tank, anything else a damage dealer. The leader whispers `tank`, `heal` or `dps` to change one bot, and `role` to ask.
-- **Healing others** (`PartyHeal`). A bot with a heal that can be cast on others uses it on the party member with the least health, in and between fights. Healers start at `PartyHealBelowPercent`, other roles 20 lower.
+- **Healing others** (`PartyHeal`). A bot with a heal that can be cast on others uses it on whoever needs it most, tanks a little earlier. Area heals wait until two are hurt and the emergency heal until somebody is about to die. Healers start at `PartyHealBelowPercent`, other roles 20 lower. A healer stands back, walks to hurt members out of its reach, gives its long buffs to the party and attacks only above `PartyHealerManaReserve` percent mana.
 - **Reviving** (`PartyRevive`). A bot with the Revive skill casts it on a dead party member once the fight is over.
-- **Tanking** (`PartyTaunt`, `PartyWaitForTank`). A tank goes for a mob that is on somebody else in the party and taunts it. With a tank bot in the party the others leave an untouched mob alone.
+- **Tanking** (`PartyTaunt`, `PartyWaitForTank`). A tank goes for a mob that is on somebody else in the party and taunts it. Two tanks do not taunt a mob off each other. With a tank bot in the party the others leave an untouched mob alone, and damage dealers wait a moment when a strong mob is about to turn to them (`PartyWatchAggro`).
 - **Formations** (`PartyFormation`, `PartyFormationSpacing`). Close, line, wedge, circle or spread around the leader, tanks first and healers last. The leader says the word in party chat to change it.
 - **Loot manners** (`PartyLootDelaySeconds`, `PartyRollGreed`). In a player's party a bot waits before it loots, so the players pick first. It answers every loot roll, rolling against a player only for gear better than what it wears. With a master looter set, only the master opens corpses.
 - **Group finder** (`GroupFinder`). A bot that hears a player call for a group within `GroupFinderRadius` walks over, says its role and asks for an invite. It goes back to what it did when none comes.
@@ -155,7 +158,8 @@ A group of bots that fit together, a tank and healers first, meets, travels to t
 
 ## PvP and survival (untested)
 
-- Run from a fight they are losing: low health, too many attackers or a much higher enemy (`Flee`).
+- Run from a fight they are losing: low health, too many attackers or a much higher enemy (`Flee`). The way never leads close to other mobs that would attack.
+- In a party nobody runs away. A hurt damage dealer goes behind its healer when there is one in reach and the way is free, everyone else stays and fights (untested in game).
 - Come back from a death with full health (`ReviveFullHealth`). A bot that dies `DeathLoopCount` times in `DeathLoopMinutes` stops running back: it hunts around its revive point for `DeathLoopRestMinutes` and drops its quest, or goes to its race's starting place when it died next to the revive point itself.
 - A mob fighting next to a dead bot more than `StrayMobDistance` meters from where it belongs is sent home (`SendStrayMobsHome`).
 - Ranged bots can step back from a melee enemy (`Kite`, off by default).

@@ -6,6 +6,7 @@ using AAEmu.Game.Core.Packets.G2C;
 using AAEmu.Game.Models.Game.AI.v2.Behaviors.Common;
 using AAEmu.Game.Models.Game.AI.v2.Framework;
 using AAEmu.Game.Models.Game.Char;
+using AAEmu.Game.Models.Game.Faction;
 using AAEmu.Game.Models.Game.Formulas;
 using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Items.Containers;
@@ -1117,6 +1118,48 @@ public partial class Npc : Unit
         ClearAllAggroTargetsAndCheckCombatState();
         if (lastAggroCount > 0)
             CheckIfEmptyAggroToReturn();
+    }
+
+    private Buff _taunt;
+
+    /// <summary>
+    /// Whoever taunted this NPC and still holds its attention, null when nobody does
+    /// </summary>
+    public Unit Taunter
+    {
+        get
+        {
+            var taunt = _taunt;
+            if (taunt == null)
+                return null;
+            if (!taunt.IsEnded() && taunt.Caster is Unit { IsDead: false } taunter && AggroTable.ContainsKey(taunter.ObjId))
+                return taunter;
+
+            _taunt = null;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Has the NPC attack the taunter for as long as the buff lasts. Most taunts also put the taunter at the top of the aggro list,
+    /// so that the NPC stays with it afterwards.
+    /// </summary>
+    public void TauntedBy(Unit taunter, Buff taunt)
+    {
+        if (IsDead || ReferenceEquals(taunter, this) || GetRelationStateTo(taunter) == RelationState.Friendly)
+            return;
+
+        AddUnitAggro(AggroKind.Damage, taunter, 1);
+        if (!AggroTable.TryGetValue(taunter.ObjId, out var aggro))
+            return;
+
+        _taunt = taunt;
+        if (!taunt.Template.TauntWithTopAggro)
+            return;
+
+        var missing = AggroTable.Values.Max(other => other.TotalAggro) - aggro.TotalAggro;
+        if (missing > 0)
+            aggro.AddAggro(AggroKind.Damage, missing + 1);
     }
 
     public void OnDamageReceived(Unit attacker, int amount)

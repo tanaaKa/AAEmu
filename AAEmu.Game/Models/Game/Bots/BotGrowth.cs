@@ -228,8 +228,10 @@ public class BotGrowth(Bot bot)
             npcObjId = manager.ObjId;
         }
 
-        if (!BotGrowthRules.PickSwap(character.Ability1, character.Ability2, character.Ability3,
-                Random.Shared.Next(), Random.Shared.Next(), out var leaving, out var coming))
+        AbilityType leaving, coming;
+        if (Config.RoleBuilds
+                ? !BotBuildRules.PickSwap(BotBuilds.TreesOf(character), Random.Shared.Next(), out leaving, out coming)
+                : !BotGrowthRules.PickSwap(character.Ability1, character.Ability2, character.Ability3, Random.Shared.Next(), Random.Shared.Next(), out leaving, out coming))
             return false;
 
         // Field order of CSSwapAbilityPacket

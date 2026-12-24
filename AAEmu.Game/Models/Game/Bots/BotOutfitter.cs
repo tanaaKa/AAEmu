@@ -196,8 +196,8 @@ public class BotOutfitter(Bot bot)
         }
         else if (template is WeaponTemplate { HoldableTemplate: not null } weapon)
         {
-            worn = equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand);
-            if (worn?.Template is not WeaponTemplate wornWeapon || wornWeapon.HoldableTemplate?.Id != weapon.HoldableTemplate.Id)
+            worn = HeldLike(character, weapon, grade, out _);
+            if (worn == null)
                 return false;
         }
         else
@@ -206,6 +206,34 @@ public class BotOutfitter(Bot bot)
         }
 
         return IsUpgrade(template.Level, grade, worn.Template?.Level ?? 0, worn.Grade);
+    }
+
+    private static readonly EquipmentItemSlot[] s_heldSlots = [EquipmentItemSlot.Mainhand, EquipmentItemSlot.Offhand, EquipmentItemSlot.Ranged];
+
+    /// <summary>
+    /// What a character holds of the same kind as a weapon, in either hand or on its back. The first one the weapon is better than.
+    /// </summary>
+    /// <returns>Null when it holds nothing of that kind</returns>
+    public static Item HeldLike(Character character, WeaponTemplate weapon, byte grade, out EquipmentItemSlot slot)
+    {
+        Item held = null;
+        slot = EquipmentItemSlot.Mainhand;
+        foreach (var place in s_heldSlots)
+        {
+            var worn = character.Inventory.Equipment.GetItemBySlot((int)place);
+            if (worn?.Template is not WeaponTemplate { HoldableTemplate: not null } wornWeapon || wornWeapon.HoldableTemplate.Id != weapon.HoldableTemplate.Id)
+                continue;
+
+            var isBetter = IsUpgrade(weapon.Level, grade, wornWeapon.Level, worn.Grade);
+            if (held != null && !isBetter)
+                continue;
+            held = worn;
+            slot = place;
+            if (isBetter)
+                break;
+        }
+
+        return held;
     }
 
     /// <summary>
@@ -374,8 +402,8 @@ public class BotOutfitter(Bot bot)
             else if (template is WeaponTemplate weapon && weapon.HoldableTemplate != null)
             {
                 // Only the same kind of weapon as the one in hand, so skills and attack range stay what they were
-                worn = inventory.Equipment.GetItemBySlot((int)EquipmentItemSlot.Mainhand);
-                if (worn?.Template is not WeaponTemplate wornWeapon || wornWeapon.HoldableTemplate?.Id != weapon.HoldableTemplate.Id)
+                worn = HeldLike(character, weapon, item.Grade, out var heldIn);
+                if (worn == null)
                 {
                     Interlocked.Increment(ref s_gearWrongKind);
                     continue;
@@ -386,7 +414,7 @@ public class BotOutfitter(Bot bot)
                     continue;
                 }
 
-                slot = EquipmentItemSlot.Mainhand;
+                slot = heldIn;
             }
 
             if (slot == null)

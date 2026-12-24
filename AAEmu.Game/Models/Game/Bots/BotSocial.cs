@@ -294,7 +294,8 @@ public class BotSocial(Bot bot)
     private void ResumeFollow(Character character)
     {
         var leader = _leader;
-        if (leader == null || !_isFollowing || leader.ObjId == 0 || bot.Mover.Mode != BotMoveMode.None || character.IsInDuel || bot.Arena.InGame)
+        if (leader == null || !_isFollowing || leader.ObjId == 0 || bot.Mover.Mode != BotMoveMode.None || character.IsInDuel || bot.Arena.InGame
+            || bot.Brain.IsFallingBack)
             return;
         if (leader.Transform.InstanceId == character.Transform.InstanceId)
             bot.Mover.Follow(leader);

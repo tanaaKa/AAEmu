@@ -418,6 +418,19 @@ Blocked until the emulator has them: bounties, castles and sieges, the who list.
 | `BotTraveller.cs` | A bot that others wait for takes the quickest way. Before, some of them walked for miles because they were in the mood for a carriage. |
 | `CharacterCombat.cs`, `ZoneConflict.cs`, `ZoneManager.cs` | Faults of the emulator. Kills between players were only counted once a zone was in conflict, where they are ignored, so no zone ever got there by kills. Every contested zone was put into conflict at the start of the server, a leftover from testing. |
 
+### Tanks, healers and damage dealers, written 2026-12-24 (tried offline on the real server code, untested in game)
+
+| File | What it does |
+| --- | --- |
+| `BotBuilds.cs` | Which skill trees go together, what a bot learns first and whom a heal goes to. The rules are in `BotBuildRules`. New builds go into its table. |
+| `BotRotations.cs`, `BotBrain.cs` | New uses for skills that protect the caster and for long buffs that others can have. Heals have a kind, so the big ones are kept for when they are needed. |
+| `BotFlee.cs`, `BotTactics.cs` | A hurt bot in a party goes to its healer. No flight and no dodge leads close to mobs that have not noticed the bot. Whoever a boss pulled in walks out again. |
+| `BotParty.cs` | When a tank taunts, when a damage dealer waits for the tank, and parties of bots that ask a tank and a healer first. |
+| `BotLeveler.cs`, `BotOutfitter.cs` | Weapons that suit the role. Shields and bows get upgrades now, before only the main hand did. |
+| `BuffTemplate.cs`, `Npc.cs`, `BaseCombatBehavior.cs` | Fault of the emulator. Taunts did nothing. A taunted monster now attacks the taunter while the taunt lasts, and most taunts put the taunter at the top of its aggro list. This goes for players as well. |
+
+Eight bots against the level 30 boss Treant Ramun lost with the old version (one run). With this one they won all four runs with potions.
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |

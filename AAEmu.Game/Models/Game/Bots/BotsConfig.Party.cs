@@ -3,6 +3,12 @@
     public partial class BotsConfig
     {
         /// <summary>
+        /// Bots have skill trees that make a tank, a healer or a damage dealer out of them, and spend their points on that role first.
+        /// Bots with trees that do not go together get others with their main tree. See <see cref="BotBuildRules"/>.
+        /// </summary>
+        public bool RoleBuilds { get; set; } = true;
+
+        /// <summary>
         /// Bots in a party take a role from their skill trees. Vitalism heals, defense tanks, everything else deals damage.
         /// See <see cref="BotParty"/>. The party leader can change it by whispering tank, heal or dps.
         /// </summary>
@@ -21,7 +27,7 @@
         /// <summary>
         /// A healer in a party uses its attack skills only while its mana is above this percentage and saves the rest for heals
         /// </summary>
-        public int PartyHealerManaReserve { get; set; } = 45;
+        public int PartyHealerManaReserve { get; set; } = 70;
 
         /// <summary>
         /// A bot with a revive skill uses it on a dead party member once the fight is over
@@ -32,6 +38,11 @@
         /// A tank taunts a mob that is hitting somebody else in the party, and goes for such a mob before the leader's target
         /// </summary>
         public bool PartyTaunt { get; set; } = true;
+
+        /// <summary>
+        /// A damage dealer in a party stops attacking a strong mob for a moment when it is about to draw it from the tank
+        /// </summary>
+        public bool PartyWatchAggro { get; set; } = true;
 
         /// <summary>
         /// With a tank bot in the party, the other bots leave a mob alone until someone is fighting it

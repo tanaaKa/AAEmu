@@ -53,6 +53,28 @@ public class BotBrain(Bot bot)
 
     private static readonly TimeSpan s_scanInterval = TimeSpan.FromSeconds(1);
 
+    /// <summary>How often a bot looks between fights who lacks one of its long buffs</summary>
+    private static readonly TimeSpan s_partyBuffInterval = TimeSpan.FromSeconds(3);
+
+    /// <summary>Below this much mana in percent the long buffs have to wait</summary>
+    private const int PartyBuffMana = 70;
+
+    /// <summary>A bot that stands back and cast nothing for this long comes closer</summary>
+    private static readonly TimeSpan s_closeInAfter = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan s_closeInFor = TimeSpan.FromSeconds(8);
+
+    /// <summary>A healer walks up to somebody hurt who is further away than this, in meters</summary>
+    private const float HealReach = 23f;
+
+    /// <summary>A heal is cast on an enemy after the real attacks</summary>
+    private const int HealAsAttackPriority = 70;
+
+    private DateTime _nextPartyBuffAt;
+    private DateTime _lastCastAt;
+    private DateTime _closeInUntil;
+    private DateTime _nextPatientLook;
+    private Character _patient;
+
     /// <summary>A skill the server refused is left alone for this long, so a skill the bot cannot use is not retried every tick</summary>
     private static readonly TimeSpan s_skillBackoff = TimeSpan.FromSeconds(4);
 
@@ -164,7 +186,10 @@ public class BotBrain(Bot bot)
 
     /// <summary>Gliding, see <see cref="BotGlider"/>. The mover asks it for the steps of a flight.</summary>
     public BotGlider Glider => _glider;
-    private readonly List<(Skills.Templates.SkillTemplate Template, BotSkillUse Use, int Priority, int RecastSeconds)> _kit = [];
+    private readonly List<BotKitSkill> _kit = [];
+
+    /// <summary>A learned skill and how the bot uses it</summary>
+    private readonly record struct BotKitSkill(Skills.Templates.SkillTemplate Template, BotSkillUse Use, int Priority, int RecastSeconds, BotHealKind Heal);
     private int _kitSkillCount = -1;
     private Unit _target;
     private DateTime _nextScan;
@@ -253,7 +278,7 @@ public class BotBrain(Bot bot)
             if (_target != null)
                 return "fighting";
             if (_flee.IsFleeing)
-                return "fleeing";
+                return _flee.IsFallingBack ? "going to the healer" : "fleeing";
             if (_outing.IsBusy && Grind)
                 return _outing.Status;
             if (_gatherer.IsBusy)
@@ -331,6 +356,7 @@ public class BotBrain(Bot bot)
         _resting = false;
         _skillsLearnedAtLevel = -1;
         _kitSkillCount = -1;
+        _patient = null;
         _buffReadyAt.Clear();
         _home = null;
         _lieLowUntil = default;
@@ -606,7 +632,7 @@ public class BotBrain(Bot bot)
 
             // Running from a lost fight comes before everything else
             Step("flee");
-            if (!isInside && _flee.TryFlee(character, now, _target, _home))
+            if (_flee.TryFlee(character, now, _target, _home, isInside))
             {
                 if (_target != null)
                 {
@@ -615,6 +641,12 @@ public class BotBrain(Bot bot)
                 }
 
                 _gatherer.Reset();
+                if (_flee.IsFallingBack)
+                {
+                    _consumables.Update(character, now, true);
+                    CareForParty(character, now);
+                }
+
                 UpdateSprint(character, now);
                 return;
             }
@@ -677,8 +709,7 @@ public class BotBrain(Bot bot)
                 if (bot.Party.IsTogether(now))
                 {
                     Step("party care");
-                    UseSkill(character, new SkillCasterUnit(character.ObjId), null, SkillObject.GetByType(SkillObjectType.None),
-                        float.MaxValue, 0f, now);
+                    CareForParty(character, now);
                 }
 
                 // A bot that is eating or walking up to a merchant does nothing else meanwhile
@@ -707,6 +738,17 @@ public class BotBrain(Bot bot)
             _glider.Update(character, now, !isInside && _target == null && !_resting && !_gatherer.IsBusy && !character.IsInDuel && !character.IsInBattle && !character.IsRiding && !_packRunner.IsBusy && !_passenger.IsBusy);
         }
     }
+
+    /// <summary>
+    /// Uses the skills that help the party while there is nothing to fight
+    /// </summary>
+    private void CareForParty(Character character, DateTime now)
+    {
+        UseSkill(character, new SkillCasterUnit(character.ObjId), null, SkillObject.GetByType(SkillObjectType.None), float.MaxValue, 0f, now);
+    }
+
+    /// <summary>True while a hurt bot is with its healer or on the way there, its leader waits for it</summary>
+    public bool IsFallingBack => _flee.IsFallingBack;
 
     /// <summary>
     /// A bot on a deck, a bench or up in the tower of a dock does nothing else until it is back on the ground
@@ -1249,12 +1291,17 @@ public class BotBrain(Bot bot)
     }
 
     /// <summary>
-    /// Spends free skill points after a level up, on the skills of the bot's skill trees in the order they unlock
+    /// Spends skill points after a level up, the skills of the bot's role first, see <see cref="BotBuildRules.Plan"/>.
+    /// Points that went into something else before are taken back.
     /// </summary>
     private void LearnSkills(Character character)
     {
         if (!Config.LearnSkills)
             return;
+
+        // Not in the middle of an outing, the others count on what the bot is
+        if (BotBuilds.IsDue(character) && !bot.Party.IsTogether(DateTime.UtcNow) && !_outing.IsBusy && BotBuilds.Align(character, character.Level) > 0)
+            _skillsLearnedAtLevel = -1;
 
         AbilityType[] trees = [character.Ability1, character.Ability2, character.Ability3];
 
@@ -1275,26 +1322,53 @@ public class BotBrain(Bot bot)
             .GroupBy(t => t.AbilityId)
             .ToDictionary(g => g.Key, g => g.OrderBy(t => t.AbilityLevel).ThenBy(t => t.Id).ToList());
 
-        foreach (var tree in trees)
+        var known = BotBuilds.TreesOf(character);
+        var role = bot.Party.Role(character);
+        var lessons = new List<BotLesson>(BotBuilds.Passives.Where(passive => known.Contains(passive.Tree)));
+        foreach (var tree in known)
         {
-            if (tree == AbilityType.None || !s_learnableSkills.TryGetValue(tree, out var skills))
-                continue;
-
-            var treeLevel = character.GetAbLevel(tree);
-            foreach (var template in skills)
-            {
-                if (template.AbilityLevel > treeLevel)
-                    break;
-                if (character.Skills.Skills.ContainsKey(template.Id))
-                    continue;
-
-                // The handler checks the skill points itself and does nothing when there are not enough left
-                var before = character.Skills.Skills.Count;
-                bot.Send<CSLearnSkillPacket>(stream => stream.Write(template.Id));
-                if (character.Skills.Skills.Count > before)
-                    Logger.Info($"Bot {bot.Name} learned skill {template.Id}");
-            }
+            if (s_learnableSkills.TryGetValue(tree, out var skills))
+                lessons.AddRange(skills.Select(template => new BotLesson(template.Id, tree, false, template.AbilityLevel, IsWorthLearning(template, role))));
         }
+
+        var learned = character.Skills;
+        var others = learned.Skills.Values.Where(skill => skill.Template != null && !known.Contains(skill.Template.AbilityId)).Sum(skill => skill.Template.SkillPoints);
+        var points = ExperienceManager.Instance.GetSkillPointsForLevel(character.Level) - others;
+        var plan = BotBuildRules.Plan(role, known, lessons, known.ToDictionary(tree => tree, tree => (int)character.GetAbLevel(tree)), points);
+        var missing = plan.Where(lesson => !(lesson.Passive ? learned.PassiveBuffs.ContainsKey(lesson.Id) : learned.Skills.ContainsKey(lesson.Id))).ToList();
+        if (missing.Count == 0)
+            return;
+
+        var spent = learned.Skills.Values.Where(skill => skill.Template != null && known.Contains(skill.Template.AbilityId)).Sum(skill => skill.Template.SkillPoints)
+            + learned.PassiveBuffs.Count;
+        if (missing.Count > points - spent)
+        {
+            // The points are in other things. A player would pay a trainer to get them back.
+            foreach (var tree in known)
+                learned.Reset(tree);
+            missing = plan;
+            BotBuilds.CountRelearned();
+        }
+
+        // The handlers check the skill points themselves and do nothing when there are not enough left
+        foreach (var lesson in missing)
+        {
+            if (lesson.Passive)
+                bot.Send<CSLearnBuffPacket>(stream => stream.Write(lesson.Id));
+            else
+                bot.Send<CSLearnSkillPacket>(stream => stream.Write(lesson.Id));
+        }
+
+        _kitSkillCount = -1;
+        _flee.ForgetKit();
+        Logger.Info($"Bot {bot.Name} learned {missing.Count(lesson => !lesson.Passive)} skills and {missing.Count(lesson => lesson.Passive)} passives as a {BotBuildRules.NameOf(role)}");
+    }
+
+    /// <summary>Whether the bot would ever cast a skill</summary>
+    private static bool IsWorthLearning(Skills.Templates.SkillTemplate template, BotRole role)
+    {
+        // Only a tank taunts, but a taunt that does damage is an attack for a bot on its own
+        return KitSkills(template).Exists(skill => skill.Use != BotSkillUse.Taunt || role == BotRole.Tank || CanAim(template, BotSkillUse.Attack));
     }
 
     private void Fight(Character character, Unit target, DateTime now)
@@ -1303,8 +1377,8 @@ public class BotBrain(Bot bot)
         ScanCrowd(character, target, now);
         var dodging = Dodge(character, target, now);
         var holding = !dodging && Pull(character, target, attackRange, now);
-        if (!dodging && !holding && !_flee.TryKite(character, target, now))
-            bot.Mover.Chase(target, _flee.FightRange(character, attackRange));
+        if (!dodging && !holding && !_flee.TryKite(character, target, now) && !GoToPatient(character, now))
+            bot.Mover.Chase(target, _flee.FightRange(character, attackRange, now, NeedsToCloseIn(character, target, now)));
 
         var distance = character.GetDistanceTo(target);
         var caster = new SkillCasterUnit(character.ObjId);
@@ -1331,6 +1405,48 @@ public class BotBrain(Bot bot)
         }
 
         UseSkill(character, caster, castTarget, skillObject, distance, attackRange, now);
+    }
+
+    /// <summary>
+    /// Whether a bot that fights from a distance has to come closer, because none of its skills could be cast from there for a while
+    /// </summary>
+    private bool NeedsToCloseIn(Character character, Unit target, DateTime now)
+    {
+        if (character.SkillTask != null || character.GetDistanceTo(target) > BotFlee.MaxKiteRange)
+            _lastCastAt = now;
+        else if (now - _lastCastAt > s_closeInAfter)
+        {
+            _closeInUntil = now + s_closeInFor;
+            _lastCastAt = now;
+        }
+
+        return now < _closeInUntil;
+    }
+
+    /// <summary>
+    /// Has a healer walk after somebody in its party who is hurt and out of its reach
+    /// </summary>
+    /// <returns>True while it is on its way</returns>
+    private bool GoToPatient(Character character, DateTime now)
+    {
+        if (!bot.Party.IsTogether(now) || bot.Party.Role(character) != BotRole.Healer)
+            return false;
+
+        if (now >= _nextPatientLook)
+        {
+            _nextPatientLook = now + s_scanInterval;
+            _patient = null;
+            var patients = bot.Party.Patients(character, true);
+            var pick = BotBuildRules.PickHeal(BotHealKind.Direct, patients.ConvertAll(patient => patient.State), 0, Config.PartyHealBelowPercent, 60f);
+            if (pick > 0 && patients[pick].State.Distance > HealReach)
+                _patient = patients[pick].Character;
+        }
+
+        if (_patient == null || _patient.IsDead || _patient.ObjId == 0)
+            return false;
+
+        bot.Mover.Chase(_patient, HealReach - 5f);
+        return true;
     }
 
     /// <summary>
@@ -1382,7 +1498,7 @@ public class BotBrain(Bot bot)
 
         RefreshKit(character);
         var pullRange = 0f;
-        foreach (var (template, use, _, _) in _kit)
+        foreach (var (template, use, _, _, _) in _kit)
         {
             if (use == BotSkillUse.Attack && template.MaxRange > pullRange)
                 pullRange = template.MaxRange;
@@ -1431,9 +1547,16 @@ public class BotBrain(Bot bot)
         if (character.GetDistanceTo(target) >= distance)
             return false;
 
+        // Better hit once than chased by another camp. What a boss rule names is too much to take.
+        var self = character.Transform.World.Position;
+        var enemy = target.Transform.World.Position;
+        var place = BotTacticsRules.SafeDodgePoint(self, enemy, distance, BotFlee.IdleMobs(character, distance + BotFlee.DangerRadius), BotFlee.DangerRadius);
+        if (place == null && rule == null)
+            return false;
+
         _dodgeUntil = now + TimeSpan.FromMilliseconds(Math.Min(castMs + 500, 6000));
         bot.Mover.StopChase();
-        bot.Mover.Goto(BotTacticsRules.DodgePoint(character.Transform.World.Position, target.Transform.World.Position, distance));
+        bot.Mover.Goto(place ?? BotTacticsRules.DodgePoint(self, enemy, distance));
         BotTactics.CountDodge();
         return true;
     }
@@ -1481,7 +1604,7 @@ public class BotBrain(Bot bot)
     private bool UseControl(Character character, SkillCaster caster, SkillCastTarget castTarget, SkillObject skillObject,
         float distance, float attackRange, DateTime now, bool areaAllowed)
     {
-        foreach (var (template, use, _, _) in _kit)
+        foreach (var (template, use, _, _, _) in _kit)
         {
             if (use is not (BotSkillUse.Attack or BotSkillUse.AttackNear) || !BotRotations.IsInterrupt(SkillName(template.Id)))
                 continue;
@@ -1539,8 +1662,10 @@ public class BotBrain(Bot bot)
         // Without an enemy only the skills that help the party are looked at
         var fighting = castTarget != null;
         var inParty = bot.Party.IsTogether(now);
-        var savesMana = fighting && inParty && BotPartyRules.SavesMana(bot.Party.Role(character), manaPercent, Config.PartyHealerManaReserve);
+        var role = bot.Party.Role(character);
+        var savesMana = fighting && inParty && BotPartyRules.SavesMana(role, manaPercent, Config.PartyHealerManaReserve);
         var healBelow = inParty ? bot.Party.SelfHealThreshold(character, fighting) : Config.HealBelowPercent;
+        var othersBelow = BotPartyRules.HealThreshold(role, Config.PartyHealBelowPercent, fighting);
 
         // Stopping a long cast comes before the usual order of skills
         if (fighting && _target != null && Interrupt(character, caster, castTarget, skillObject, distance, attackRange, now))
@@ -1549,27 +1674,51 @@ public class BotBrain(Bot bot)
             return;
 
         // With several enemies in reach the area attacks go first, everything before the attacks keeps its place
-        IEnumerable<(Skills.Templates.SkillTemplate Template, BotSkillUse Use, int Priority, int RecastSeconds)> order = _kit;
+        IEnumerable<BotKitSkill> order = _kit;
         var preferArea = fighting && BotCombatRules.PreferArea(_nearFighting, Config.AreaMinEnemies);
         var holdArea = fighting && BotCombatRules.HoldArea(Config.AreaSpareBystanders, _nearIdle);
         if (preferArea && !holdArea)
             order = _kit.OrderBy(entry => entry.Use == BotSkillUse.AttackNear ? 1 : entry.Use == BotSkillUse.Attack ? 2 : 0);
         bool? held = null;
+        bool? holdsBack = null;
+        List<(Character Character, BotHealState State)> patients = null;
 
-        foreach (var (template, use, _, recastSeconds) in order)
+        // Between fights the long buffs are looked at now and then, with enough mana left for heals
+        var buffsParty = !fighting && manaPercent >= PartyBuffMana && now >= _nextPartyBuffAt;
+        if (buffsParty)
+            _nextPartyBuffAt = now + s_partyBuffInterval;
+
+        foreach (var (template, use, _, recastSeconds, heal) in order)
         {
-            if (!fighting && use is not (BotSkillUse.SelfHeal or BotSkillUse.Revive))
+            if (!fighting && use is not (BotSkillUse.SelfHeal or BotSkillUse.Revive) && (use != BotSkillUse.PartyBuff || !buffsParty))
                 continue;
 
             // Somebody else in the party this skill goes to, in place of the bot itself or its enemy
             Character ally = null;
             switch (use)
             {
-                case BotSkillUse.SelfHeal when !BotRotations.NeedsHeal(character.Hpp, healBelow):
-                    ally = inParty && CanAimAtOthers(template) ? bot.Party.HealTarget(character, AllyRange(template), fighting) : null;
+                case BotSkillUse.SelfHeal:
+                    patients ??= bot.Party.Patients(character, inParty);
+                    if (heal == BotHealKind.OverTime)
+                        patients = patients.ConvertAll(patient => (patient.Character, patient.State with { HasBuff = BotBuilds.HasBuffOf(patient.Character, template) }));
+                    var pick = BotBuildRules.PickHeal(heal, patients.ConvertAll(patient => patient.State), healBelow, othersBelow,
+                        heal == BotHealKind.Area ? MathF.Max(template.TargetAreaRadius, 15f) : AllyRange(template));
+                    if (pick < 0)
+                        continue;
+                    ally = pick > 0 ? patients[pick].Character : null;
+                    break;
+                case BotSkillUse.PartyBuff:
+                    if (!BotBuilds.HasBuffOf(character, template))
+                        break;
+                    ally = fighting ? null : bot.Party.Members(character).Find(member => !member.IsDead
+                        && character.GetDistanceTo(member) <= AllyRange(template) && !BotBuilds.HasBuffOf(member, template));
                     if (ally == null)
                         continue;
                     break;
+                case BotSkillUse.Defend when !BotCombatRules.NeedsDefence(role, character.Hpp, _nearFighting):
+                    continue;
+                case BotSkillUse.SelfBuff or BotSkillUse.Defend when BotBuilds.HasBuffOf(character, template):
+                    continue;
                 case BotSkillUse.Revive:
                     ally = !fighting && inParty ? bot.Party.ReviveTarget(character, AllyRange(template)) : null;
                     if (ally == null)
@@ -1580,15 +1729,19 @@ public class BotBrain(Bot bot)
                     if (held != true)
                         continue;
                     break;
-                case BotSkillUse.Attack or BotSkillUse.AttackNear when savesMana:
+                case BotSkillUse.Attack or BotSkillUse.AttackNear when savesMana || (holdsBack ??= inParty && bot.Party.HoldsBack(character, _target)) == true:
                     continue;
                 case BotSkillUse.AttackNear when holdArea:
                     BotCombatRules.CountAreaHeld();
                     continue;
+                case BotSkillUse.Taunt when !inParty && CanAim(template, BotSkillUse.Attack):
+                    // Nobody to protect, but it does damage as well
+                    if (distance > template.MaxRange)
+                        continue;
+                    break;
                 case BotSkillUse.Taunt:
-                    if (!inParty || _target == null || distance > NearAttackReach + 4f
-                        || !BotPartyRules.NeedsTaunt(Config.PartyTaunt, bot.Party.Role(character),
-                            _target.CurrentTarget?.ObjId == character.ObjId, bot.Party.IsMember(character, _target.CurrentTarget)))
+                    if (!inParty || _target == null || distance > MathF.Max(template.MaxRange, template.TargetAreaRadius)
+                        || !bot.Party.NeedsTaunt(character, _target))
                         continue;
                     break;
             }
@@ -1630,7 +1783,7 @@ public class BotBrain(Bot bot)
                     BotParty.CountHeal();
                 else if (use == BotSkillUse.Revive)
                     BotParty.CountRevive();
-                else if (use == BotSkillUse.Taunt)
+                else if (use == BotSkillUse.Taunt && inParty)
                     BotParty.CountTaunt();
                 else if (use == BotSkillUse.BreakFree)
                     BotCombatRules.CountBreakFree();
@@ -1640,10 +1793,13 @@ public class BotBrain(Bot bot)
                 // A buff without a cooldown of its own would otherwise be cast again and again
                 if (use == BotSkillUse.SelfBuff)
                     _buffReadyAt[template.Id] = now + TimeSpan.FromSeconds(recastSeconds);
+                if (onEnemy)
+                    _lastCastAt = now;
                 return;
             }
 
-            _skillBackoffUntil[template.Id] = now + s_skillBackoff;
+            // A buff somebody cannot get would be tried on them for ever
+            _skillBackoffUntil[template.Id] = now + (use == BotSkillUse.PartyBuff ? s_gearBackoff : s_skillBackoff);
         }
     }
 
@@ -1677,58 +1833,8 @@ public class BotBrain(Bot bot)
 
         foreach (var skill in learned.Values.ToList())
         {
-            var template = skill.Template;
-
-            if (template == null || template.Id <= 4)
-                continue;
-
-            // A toggle has to be switched off again and a channel means standing still for its whole length.
-            // Both are only used when the table lists the skill, so the bot knows what it is for.
-            var isToggle = template.ToggleBuffId != 0;
-            var isChannel = template.ChannelingTime != 0;
-            if ((isToggle && !Config.UseToggles) || (isChannel && !Config.UseChannels))
-                continue;
-
-            if (Config.UseRotations && BotRotations.TryFind(SkillName(template.Id), out var rule))
-            {
-                var use = BotRotations.EffectiveUse(rule.Use, isToggle);
-                if (use == BotSkillUse.Avoid)
-                    continue;
-
-                if (use == BotSkillUse.Toggle)
-                {
-                    if (CanAim(template, BotSkillUse.SelfBuff))
-                        _kit.Add((template, use, rule.Priority, 0));
-                    continue;
-                }
-
-                // Taunts and revives are aimed when they are cast, at whoever needs them then
-                if (use is BotSkillUse.Taunt or BotSkillUse.Revive or BotSkillUse.BreakFree)
-                {
-                    _kit.Add((template, use, rule.Priority, rule.RecastSeconds));
-                    continue;
-                }
-
-                // The table says what a skill is for, the game data says how it is aimed. When the two disagree
-                // about an attack the data wins, and a skill that cannot be aimed either way is left out.
-                if (!CanAim(template, use))
-                {
-                    use = use switch
-                    {
-                        BotSkillUse.Attack => BotSkillUse.AttackNear,
-                        BotSkillUse.AttackNear => BotSkillUse.Attack,
-                        _ => BotSkillUse.Avoid
-                    };
-                    if (use == BotSkillUse.Avoid || !CanAim(template, use))
-                        continue;
-                }
-
-                _kit.Add((template, use, rule.Priority, rule.RecastSeconds));
-            }
-            else if (IsSimpleAttackSkill(template))
-            {
-                _kit.Add((template, BotSkillUse.Attack, BotRotations.UnlistedPriority, 0));
-            }
+            if (skill.Template != null)
+                _kit.AddRange(KitSkills(skill.Template));
         }
 
         CanRevive = _kit.Exists(entry => entry.Use == BotSkillUse.Revive);
@@ -1742,6 +1848,58 @@ public class BotBrain(Bot bot)
             var byPriority = a.Priority.CompareTo(b.Priority);
             return byPriority != 0 ? byPriority : a.Template.Id.CompareTo(b.Template.Id);
         });
+    }
+
+    /// <summary>
+    /// How bots use a skill, nothing for one they leave alone
+    /// </summary>
+    private static List<BotKitSkill> KitSkills(Skills.Templates.SkillTemplate template)
+    {
+        if (template.Id <= 4)
+            return [];
+
+        // A toggle has to be switched off again and a channel means standing still for its whole length.
+        // Both are only used when the table lists the skill, so the bot knows what it is for.
+        var isToggle = template.ToggleBuffId != 0;
+        if ((isToggle && !Config.UseToggles) || (template.ChannelingTime != 0 && !Config.UseChannels))
+            return [];
+
+        if (!Config.UseRotations || !BotRotations.TryFind(SkillName(template.Id), out var rule))
+            return IsSimpleAttackSkill(template) ? [new BotKitSkill(template, BotSkillUse.Attack, BotRotations.UnlistedPriority, 0, BotHealKind.Direct)] : [];
+
+        var use = BotRotations.EffectiveUse(rule.Use, isToggle);
+        switch (use)
+        {
+            case BotSkillUse.Avoid:
+                return [];
+            case BotSkillUse.Toggle:
+                return CanAim(template, BotSkillUse.SelfBuff) ? [new BotKitSkill(template, use, rule.Priority, 0, rule.Heal)] : [];
+            // Taunts and revives are aimed when they are cast, at whoever needs them then
+            case BotSkillUse.Taunt or BotSkillUse.Revive or BotSkillUse.BreakFree:
+                return [new BotKitSkill(template, use, rule.Priority, rule.RecastSeconds, rule.Heal)];
+        }
+
+        // The table says what a skill is for, the game data says how it is aimed. When the two disagree
+        // about an attack the data wins, and a skill that cannot be aimed either way is left out.
+        if (!CanAim(template, use))
+        {
+            use = use switch
+            {
+                BotSkillUse.Attack => BotSkillUse.AttackNear,
+                BotSkillUse.AttackNear => BotSkillUse.Attack,
+                _ => BotSkillUse.Avoid
+            };
+            if (use == BotSkillUse.Avoid || !CanAim(template, use))
+                return [];
+        }
+
+        var heal = use == BotSkillUse.SelfHeal && rule.Heal != BotHealKind.Area && !CanAimAtOthers(template) ? BotHealKind.Own : rule.Heal;
+        var skills = new List<BotKitSkill> { new(template, use, rule.Priority, rule.RecastSeconds, heal) };
+
+        // A heal that hurts an enemy it is cast on is what a healer fights with
+        if (use == BotSkillUse.SelfHeal && CanAim(template, BotSkillUse.Attack) && template.Effects.Any(effect => effect.Template is DamageEffect))
+            skills.Add(new BotKitSkill(template, BotSkillUse.Attack, HealAsAttackPriority, 0, heal));
+        return skills;
     }
 
     /// <summary>Whether the game data lets a heal be cast on somebody other than the caster</summary>
@@ -1762,11 +1920,13 @@ public class BotBrain(Bot bot)
     {
         return use switch
         {
-            BotSkillUse.BreakFree => 0,
+            BotSkillUse.BreakFree => -1,
             BotSkillUse.Revive => 0,
             BotSkillUse.SelfHeal => 0,
             BotSkillUse.Taunt => 1,
+            BotSkillUse.Defend => 1,
             BotSkillUse.SelfBuff => 1,
+            BotSkillUse.PartyBuff => 1,
             BotSkillUse.Toggle => 2,
             _ => 3
         };
@@ -1787,7 +1947,7 @@ public class BotBrain(Bot bot)
             BotSkillUse.Attack => template.TargetSelection == SkillTargetSelection.Target
                                   && template.TargetType is SkillTargetType.Hostile or SkillTargetType.AnyUnit or SkillTargetType.Others,
             BotSkillUse.AttackNear => template.TargetSelection == SkillTargetSelection.Source || template.TargetType == SkillTargetType.Self,
-            BotSkillUse.SelfBuff or BotSkillUse.SelfHeal => template.TargetType is SkillTargetType.Self or SkillTargetType.Friendly
+            BotSkillUse.SelfBuff or BotSkillUse.PartyBuff or BotSkillUse.Defend or BotSkillUse.SelfHeal => template.TargetType is SkillTargetType.Self or SkillTargetType.Friendly
                 or SkillTargetType.Party or SkillTargetType.Raid or SkillTargetType.AnyUnit,
             _ => false
         };
@@ -2022,6 +2182,8 @@ public class BotBrain(Bot bot)
         }
 
         _targetAdds = 0;
+        _lastCastAt = DateTime.UtcNow;
+        _closeInUntil = default;
         _skillBackoffUntil.Clear();
         bot.Send<CSChangeTargetPacket>(stream => stream.WriteBc(target.ObjId));
     }
@@ -2057,7 +2219,7 @@ public class BotBrain(Bot bot)
             });
         }
 
-        foreach (var (template, use, _, _) in _kit)
+        foreach (var (template, use, _, _, _) in _kit)
         {
             if (use == BotSkillUse.Toggle && character.Buffs.CheckBuff(template.ToggleBuffId))
                 character.Buffs.RemoveBuff(template.ToggleBuffId);

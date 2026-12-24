@@ -49,12 +49,6 @@ public class BotManager : Singleton<BotManager>
     private const int BrainTickMilliseconds = 250;
 
     private readonly ConcurrentDictionary<string, Bot> _bots = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>Skill trees a made-up bot can start with: the ones that can kill things on their own</summary>
-    private static readonly AbilityType[] s_combatAbilities =
-    [
-        AbilityType.Fight, AbilityType.Illusion, AbilityType.Adamant, AbilityType.Will, AbilityType.Death,
-        AbilityType.Wild, AbilityType.Magic
-    ];
 
     private readonly ConcurrentQueue<(Bot Bot, bool Grind)> _loginQueue = new();
     private readonly object _opLock = new();
@@ -501,6 +495,8 @@ public class BotManager : Singleton<BotManager>
                 if (selected)
                 {
                     EnsureDressed(connection.ActiveChar);
+                    var newTrees = BotBuilds.IsDue(connection.ActiveChar) && BotBuilds.Align(connection.ActiveChar, connection.ActiveChar.Level) > 0;
+                    BotLeveler.ArmForRole(connection.ActiveChar, Random.Shared, newTrees);
                     BotLeveler.Arm(connection.ActiveChar, Random.Shared);
                     BotLeveler.Dress(connection.ActiveChar, Random.Shared);
                     BotGlider.GiveGlider(connection.ActiveChar);
@@ -1082,7 +1078,7 @@ public class BotManager : Singleton<BotManager>
 
             var angle = random.NextSingle() * MathF.Tau;
             var distance = 2f + random.NextSingle() * ringRadius;
-            var botAbility = ability ?? s_combatAbilities[random.Next(s_combatAbilities.Length)];
+            var botAbility = ability ?? BotBuildRules.PickMain(random.Next(100));
 
             // Same race as the reference character so the bots are on its side, but each with a face of its own
             var look = Config.VaryLooks ? BotLooks.Pick(appearanceSource.Race, null, random) : null;
@@ -1160,7 +1156,7 @@ public class BotManager : Singleton<BotManager>
             position.X += MathF.Cos(angle) * distance;
             position.Y += MathF.Sin(angle) * distance;
 
-            var botAbility = ability ?? s_combatAbilities[random.Next(s_combatAbilities.Length)];
+            var botAbility = ability ?? BotBuildRules.PickMain(random.Next(100));
             _tickWatch.At($"creating {name}");
             if (!Create(name, look, botAbility, position, out var bot, out error, true))
                 break;

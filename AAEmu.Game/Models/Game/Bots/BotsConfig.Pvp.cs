@@ -71,7 +71,12 @@
         public float FleeMaxClimb { get; set; } = 6f;
 
         /// <summary>
-        /// Bots whose attack skills are mostly ranged fight from a distance and step back from an NPC that got next to them
+        /// Bots whose attack skills are mostly ranged fight from a distance. They come closer when nothing they have can be cast from there.
+        /// </summary>
+        public bool StandBack { get; set; } = true;
+
+        /// <summary>
+        /// Bots that fight from a distance also step back from an NPC that got next to them
         /// </summary>
         public bool Kite { get; set; } = false;
 

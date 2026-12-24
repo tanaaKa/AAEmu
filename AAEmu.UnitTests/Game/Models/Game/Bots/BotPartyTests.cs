@@ -120,19 +120,21 @@ public class BotPartyTests
     }
 
     [Test]
-    public async Task PickHealTarget_SeveralHurt_PicksTheLowestInReach()
+    public async Task PickMembers_LeaderDealsDamage_BringsAHealerAndATankFirst()
     {
-        var members = new List<(int, float, bool)> { (60, 5f, false), (30, 10f, false), (10, 80f, false), (0, 3f, true) };
+        BotRole[] candidates = [BotRole.Damage, BotRole.Damage, BotRole.Tank, BotRole.Healer, BotRole.Healer];
 
-        await Assert.That(BotPartyRules.PickHealTarget(members, 65, 25f)).IsEqualTo(1);
+        await Assert.That(BotPartyRules.PickMembers(BotRole.Damage, candidates, 3)).IsEquivalentTo([3, 2, 0]);
+        await Assert.That(BotPartyRules.PickMembers(BotRole.Damage, candidates, 1)).IsEquivalentTo([3]);
     }
 
     [Test]
-    public async Task PickHealTarget_EveryoneHealthy_PicksNobody()
+    public async Task PickMembers_LeaderIsTheHealer_TakesNoSecondOneWhileOthersAreThere()
     {
-        var members = new List<(int, float, bool)> { (90, 5f, false), (70, 10f, false) };
+        BotRole[] candidates = [BotRole.Healer, BotRole.Damage, BotRole.Tank];
 
-        await Assert.That(BotPartyRules.PickHealTarget(members, 65, 25f)).IsEqualTo(-1);
+        await Assert.That(BotPartyRules.PickMembers(BotRole.Healer, candidates, 2)).IsEquivalentTo([2, 1]);
+        await Assert.That(BotPartyRules.PickMembers(BotRole.Healer, candidates, 5).Count).IsEqualTo(3);
     }
 
     [Test]
@@ -167,6 +169,27 @@ public class BotPartyTests
         await Assert.That(BotPartyRules.NeedsTaunt(true, BotRole.Tank, true, false)).IsFalse();
         await Assert.That(BotPartyRules.NeedsTaunt(true, BotRole.Damage, false, true)).IsFalse();
         await Assert.That(BotPartyRules.NeedsTaunt(false, BotRole.Tank, false, true)).IsFalse();
+    }
+
+    [Test]
+    [Arguments(BotRole.Tank, 90, false, false)]
+    [Arguments(BotRole.Tank, 20, false, true)]
+    [Arguments(BotRole.Damage, 90, true, false)]
+    [Arguments(BotRole.Healer, 90, false, true)]
+    public async Task NeedsTaunt_SecondTank_KeepsItsTauntUntilItIsNeeded(BotRole victim, int health, bool isTaunted, bool expected)
+    {
+        await Assert.That(BotPartyRules.NeedsTaunt(true, BotRole.Tank, false, true, victim, health, isTaunted)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(BotRole.Damage, 950, 1000, 50, true)]
+    [Arguments(BotRole.Damage, 800, 1000, 50, false)]
+    [Arguments(BotRole.Damage, 950, 1000, 5, false)]
+    [Arguments(BotRole.Damage, 950, 0, 50, false)]
+    [Arguments(BotRole.Healer, 950, 1000, 50, false)]
+    public async Task HoldsBack_AboutToOvertakeTheTank_Waits(BotRole role, int aggro, int tankAggro, int mobHealth, bool expected)
+    {
+        await Assert.That(BotPartyRules.HoldsBack(role, aggro, tankAggro, mobHealth)).IsEqualTo(expected);
     }
 
     [Test]

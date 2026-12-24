@@ -32,6 +32,12 @@ public enum BotSkillUse
     /// <summary>Cast on the bot itself when it is rooted, stunned, asleep or silenced</summary>
     BreakFree,
 
+    /// <summary>Cast on the bot itself once it takes a beating</summary>
+    Defend,
+
+    /// <summary>A long buff that works on others as well. Cast between fights on everybody in the party who lacks it.</summary>
+    PartyBuff,
+
     /// <summary>Never used: escapes, taunts, pulls of other players' mobs, anything that needs a place on the ground</summary>
     Avoid
 }
@@ -44,7 +50,8 @@ public enum BotSkillUse
 /// <param name="Priority">Lower is used first when several skills are ready</param>
 /// <param name="RecastSeconds">For a self buff: shortest time before it is cast again. Buffs that last half an hour
 /// have a cooldown of a few seconds, so the cooldown cannot be what decides.</param>
-public readonly record struct BotSkillRule(string Name, BotSkillUse Use, int Priority = 50, int RecastSeconds = 25);
+/// <param name="Heal">For a heal, whom it is for</param>
+public readonly record struct BotSkillRule(string Name, BotSkillUse Use, int Priority = 50, int RecastSeconds = 25, BotHealKind Heal = BotHealKind.Direct);
 
 /// <summary>
 /// Which skills a bot uses and in what order, per skill tree. The game data says what a skill costs and whom it can
@@ -78,9 +85,9 @@ public static class BotRotations
         new("Bondbreaker", BotSkillUse.BreakFree),
 
         // Witchcraft: control first, damage is thin
-                new("Focal Concussion", BotSkillUse.Attack, 22),
+        new("Focal Concussion", BotSkillUse.Attack, 22),
         new("Enervate", BotSkillUse.Attack, 30),
-                new("Courageous Action", BotSkillUse.SelfBuff),
+        new("Courageous Action", BotSkillUse.SelfBuff),
         // Earthen Grip breaks on the first hit, the two fears send a mob running into its neighbours
         new("Earthen Grip", BotSkillUse.Avoid),
         new("Banshee Wail", BotSkillUse.Avoid),
@@ -96,11 +103,12 @@ public static class BotRotations
         new("Bull Rush", BotSkillUse.Attack, 12),
         new("Shield Slam", BotSkillUse.Attack, 20),
         new("Ollo's Hammer", BotSkillUse.Attack, 30),
-        new("Boastful Roar", BotSkillUse.Attack, 40),
+        // Both taunts. Somebody who is not the tank of a party leaves them alone.
+        new("Boastful Roar", BotSkillUse.Taunt, 40),
         new("Refreshment", BotSkillUse.SelfBuff, RecastSeconds: 1500),
-        new("Toughen", BotSkillUse.SelfBuff),
-        new("Redoubt", BotSkillUse.SelfBuff),
-        new("Revitalizing Cheer", BotSkillUse.SelfHeal),
+        new("Toughen", BotSkillUse.SelfBuff, RecastSeconds: 1500),
+        new("Redoubt", BotSkillUse.Defend),
+        new("Revitalizing Cheer", BotSkillUse.SelfHeal, Heal: BotHealKind.Own),
         new("Mocking Howl", BotSkillUse.Taunt),
         new("Imprison", BotSkillUse.Avoid),
         new("Invincibility", BotSkillUse.Avoid),
@@ -109,8 +117,8 @@ public static class BotRotations
         // Auramancy: mostly protection
         new("Vicious Implosion", BotSkillUse.AttackNear, 35),
         new("Thwart", BotSkillUse.SelfBuff),
-        new("Conversion Shield", BotSkillUse.SelfBuff),
-        new("Health Lift", BotSkillUse.SelfBuff, RecastSeconds: 1500),
+        new("Conversion Shield", BotSkillUse.Defend),
+        new("Health Lift", BotSkillUse.PartyBuff),
         new("Protective Wings", BotSkillUse.Avoid),
         new("Spell Shield", BotSkillUse.Avoid),
         new("Leech", BotSkillUse.Avoid),
@@ -125,12 +133,13 @@ public static class BotRotations
         new("Stillness", BotSkillUse.AttackNear, 20),
         new("Crippling Mire", BotSkillUse.Attack, 25),
         new("Hell Spear", BotSkillUse.AttackNear, 28),
-                new("Mana Force", BotSkillUse.AttackNear, 40),
+        new("Mana Force", BotSkillUse.AttackNear, 40),
         new("Summon Crows", BotSkillUse.AttackNear, 38),
         new("Absorb Lifeforce", BotSkillUse.Attack, 45),
         new("Mana Stars", BotSkillUse.Attack, 60),
-        new("Urgency", BotSkillUse.SelfBuff),
-        new("Retribution", BotSkillUse.SelfBuff),
+        // Five seconds of casting in the middle of a fight
+        new("Urgency", BotSkillUse.Avoid),
+        new("Retribution", BotSkillUse.Defend),
         new("Telekinesis", BotSkillUse.Avoid),
         new("Summon Wraith", BotSkillUse.Avoid),
         new("Death's Vengeance", BotSkillUse.Avoid),
@@ -143,10 +152,10 @@ public static class BotRotations
         new("Charged Bolt", BotSkillUse.Attack, 30),
         new("Piercing Shot", BotSkillUse.Attack, 35),
         new("Endless Arrows", BotSkillUse.Attack, 60),
-        new("Double Recurve", BotSkillUse.SelfBuff),
+        new("Double Recurve", BotSkillUse.SelfBuff, RecastSeconds: 1500),
         new("Deadeye", BotSkillUse.SelfBuff),
         new("Intensity", BotSkillUse.SelfBuff),
-                new("Float", BotSkillUse.Avoid),
+        new("Float", BotSkillUse.Avoid),
         new("Missile Rain", BotSkillUse.Avoid),
 
         // Sorcery: freeze, burst, then the filler bolt
@@ -182,25 +191,28 @@ public static class BotRotations
         new("Critical Discord", BotSkillUse.Attack, 30),
         new("Dissonant Waves", BotSkillUse.AttackNear, 40),
         new("Dissonance", BotSkillUse.Attack, 40),
-        new("Hummingbird Ditty", BotSkillUse.SelfBuff, RecastSeconds: 1500),
+        new("Dissonant", BotSkillUse.Attack, 40),
+        new("Hummingbird Ditty", BotSkillUse.PartyBuff),
         new("Bulwark Ballad", BotSkillUse.SelfBuff),
         new("Bloody Chantey", BotSkillUse.SelfBuff),
-        new("Quickstep", BotSkillUse.SelfBuff),
-        new("Healing Hymn", BotSkillUse.SelfHeal),
-        new("Rhythmic Renewal", BotSkillUse.SelfHeal),
-        new("Ode to Recovery", BotSkillUse.SelfHeal),
+        // Only makes the party run faster and keeps the better songs from being played
+        new("Quickstep", BotSkillUse.Avoid),
+        new("Healing Hymn", BotSkillUse.SelfHeal, 15),
+        new("Rhythmic Renewal", BotSkillUse.SelfHeal, 40, Heal: BotHealKind.Area),
+        new("Ode to Recovery", BotSkillUse.SelfHeal, 45, Heal: BotHealKind.Area),
         new("Alarm Call", BotSkillUse.Avoid),
         new("Grief's Cadence", BotSkillUse.Avoid),
 
-        // Vitalism: the bot heals itself, its two attacks fill the gaps
-        new("Antithesis", BotSkillUse.SelfHeal, 10),
-        new("Mend", BotSkillUse.SelfHeal, 20),
-        new("Fervent Healing", BotSkillUse.SelfHeal, 25),
-        new("Resurgence", BotSkillUse.SelfHeal, 30),
-        new("Renewal", BotSkillUse.SelfBuff, RecastSeconds: 120),
+        // Vitalism helps first whoever is about to die, then a group that is hurt, then a heal over time and the plain heal.
+        // Antithesis hurts an enemy it is cast on, which is how a healer fights when nobody needs it.
+        new("Fervent Healing", BotSkillUse.SelfHeal, 5, Heal: BotHealKind.Emergency),
+        new("Mend", BotSkillUse.SelfHeal, 8, Heal: BotHealKind.Area),
+        new("Resurgence", BotSkillUse.SelfHeal, 10, Heal: BotHealKind.OverTime),
+        new("Antithesis", BotSkillUse.SelfHeal, 20),
+        new("Renewal", BotSkillUse.SelfHeal, 30, Heal: BotHealKind.OverTime),
         new("Holy Bolt", BotSkillUse.Attack, 30),
         new("Skewer", BotSkillUse.Attack, 35),
-        new("Aranzeb's Boon", BotSkillUse.SelfBuff, RecastSeconds: 1500),
+        new("Aranzeb's Boon", BotSkillUse.PartyBuff),
         // On an enemy Mirror Light only slows, it does no damage
         new("Mirror Light", BotSkillUse.Avoid),
         new("Revive", BotSkillUse.Revive),
@@ -236,9 +248,6 @@ public static class BotRotations
     }
 
     /// <summary>
-    /// True when a self heal is worth casting
-    /// </summary>
-    /// <summary>
     /// How a listed skill is really used, given what the game data says about it. A toggle is kept on and not recast,
     /// whatever kind of buff the table calls it. Attacks that toggle are left out, the bot cannot aim something it holds.
     /// </summary>
@@ -247,7 +256,7 @@ public static class BotRotations
         if (!isToggle || listed == BotSkillUse.Avoid)
             return listed;
 
-        return listed is BotSkillUse.SelfBuff or BotSkillUse.SelfHeal or BotSkillUse.Toggle ? BotSkillUse.Toggle : BotSkillUse.Avoid;
+        return listed is BotSkillUse.SelfBuff or BotSkillUse.PartyBuff or BotSkillUse.Defend or BotSkillUse.SelfHeal or BotSkillUse.Toggle ? BotSkillUse.Toggle : BotSkillUse.Avoid;
     }
 
     /// <summary>
@@ -259,11 +268,6 @@ public static class BotRotations
             return false;
 
         return isOn ? manaPercent >= stopManaPercent : manaPercent >= startManaPercent;
-    }
-
-    public static bool NeedsHeal(int healthPercent, int healBelowPercent)
-    {
-        return healthPercent < healBelowPercent;
     }
 
     /// <summary>

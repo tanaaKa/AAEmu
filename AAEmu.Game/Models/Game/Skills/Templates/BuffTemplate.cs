@@ -4,6 +4,7 @@ using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Packets;
 using AAEmu.Game.Core.Packets.G2C;
 using AAEmu.Game.Models.Game.Char;
+using AAEmu.Game.Models.Game.NPChar;
 using AAEmu.Game.Models.Game.Skills.Buffs;
 using AAEmu.Game.Models.Game.Skills.Effects;
 using AAEmu.Game.Models.Game.Skills.Utils;
@@ -226,6 +227,8 @@ public class BuffTemplate
     public void Start(BaseUnit caster, BaseUnit owner, Buff buff)
     {
         RemoveBonuses(owner, buff);
+        if (Taunt && owner is Npc npc && caster is Unit taunter)
+            npc.TauntedBy(taunter, buff);
 
         foreach (var template in Bonuses)
         {

@@ -121,23 +121,17 @@ public static class BotPartyRules
     }
 
     /// <summary>
-    /// Picks the living member in reach with the least health, when that is below the threshold
+    /// Picks who joins the leader of a small party. A tank and a healer come first when the party has none yet,
+    /// the other places go to whoever is nearest.
     /// </summary>
-    /// <returns>Index into <paramref name="members"/>, or -1 when nobody needs a heal</returns>
-    public static int PickHealTarget(IReadOnlyList<(int HealthPercent, float Distance, bool Dead)> members, int belowPercent, float range)
+    /// <param name="candidates">The bots that could join, the nearest first</param>
+    /// <returns>Indexes into <paramref name="candidates"/></returns>
+    public static List<int> PickMembers(BotRole leader, IReadOnlyList<BotRole> candidates, int count)
     {
-        var best = -1;
-        var bestHealth = belowPercent;
-        for (var i = 0; i < members.Count; i++)
-        {
-            var (health, distance, dead) = members[i];
-            if (dead || distance > range || health >= bestHealth)
-                continue;
-            best = i;
-            bestHealth = health;
-        }
-
-        return best;
+        var all = Enumerable.Range(0, candidates.Count).ToList();
+        var healer = leader == BotRole.Healer ? [] : all.Where(index => candidates[index] == BotRole.Healer).Take(1);
+        var tank = leader == BotRole.Tank ? [] : all.Where(index => candidates[index] == BotRole.Tank).Take(1);
+        return healer.Concat(tank).Concat(all.Where(index => candidates[index] == BotRole.Damage)).Concat(all).Distinct().Take(count).ToList();
     }
 
     /// <summary>With a tank in the party the others do not open on a mob that nobody is fighting yet</summary>
@@ -146,10 +140,32 @@ public static class BotPartyRules
         return enabled && role != BotRole.Tank && tankInParty && !mobFighting;
     }
 
-    /// <summary>A tank taunts a mob that is on somebody else in its party</summary>
-    public static bool NeedsTaunt(bool enabled, BotRole role, bool mobOnSelf, bool mobOnPartyMember)
+    /// <summary>Below this health in percent another tank takes over</summary>
+    public const int RelieveTankHealth = 35;
+
+    /// <summary>
+    /// A tank taunts a mob that is on somebody else in its party. It leaves the mob to another tank that is well,
+    /// and to one whose taunt still works, so that somebody always has a taunt ready.
+    /// </summary>
+    /// <param name="victim">Role of whoever the mob is on</param>
+    /// <param name="victimHealth">Health in percent of whoever the mob is on</param>
+    /// <param name="isTaunted">Somebody else's taunt holds the mob right now</param>
+    public static bool NeedsTaunt(bool enabled, BotRole role, bool mobOnSelf, bool mobOnPartyMember, BotRole victim = BotRole.Damage, int victimHealth = 100,
+        bool isTaunted = false)
     {
-        return enabled && role == BotRole.Tank && !mobOnSelf && mobOnPartyMember;
+        return enabled && role == BotRole.Tank && !mobOnSelf && mobOnPartyMember && !isTaunted
+            && (victim != BotRole.Tank || victimHealth < RelieveTankHealth);
+    }
+
+    /// <summary>
+    /// Whether a damage dealer waits with its next attack, because the mob would turn from the tank to it
+    /// </summary>
+    /// <param name="aggro">Its own aggro on the mob</param>
+    /// <param name="tankAggro">The highest aggro of a tank in its party, 0 when no tank fights the mob</param>
+    /// <param name="mobHealth">Health in percent, a mob that is nearly dead is finished off</param>
+    public static bool HoldsBack(BotRole role, int aggro, int tankAggro, int mobHealth)
+    {
+        return role == BotRole.Damage && tankAggro > 0 && mobHealth > 10 && aggro > tankAggro * 0.9f;
     }
 
     /// <summary>
@@ -206,6 +222,10 @@ public class BotParty(Bot bot)
     private static int s_taunts;
     private static int s_tankPickups;
     private static int s_waits;
+    private static int s_heldBack;
+
+    /// <summary>A mob with this many times the health of a bot is worth holding back for</summary>
+    private const int LongFight = 5;
 
     private DateTime _nextLook;
     private BotRole? _roleOverride;
@@ -217,7 +237,7 @@ public class BotParty(Bot bot)
     /// <summary>For /bot info</summary>
     public static string Diagnostics =>
         $"{s_heals} heals on others, {s_revives} revives, {s_revived} times revived, {s_taunts} taunts, {s_tankPickups} mobs taken off a party member, " +
-        $"{s_waits} times waited for the tank. {BotGroups.Diagnostics}";
+        $"{s_waits} times waited for the tank, {s_heldBack} times held back so that the tank keeps a mob. {BotGroups.Diagnostics}";
 
     public static void CountHeal() => Interlocked.Increment(ref s_heals);
     public static void CountRevive() => Interlocked.Increment(ref s_revives);
@@ -268,11 +288,11 @@ public class BotParty(Bot bot)
         return result;
     }
 
-    /// <summary>What somebody in a party does for it, a player counts as damage</summary>
+    /// <summary>What somebody in a party does for it, for a player their skill trees tell</summary>
     public static BotRole RoleOf(Character member)
     {
         if (!BotManager.IsBot(member))
-            return BotRole.Damage;
+            return BotPartyRules.PickRole([member.Ability1, member.Ability2, member.Ability3]);
         return BotManager.Instance.GetBot(member.Name)?.Party.Role(member) ?? BotRole.Damage;
     }
 
@@ -285,22 +305,60 @@ public class BotParty(Bot bot)
         return Config.PartyHeal ? Math.Max(ownBelow, BotPartyRules.HealThreshold(Role(character), Config.PartyHealBelowPercent, isFighting)) : ownBelow;
     }
 
-    /// <summary>The party member that most needs a heal and is in reach of one</summary>
-    public Character HealTarget(Character character, float range, bool isFighting)
+    /// <summary>Everybody the bot could heal, itself first</summary>
+    public List<(Character Character, BotHealState State)> Patients(Character character, bool inParty)
     {
-        if (!Config.PartyHeal)
-            return null;
+        var patients = new List<(Character, BotHealState)> { (character, new BotHealState(character.Hpp, 0f, false, Role(character), false)) };
+        if (!inParty || !Config.PartyHeal)
+            return patients;
 
-        var members = Members(character);
-        if (members.Count == 0)
-            return null;
+        foreach (var member in Members(character))
+            patients.Add((member, new BotHealState(member.Hpp, character.GetDistanceTo(member), member.IsDead, RoleOf(member), false)));
+        return patients;
+    }
 
-        var states = new List<(int, float, bool)>(members.Count);
-        foreach (var member in members)
-            states.Add((member.Hpp, character.GetDistanceTo(member), member.IsDead));
+    /// <summary>
+    /// Whether a tank has to get the bot's target off somebody in the party
+    /// </summary>
+    public bool NeedsTaunt(Character character, Unit target)
+    {
+        var victim = target.CurrentTarget as Character;
+        return BotPartyRules.NeedsTaunt(Config.PartyTaunt, Role(character), victim?.ObjId == character.ObjId, IsMember(character, target.CurrentTarget),
+            victim == null ? BotRole.Damage : RoleOf(victim), victim?.Hpp ?? 100, target is Npc { Taunter: not null });
+    }
 
-        var pick = BotPartyRules.PickHealTarget(states, BotPartyRules.HealThreshold(Role(character), Config.PartyHealBelowPercent, isFighting), range);
-        return pick < 0 ? null : members[pick];
+    /// <summary>
+    /// Whether the bot lets the tank get ahead before it goes on. Only against mobs that take a while, the others are dead before it matters.
+    /// </summary>
+    public bool HoldsBack(Character character, Unit target)
+    {
+        if (!Config.PartyWatchAggro || target is not Npc npc || npc.MaxHp < character.MaxHp * LongFight || !npc.AggroTable.TryGetValue(character.ObjId, out var own))
+            return false;
+
+        var tankAggro = 0;
+        foreach (var member in Members(character))
+        {
+            if (!member.IsDead && RoleOf(member) == BotRole.Tank && npc.AggroTable.TryGetValue(member.ObjId, out var aggro))
+                tankAggro = Math.Max(tankAggro, aggro.TotalAggro);
+        }
+
+        if (!BotPartyRules.HoldsBack(Role(character), own.TotalAggro, tankAggro, npc.Hpp))
+            return false;
+
+        Interlocked.Increment(ref s_heldBack);
+        return true;
+    }
+
+    /// <summary>The nearest living healer among the others in the party</summary>
+    public Character NearestHealer(Character character)
+    {
+        return Members(character).Where(member => !member.IsDead && RoleOf(member) == BotRole.Healer).MinBy(member => character.GetDistanceTo(member));
+    }
+
+    /// <summary>True when somebody else in the party is alive and near enough to help</summary>
+    public bool HasCompany(Character character, float range)
+    {
+        return Members(character).Exists(member => !member.IsDead && character.GetDistanceTo(member) <= range);
     }
 
     /// <summary>A dead party member in reach of a revive</summary>
@@ -493,10 +551,12 @@ public static class BotGroups
                                         leader.Character.GetDistanceTo(entry.Character), Config.BotGroupRadius,
                                         (entry.Character.Faction?.MotherId ?? 0) == faction))
                     .OrderBy(entry => leader.Character.GetDistanceTo(entry.Character))
-                    .Take(size - 1)
                     .ToList();
                 if (members.Count == 0)
                     continue;
+
+                members = BotPartyRules.PickMembers(leader.Bot.Party.Role(leader.Character),
+                    members.ConvertAll(entry => entry.Bot.Party.Role(entry.Character)), size - 1).ConvertAll(index => members[index]);
 
                 Form(now, leader, members);
                 return;

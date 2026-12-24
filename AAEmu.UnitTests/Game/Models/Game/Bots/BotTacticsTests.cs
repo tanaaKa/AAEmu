@@ -90,6 +90,28 @@ public class BotTacticsTests
     }
 
     [Test]
+    public async Task SafeDodgePoint_MobStraightBehind_GoesToTheSide()
+    {
+        var self = new JVector(12f, 10f, 5f);
+        var enemy = new JVector(10f, 10f, 5f);
+        JVector[] dangers = [new JVector(26f, 10f, 5f)];
+
+        var point = BotTacticsRules.SafeDodgePoint(self, enemy, 14f, dangers, 12f);
+
+        await Assert.That(point.HasValue).IsTrue();
+        await Assert.That(BotBuildRules.LeadsToDanger(self, point.Value, dangers, 12f)).IsFalse();
+        await Assert.That(MathF.Abs(point.Value.Y - 10f)).IsGreaterThan(5f);
+    }
+
+    [Test]
+    public async Task SafeDodgePoint_NobodyElseAround_IsStraightAway()
+    {
+        var point = BotTacticsRules.SafeDodgePoint(new JVector(12f, 10f, 5f), new JVector(10f, 10f, 5f), 14f, [], 12f);
+
+        await Assert.That(MathF.Abs(point.Value.X - 24f)).IsLessThan(0.001f);
+    }
+
+    [Test]
     public async Task IsInterrupt_StunsAndSilences_AreKnownByName()
     {
         await Assert.That(BotRotations.IsInterrupt("Shield Slam")).IsTrue();
