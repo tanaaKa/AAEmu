@@ -363,10 +363,11 @@ public class ItemManager(ISkillManager skillManager, IItemIdManager itemIdManage
 
     public Item Create(uint templateId, int count, byte grade, bool generateId = true)
     {
-        var id = generateId ? Instance.GetNewId() : 0u;
         var template = GetTemplate(templateId);
         if (template == null)
             return null;
+
+        var id = generateId ? Instance.GetNewId() : 0u;
 
         Item item;
         try

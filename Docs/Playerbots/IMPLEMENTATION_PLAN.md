@@ -385,6 +385,7 @@ Faults of the emulator that were in the way and are fixed, for players too:
 
 - A big fish on the line froze after it was reeled in on uneven ground, and was pushed away instead of pulled in (`DashSkillController.cs`, `LeapSkillController.cs`). Nobody could land one.
 - A buff that ran out in the moment it was refreshed could lock up the server's buffs (`Buff.cs`). The loop of the monsters then stood still until a restart. The watchdog in `BotManager` now watches that loop as well.
+- The server ran out of item ids at about 100,000 (`IdManager.cs`), and every looted item used up a second id that was never given back (`LootingContainer.cs`).
 - A fish stand paid twice for one fish (`DoodadFuncBuyFish.cs`).
 - Monsters, portals and bosses of rifts stood around all the time. With `World.TowerDefEvents` they only come while the rift is open (`NpcSpawner.IsHeldBack`).
 - Instances that ended were not cleaned up fully (`WorldInstance.cs`, `Dungeon.cs`, `InstantGame.cs` and the managers they use).

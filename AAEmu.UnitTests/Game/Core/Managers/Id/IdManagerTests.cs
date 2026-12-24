@@ -78,6 +78,24 @@ public class IdManagerTests
         await Assert.That(ids.Count).IsEqualTo(count);
     }
 
+    [Test]
+    [MethodDataSource(nameof(IdManagerData))]
+    public async Task GetNextId_MoreThanTheFirstBlock_KeepsGivingNewIds(IIdManager manager)
+    {
+        // Arrange
+        manager.Initialize(true);
+        var first = manager.GetNextId();
+        const int Count = 250_000;
+
+        // Act
+        var last = 0u;
+        for (var i = 0; i < Count; i++)
+            last = manager.GetNextId();
+
+        // Assert
+        await Assert.That(last).IsEqualTo(first + Count);
+    }
+
     #endregion
 
     #region GetNextId(int count) Tests

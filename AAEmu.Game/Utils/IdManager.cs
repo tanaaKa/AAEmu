@@ -34,7 +34,8 @@ public class IdManager
         _objTables = objTables;
         _exclude = exclude;
         _distinct = distinct;
-        _freeIdSize = (int)(_lastId - _firstId);
+        // The range of items and others does not fit an int. It turned negative and the ids ran out at the first 100,000.
+        _freeIdSize = (int)Math.Min(_lastId - _firstId, int.MaxValue);
         PrimeFinder.Init();
     }
 
