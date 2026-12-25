@@ -566,7 +566,17 @@ public partial class WorldInstance(WorldTemplate template, uint channelId, bool 
     }
 
     /// <summary>
-    /// Adds a GameObject to the list of existing objects on the server
+    /// Takes an object out of a list, but only that object. Its id may already belong to another one,
+    /// which would vanish from the world with everything it does refused from then on.
+    /// </summary>
+    private static bool TakeOut<T>(ConcurrentDictionary<uint, T> objects, uint objId, T obj) where T : class
+    {
+        return objects.TryRemove(new KeyValuePair<uint, T>(objId, obj));
+    }
+
+    /// <summary>
+    /// Adds a GameObject to the list of existing objects on the server.
+    /// The newest object with an id is the one that counts.
     /// </summary>
     /// <param name="obj"></param>
     public void AddObject(GameObject obj)
@@ -574,31 +584,31 @@ public partial class WorldInstance(WorldTemplate template, uint channelId, bool 
         if (obj == null)
             return;
 
-        _objects.TryAdd(obj.ObjId, obj);
+        _objects[obj.ObjId] = obj;
 
         if (obj is BaseUnit baseUnit)
-            _baseUnits.TryAdd(baseUnit.ObjId, baseUnit);
+            _baseUnits[baseUnit.ObjId] = baseUnit;
         if (obj is Unit unit)
-            _units.TryAdd(unit.ObjId, unit);
+            _units[unit.ObjId] = unit;
         if (obj is Doodad doodad)
-            _doodads.TryAdd(doodad.ObjId, doodad);
+            _doodads[doodad.ObjId] = doodad;
         if (obj is Npc npc)
-            _npcs.TryAdd(npc.ObjId, npc);
+            _npcs[npc.ObjId] = npc;
         if (obj is Character character)
         {
             // Add to server, should already be added at this point, but add it again anyway
             WorldManager.Instance.TryAddCharacter(character);
             // Add to instance
-            _characters.TryAdd(character.ObjId, character);
+            _characters[character.ObjId] = character;
         }
         if (obj is Transfer transfer)
-            _transfers.TryAdd(transfer.ObjId, transfer);
+            _transfers[transfer.ObjId] = transfer;
         if (obj is Gimmick gimmick)
-            _gimmicks.TryAdd(gimmick.ObjId, gimmick);
+            _gimmicks[gimmick.ObjId] = gimmick;
         if (obj is Slave slave)
-            _slaves.TryAdd(slave.ObjId, slave);
+            _slaves[slave.ObjId] = slave;
         if (obj is Units.Mate mate)
-            _mates.TryAdd(mate.ObjId, mate);
+            _mates[mate.ObjId] = mate;
     }
 
     /// <summary>
@@ -613,30 +623,30 @@ public partial class WorldInstance(WorldTemplate template, uint channelId, bool 
 
         var res = false;
 
-        res |= _objects.TryRemove(obj.ObjId, out _);
-        if (obj is BaseUnit)
-            res |= _baseUnits.TryRemove(obj.ObjId, out _);
-        if (obj is Unit)
-            res |= _units.TryRemove(obj.ObjId, out _);
-        if (obj is Doodad)
-            res |= _doodads.TryRemove(obj.ObjId, out _);
-        if (obj is Npc)
-            res |= _npcs.TryRemove(obj.ObjId, out _);
-        if (obj is Character)
+        res |= TakeOut(_objects, obj.ObjId, obj);
+        if (obj is BaseUnit baseUnit)
+            res |= TakeOut(_baseUnits, baseUnit.ObjId, baseUnit);
+        if (obj is Unit unit)
+            res |= TakeOut(_units, unit.ObjId, unit);
+        if (obj is Doodad doodad)
+            res |= TakeOut(_doodads, doodad.ObjId, doodad);
+        if (obj is Npc npc)
+            res |= TakeOut(_npcs, npc.ObjId, npc);
+        if (obj is Character character)
         {
             // Server
             // WorldManager.Instance.TryRemoveCharacter(obj.ObjId);
             // Instance
-            res |= _characters.TryRemove(obj.ObjId, out _);
+            res |= TakeOut(_characters, character.ObjId, character);
         }
-        if (obj is Transfer)
-            res |= _transfers.TryRemove(obj.ObjId, out _);
-        if (obj is Gimmick)
-            res |= _gimmicks.TryRemove(obj.ObjId, out _);
-        if (obj is Slave)
-            res |= _slaves.TryRemove(obj.ObjId, out _);
+        if (obj is Transfer transfer)
+            res |= TakeOut(_transfers, transfer.ObjId, transfer);
+        if (obj is Gimmick gimmick)
+            res |= TakeOut(_gimmicks, gimmick.ObjId, gimmick);
+        if (obj is Slave slave)
+            res |= TakeOut(_slaves, slave.ObjId, slave);
         if (obj is Units.Mate mate)
-            res |= _mates.TryRemove(mate.ObjId, out _);
+            res |= TakeOut(_mates, mate.ObjId, mate);
 
         return res;
     }

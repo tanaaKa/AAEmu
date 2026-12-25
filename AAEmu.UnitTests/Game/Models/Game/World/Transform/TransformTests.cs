@@ -58,4 +58,31 @@ public class TransformTests
         await Assert.That(wsp.Equals(new Vector3(1f, 2f, 3f))).IsTrue();
         await Assert.That(wsp.Equals(new JVector(1f, 2f, 4f))).IsFalse();
     }
+
+    [Test]
+    public async Task World_ParentChangesOnAnotherThread_NeverLeavesItsPlace()
+    {
+        // Arrange a rider that gets on and off a mount next to it which looks the other way
+        using var mount = new GameTransform(null, null, 12000f, 21000f, 100f, 0f, 0f, 170f.DegToRad());
+        using var rider = new GameTransform(null, null, 12001f, 21000f, 100f);
+        var farthest = 0f;
+        using var stop = new CancellationTokenSource();
+        var reader = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                var at = rider.World.Position;
+                farthest = MathF.Max(farthest, MathF.Max(MathF.Abs(at.X - 12001f), MathF.Abs(at.Y - 21000f)));
+            }
+        });
+
+        // Act
+        for (var i = 0; i < 200_000; i++)
+            rider.Parent = i % 2 == 0 ? mount : null;
+        await stop.CancelAsync();
+        await reader;
+
+        // Assert that only rounding moves it
+        await Assert.That(farthest).IsLessThan(200f);
+    }
 }

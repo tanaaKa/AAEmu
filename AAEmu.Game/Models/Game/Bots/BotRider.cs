@@ -216,7 +216,10 @@ public class BotRider(Bot bot)
     {
         mate ??= character.ParentWorld?.MateManager?.GetActiveMates(character.Id)?.FirstOrDefault();
         if (mate == null)
+        {
+            GetOutOfTheSaddle(character);
             return;
+        }
 
         if (character.IsRiding)
         {
@@ -231,7 +234,21 @@ public class BotRider(Bot bot)
         }
 
         character.Mates.DespawnMate(mate.TlId);
+        GetOutOfTheSaddle(character);
         bot.Mover.ClearPath();
+    }
+
+    /// <summary>
+    /// Ends a ride the game did not end, because the mount was already gone. The bot would never take another step.
+    /// </summary>
+    private static void GetOutOfTheSaddle(Character character)
+    {
+        if (!character.IsRiding)
+            return;
+
+        character.Transform.Parent = null;
+        character.IsRiding = false;
+        character.AttachedPoint = AttachPointKind.None;
     }
 
     /// <summary>

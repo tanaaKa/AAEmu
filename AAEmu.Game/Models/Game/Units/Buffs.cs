@@ -828,7 +828,7 @@ public class Buffs : IBuffs
             }
 
             if (savedCount > 0)
-                Logger.Info($"Saved {savedCount} active buff(s) for character {characterId}");
+                Logger.Debug($"Saved {savedCount} active buff(s) for character {characterId}");
         }
         catch (Exception ex)
         {

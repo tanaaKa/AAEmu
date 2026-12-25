@@ -354,4 +354,14 @@ public class BotQuestRulesTests
 
         await Assert.That(BotSteering.ApproachPoint(from, new JVector(0, 0, 7), 2f)).IsEqualTo(from);
     }
+
+    [Test]
+    [Arguments(0, 1, false)]
+    [Arguments(2, 14, false)]
+    [Arguments(3, 3, true)]
+    [Arguments(0, 15, true)]
+    public async Task IsFutile_CountsRefusedAndUselessUses(int refused, int uses, bool expected)
+    {
+        await Assert.That(BotQuestRules.IsFutile(refused, uses)).IsEqualTo(expected);
+    }
 }

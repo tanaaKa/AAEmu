@@ -153,7 +153,7 @@ public partial class QuestManager(ITaskManager taskManager, IZoneManager zoneMan
             if (!EvaluationQueue.Contains(quest))
                 EvaluationQueue.Enqueue(quest);
 
-            Logger.Info($"EnqueueEvaluation, {quest.Owner.Name} ({quest.Owner.Id}), Quest {quest.TemplateId}");
+            Logger.Debug($"EnqueueEvaluation, {quest.Owner.Name} ({quest.Owner.Id}), Quest {quest.TemplateId}");
 
             if (needNewTask)
                 taskManager.Schedule(new QuestManagerRunQueueTask(), null, TimeSpan.FromMilliseconds(1));
@@ -171,7 +171,7 @@ public partial class QuestManager(ITaskManager taskManager, IZoneManager zoneMan
             {
                 var quest = EvaluationQueue.Dequeue();
                 quest.StartingEvaluation();
-                Logger.Info($"DoQueuedEvaluations, {quest.Owner.Name} ({quest.Owner.Id}), Quest {quest.TemplateId}");
+                Logger.Debug($"DoQueuedEvaluations, {quest.Owner.Name} ({quest.Owner.Id}), Quest {quest.TemplateId}");
                 // one quest throwing here left the rest of the queue un-run, and EnqueueEvaluation
                 // only schedules a new run when the queue is empty, so quest evaluation could stall for every player. Log and go on.
                 try

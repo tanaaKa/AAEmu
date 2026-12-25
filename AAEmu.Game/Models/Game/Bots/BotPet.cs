@@ -328,7 +328,17 @@ public class BotPet(Bot bot)
     private static Item FindPetItem(Character character)
     {
         var known = PetItems();
-        return character.Inventory.Bag.Items.FirstOrDefault(item => item != null && known.Contains(item.TemplateId));
+        return character.Inventory.Bag.Items.FirstOrDefault(item => item != null && known.Contains(item.TemplateId) && CanCall(character, item.TemplateId));
+    }
+
+    /// <summary>
+    /// Some pets need a higher level than others before they come when called
+    /// </summary>
+    private static bool CanCall(Character character, uint itemId)
+    {
+        var skill = SkillManager.Instance.GetSkillTemplate(ItemManager.Instance.GetTemplate(itemId)?.UseSkillId ?? 0);
+        return skill != null
+            && UnitRequirementsGameData.Instance.CanUseSkill(skill, character, new SkillItem { ObjId = character.ObjId }).ResultKey == SkillResultKeys.ok;
     }
 
     private Item GivePetItem(Character character)
@@ -336,9 +346,9 @@ public class BotPet(Bot bot)
         if (!Config.GivePets || character.Inventory.Bag.FreeSlotCount < 1)
             return null;
 
-        var known = PetItems();
+        var known = PetItems().Where(itemId => CanCall(character, itemId)).ToList();
         var templateId = Config.PetItemId != 0 ? Config.PetItemId : BotRider.PickMountItem(known, bot.Name);
-        if (templateId == 0)
+        if (templateId == 0 || !CanCall(character, templateId))
             return null;
 
         var item = ItemManager.Instance.Create(templateId, 1, 0);

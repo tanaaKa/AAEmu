@@ -161,6 +161,12 @@ public class BotDeaths(Bot bot)
         }
     }
 
+    /// <summary>True when the bot died so often lately that it should not get up at the same place again</summary>
+    public bool IsLooping(DateTime now)
+    {
+        return Judge(CountRecent(_deaths, now, Math.Max(1, Config.DeathLoopMinutes)), Config.DeathLoopCount, 0f, 0f) != BotDeathVerdict.GoBack;
+    }
+
     /// <summary>The bot revived at <paramref name="revivePoint"/>: may it run back?</summary>
     public BotDeathVerdict Revived(DateTime now, JVector revivePoint)
     {

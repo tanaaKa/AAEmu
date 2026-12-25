@@ -95,7 +95,7 @@ public class CombatBuffs(BaseUnit owner)
             var target = unit;
             var source = unit;
 
-            Logger.Warn("[{0}, Req:{1}] BTS: {2} BFS: {3} HT: {4}", cb.BuffId, cb.ReqBuffId, cb.BuffToSource, cb.BuffFromSource, cb.HitType);
+            Logger.Debug("[{0}, Req:{1}] BTS: {2} BFS: {3} HT: {4}", cb.BuffId, cb.ReqBuffId, cb.BuffToSource, cb.BuffFromSource, cb.HitType);
 
             var buffTempl = SkillManager.Instance.GetBuffTemplate(cb.BuffId);
             //if (cb.BuffToSource)

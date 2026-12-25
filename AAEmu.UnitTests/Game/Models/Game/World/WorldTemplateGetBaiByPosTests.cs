@@ -78,4 +78,14 @@ public class WorldTemplateGetBaiByPosTests
 
         return template;
     }
+
+    [Test]
+    public async Task GetBaiByPos_WhenOffTheMapWithoutZoneBai_ReturnsNull()
+    {
+        var template = CreateTwoZoneWorldTemplate();
+        template.ZoneBaiLoader.Clear();
+
+        await Assert.That(template.GetBaiByPos(new Vector3(-4138f, 24609f, 0f))).IsNull();
+        await Assert.That(template.GetBaiByPos(new Vector3(43525f, 12205f, 0f))).IsNull();
+    }
 }

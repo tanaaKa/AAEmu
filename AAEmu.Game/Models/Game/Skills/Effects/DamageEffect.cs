@@ -364,7 +364,8 @@ public class DamageEffect : EffectTemplate
         trg.ReduceCurrentHp(caster, value);
         ((Unit)caster).SummarizeDamage += value;
 
-        if (healthStolen > 0 || manaStolen > 0)
+        // Damage over time goes on after its caster died and must not bring the caster back to life
+        if ((healthStolen > 0 || manaStolen > 0) && !((Unit)caster).IsDead)
         {
             ((Unit)caster).Hp = Math.Min(((Unit)caster).MaxHp, ((Unit)caster).Hp + healthStolen);
             ((Unit)caster).Mp = Math.Min(((Unit)caster).MaxMp, ((Unit)caster).Mp + manaStolen);

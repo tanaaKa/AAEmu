@@ -23,4 +23,29 @@ public class InventoryTests
 
         await Assert.That(i).IsNotNull();
     }
+
+    [Test]
+    public async Task Items_ChangedWhileSomebodyReadsThem_DoesNotDisturbTheReader()
+    {
+        // Arrange
+        var mockCharacter = new CharacterMock();
+        var container = new ItemContainer(mockCharacter.Id, SlotType.Inventory, false, mockCharacter);
+        var first = InventoryTestUtils.MockItem(1, 1);
+        var second = InventoryTestUtils.MockItem(2, 2);
+        container.PutIn(first);
+        container.PutIn(second);
+
+        // Act by taking everything out in the middle of the walk
+        var seen = 0;
+        foreach (var item in container.Items)
+        {
+            seen++;
+            container.TakeOut(item);
+        }
+
+        // Assert
+        await Assert.That(seen).IsEqualTo(2);
+        await Assert.That(container.Items.Count).IsEqualTo(0);
+        await Assert.That(container.TakeOut(first)).IsFalse();
+    }
 }

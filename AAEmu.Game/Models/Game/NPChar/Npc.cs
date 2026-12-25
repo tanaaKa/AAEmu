@@ -1531,7 +1531,7 @@ public partial class Npc : Unit
     public float GetAggroRatingInPercent(uint objId)
     {
         // grab a sorted copy of the aggro list
-        var sortedAggro = AggroTable.OrderBy(x => x.Value.TotalAggro).ToList();
+        var sortedAggro = AggroTable.OrderByDescending(x => x.Value.TotalAggro).ToList();
 
         // Find our position in the list
         var pos = 0;
@@ -1546,7 +1546,7 @@ public partial class Npc : Unit
             return 100f;
 
         // Return the position in the list 0 = most aggro, 100 = least aggro
-        return 1f / sortedAggro.Count * pos;
+        return 100f / sortedAggro.Count * pos;
     }
 
     /// <summary>

@@ -161,6 +161,9 @@ A group of bots that fit together, a tank and healers first, meets, travels to t
 - Run from a fight they are losing: low health, too many attackers or a much higher enemy (`Flee`). The way never leads close to other mobs that would attack.
 - In a party nobody runs away. A hurt damage dealer goes behind its healer when there is one in reach and the way is free, everyone else stays and fights (untested in game).
 - Come back from a death with full health (`ReviveFullHealth`). A bot that dies `DeathLoopCount` times in `DeathLoopMinutes` stops running back: it hunts around its revive point for `DeathLoopRestMinutes` and drops its quest, or goes to its race's starting place when it died next to the revive point itself.
+- Take a revive on the spot only when somebody cast it, and not again and again at one place. The free revive the game offers below level 10 leaves one percent of health, so bots go to the revive point instead.
+- Get off a mount or wagon the world has lost and walk on. `/bot info travel` counts these as "lost by the world".
+- Give a quest up when using its objects does not help, after 3 refused or 15 useless uses.
 - A mob fighting next to a dead bot more than `StrayMobDistance` meters from where it belongs is sent home (`SendStrayMobsHome`).
 - Ranged bots can step back from a melee enemy (`Kite`, off by default).
 - Defend themselves against players (`PvpDefend`). Attack enemy-faction players in conflict zones only with `Pvp` on (off by default).

@@ -1511,8 +1511,9 @@ public class ItemManager(ISkillManager skillManager, IItemIdManager itemIdManage
                         deleteCount += deleteCommand.ExecuteNonQuery();
                     }
 
+                    // Items that came and went between two saves were never in the database
                     if (deleteCount != _removedItems.Count)
-                        Logger.Error($"Some items could not be deleted, only {deleteCount}/{_removedItems.Count} items removed !");
+                        Logger.Debug($"{deleteCount} of {_removedItems.Count} removed items were in the database");
                     _removedItems.Clear();
                 }
             }

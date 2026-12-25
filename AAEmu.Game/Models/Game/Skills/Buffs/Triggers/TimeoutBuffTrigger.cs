@@ -13,7 +13,7 @@ public class TimeoutBuffTrigger(Buff owner, BuffTriggerTemplate template) : Buff
 
         if (_owner is not Unit owner)
         {
-            Logger.Warn("Owner is not a Unit");
+            Logger.Trace("Owner is not a Unit");
             return;
         }
 

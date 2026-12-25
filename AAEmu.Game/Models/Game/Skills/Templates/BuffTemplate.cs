@@ -340,7 +340,7 @@ public class BuffTemplate
             }
             else
             {
-                Logger.Warn("BuffTemplate.Start: buff {0} SC template not found for sc_id={1}", Id, SkillControllerId);
+                Logger.Debug("BuffTemplate.Start: buff {0} SC template not found for sc_id={1}", Id, SkillControllerId);
             }
         }
         // Gliding/Bubbletrap fallback: buffs that set Gliding=true (sometimes

@@ -929,15 +929,15 @@ public class Slave : Unit
 
         foreach (var doodad in AttachedDoodads)
         {
-            ObjectIdManager.Instance.ReleaseId(doodad.ObjId);
             doodad.IsPersistent = false;
             doodad.Delete();
+            ObjectIdManager.Instance.ReleaseId(doodad.ObjId);
         }
 
         foreach (var slave in AttachedSlaves)
         {
-            ObjectIdManager.Instance.ReleaseId(slave.ObjId);
             slave.Delete();
+            ObjectIdManager.Instance.ReleaseId(slave.ObjId);
         }
     }
 

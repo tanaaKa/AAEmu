@@ -1148,10 +1148,16 @@ public class BotBrain(Bot bot)
         if (_reviveOffered)
         {
             _reviveOffered = false;
-            _diedAt = default;
-            if (bot.Send<CSResurrectCharacterPacket>(stream => stream.Write(true)))
-                BotParty.CountRevived();
-            return;
+
+            // Low levels are offered a free revive by the game itself. That leaves one percent of health where the bot just died,
+            // and it died there again within seconds. Only a revive cast by somebody is worth taking, and not over and over.
+            if (character.ResurrectHpPercent > 1 && !_deaths.IsLooping(now))
+            {
+                _diedAt = default;
+                if (bot.Send<CSResurrectCharacterPacket>(stream => stream.Write(true)))
+                    BotParty.CountRevived();
+                return;
+            }
         }
 
         if (now - _diedAt < TimeSpan.FromSeconds(Config.ReviveDelaySeconds))

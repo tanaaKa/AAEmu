@@ -58,7 +58,7 @@ public class QuestActTemplate(QuestComponentTemplate parentComponent)
     /// </summary>
     public virtual void InitializeAction(Quest quest, QuestAct questAct)
     {
-        Logger.Info($"{QuestActTemplateName}.InitializeAction({questAct.Template.DetailId}) Owner {quest.Owner.Name} ({quest.Owner.Id})");
+        Logger.Debug($"{QuestActTemplateName}.InitializeAction({questAct.Template.DetailId}) Owner {quest.Owner.Name} ({quest.Owner.Id})");
     }
 
     /// <summary>
@@ -66,7 +66,7 @@ public class QuestActTemplate(QuestComponentTemplate parentComponent)
     /// </summary>
     public virtual void FinalizeAction(Quest quest, QuestAct questAct)
     {
-        Logger.Info($"{QuestActTemplateName}.FinalizeAction({questAct.Template.DetailId}) Owner {quest.Owner.Name} ({quest.Owner.Id})");
+        Logger.Debug($"{QuestActTemplateName}.FinalizeAction({questAct.Template.DetailId}) Owner {quest.Owner.Name} ({quest.Owner.Id})");
     }
 
     /// <summary>
@@ -74,7 +74,7 @@ public class QuestActTemplate(QuestComponentTemplate parentComponent)
     /// </summary>
     public virtual void InitializeQuest(Quest quest, QuestAct questAct)
     {
-        Logger.Info($"{QuestActTemplateName}.InitializeQuest({questAct.Template.DetailId}) Owner {quest.Owner.Name} ({quest.Owner.Id})");
+        Logger.Debug($"{QuestActTemplateName}.InitializeQuest({questAct.Template.DetailId}) Owner {quest.Owner.Name} ({quest.Owner.Id})");
     }
 
     /// <summary>
@@ -82,7 +82,7 @@ public class QuestActTemplate(QuestComponentTemplate parentComponent)
     /// </summary>
     public virtual void FinalizeQuest(Quest quest, QuestAct questAct)
     {
-        Logger.Info($"{QuestActTemplateName}.FinalizeQuest({questAct.Template.DetailId}) Owner {quest.Owner.Name} ({quest.Owner.Id})");
+        Logger.Debug($"{QuestActTemplateName}.FinalizeQuest({questAct.Template.DetailId}) Owner {quest.Owner.Name} ({quest.Owner.Id})");
     }
 
     /// <summary>

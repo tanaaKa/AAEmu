@@ -415,7 +415,14 @@ public class Unit : BaseUnit, IUnit
 
         if (attackerBase is Unit attackerUnit)
         {
-            attackerUnit.Events.OnKill(attackerUnit, new OnKillArgs { Target = attackerUnit });
+            attackerUnit.Events.OnKill(attackerUnit, new OnKillArgs { Target = this });
+
+            // Quests that rank everybody by how much they did count the kill for all who fought, not only for the last hit
+            if (this is Npc npc)
+            {
+                foreach (var fighter in npc.AggroTable.Values.Select(aggro => aggro.Owner).OfType<Character>().Where(owner => owner != attackerUnit).ToList())
+                    fighter.Events.OnKill(fighter, new OnKillArgs { Target = this });
+            }
 
             var world = WorldManager.Instance.GetWorld(Transform.InstanceId);
             if (Transform.WorldId > 0)

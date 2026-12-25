@@ -613,6 +613,10 @@ public class BotManager : Singleton<BotManager>
         bot.Brain.Passenger.LetGo(character);
         bot.Brain.Sailor.LetGo(character);
 
+        // A place in the world counts as an offset for whoever is still attached to something
+        character.Transform.Parent = null;
+        character.Transform.StickyParent = null;
+
         // Mobs that still hunt the bot would follow it to the new place and never leave their fight
         foreach (var hunter in character.IsInAggroListOf.Values)
             (hunter as Unit)?.ClearAggroOfUnit(character);

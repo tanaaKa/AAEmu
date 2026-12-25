@@ -441,7 +441,7 @@ public class Doodad : BaseUnit
         {
             if (player != null)
             {
-                Logger.Warn($"Use: TemplateId {TemplateId}, Using phase {FuncGroupId} with SkillId {skillId}");
+                Logger.Debug($"Use: TemplateId {TemplateId}, Using phase {FuncGroupId} with SkillId {skillId}");
             }
             else
             {

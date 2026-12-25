@@ -167,9 +167,17 @@ public class WorldManager(
         // Players
         foreach (var character in GetAllCharacters())
         {
-            character.OnActiveRegionTick(delta);
-            if (AppConfiguration.Instance.HeightMapsEnable)
-                character.ParentWorld?.Template.LoadAhead(character.Transform.World.Position, LoadAheadRange);
+            try
+            {
+                character.OnActiveRegionTick(delta);
+                if (AppConfiguration.Instance.HeightMapsEnable)
+                    character.ParentWorld?.Template.LoadAhead(character.Transform.World.Position, LoadAheadRange);
+            }
+            catch (Exception e)
+            {
+                // Trouble with one character must not stop the others, the pets and the spawners
+                Logger.Error(e, $"ActiveRegionTick failed for {character.Name} ({character.Id})");
+            }
         }
 
         foreach (var world in _worlds.Values)

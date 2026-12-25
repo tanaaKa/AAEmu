@@ -57,6 +57,8 @@ public class BotQuester(Bot bot)
     private uint _questId;
     private long _progressMark = -1;
     private DateTime _progressAt;
+    private int _uses;
+    private int _refusedUses;
     private DateTime _nextThink;
     private DateTime _nextGiverSearch;
     private DateTime _nextMoveOnSearch;
@@ -182,6 +184,8 @@ public class BotQuester(Bot bot)
             _questId = quest.TemplateId;
             _progressMark = mark;
             _progressAt = now;
+            _uses = 0;
+            _refusedUses = 0;
         }
         else if (now - _progressAt > TimeSpan.FromMinutes(Config.QuestStallMinutes))
         {
@@ -587,9 +591,20 @@ public class BotQuester(Bot bot)
         if (!BotGatherer.EnsureLabor(character, bestSkill))
             return false;
 
+        // Walking from one object to the next counts as progress, so without this a bot never stops trying
+        if (BotQuestRules.IsFutile(_refusedUses, _uses))
+        {
+            Abandon(character, quest.TemplateId, now, $"object {best.TemplateId} does not help");
+            return false;
+        }
+
+        _uses++;
         var result = BotGatherer.UseDoodad(character, best, bestSkill);
-        if (result != SkillResult.Success)
-            Logger.Debug($"Bot {bot.Name} could not use doodad {best.TemplateId} for quest {quest.TemplateId}: {result}");
+        if (result == SkillResult.Success)
+            return true;
+
+        _refusedUses++;
+        Logger.Debug($"Bot {bot.Name} could not use doodad {best.TemplateId} for quest {quest.TemplateId}: {result}");
         return true;
     }
 

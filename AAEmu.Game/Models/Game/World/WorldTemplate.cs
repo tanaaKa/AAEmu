@@ -270,6 +270,8 @@ public class WorldTemplate
 
         // First verify if target cell is loaded
         var cellPos = pos.ToCellIndex();
+        if (cellPos.Item1 < 0 || cellPos.Item2 < 0 || cellPos.Item1 >= Cells.GetLength(0) || cellPos.Item2 >= Cells.GetLength(1))
+            return null;
         var cell = Cells[cellPos.Item1, cellPos.Item2];
         cell.VerifyCellLoaded();
         // Return value from the main paths dictionary

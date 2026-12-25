@@ -216,6 +216,16 @@ public static class BotQuestRules
     }
 
     /// <summary>
+    /// Whether it is time to give up on using objects for a quest that does not get any further by it
+    /// </summary>
+    /// <param name="refused">Uses the game refused since the quest last got further</param>
+    /// <param name="uses">All uses since then</param>
+    public static bool IsFutile(int refused, int uses)
+    {
+        return refused >= 3 || uses >= 15;
+    }
+
+    /// <summary>
     /// Which reward to ask for: the first one when the quest lets the player choose, otherwise none
     /// </summary>
     public static int SelectedReward(QuestTemplate template)

@@ -20,7 +20,7 @@ public class BuffTrigger
 
         if (_owner is not Unit)
         {
-            Logger.Warn("Owner is not a Unit");
+            Logger.Trace("Owner is not a Unit");
             return;
         }
 

@@ -369,7 +369,7 @@ public class BotMover(Bot bot)
 
             // A riding bot moves its mount, which carries it along
             _mount = BotRider.MountOf(character);
-            if (_mount != null && character.ParentWorld?.GetBaseUnit(_mount.ObjId) == null)
+            if (_mount != null && !IsInWorld(character, _mount))
             {
                 // A mount the world no longer knows cannot be moved, the game refuses every step for it
                 bot.Brain.DismountLostMount(character);
@@ -378,6 +378,22 @@ public class BotMover(Bot bot)
             }
 
             _wagon = _mount == null ? bot.Brain.Cart.Driven : null;
+            if (_wagon != null && !IsInWorld(character, _wagon))
+            {
+                // The same goes for a wagon, a bot sat on one for hours
+                Interlocked.Increment(ref s_lost);
+                bot.Brain.Cart.PutAway(character);
+                _wagon = null;
+                return;
+            }
+
+            if (!character.DisabledSetPosition && character.IsVisible && !IsInWorld(character, character))
+            {
+                // Every step of a bot the world has lost is refused, so it is entered again
+                Interlocked.Increment(ref s_lost);
+                Logger.Warn($"Bot {bot.Name} ({character.ObjId}) was missing in the world and is entered again");
+                character.ParentWorld?.AddObject(character);
+            }
 
             // A bot in the air is flown by its glider, whatever the mover was told meanwhile. Asked on every tick,
             // also on the ground: that is how the glider learns which way the bot is heading.
@@ -760,11 +776,15 @@ public class BotMover(Bot bot)
     public static int EdgeStops => s_edgeStops;
 
     private static int s_rescues;
+    private static int s_lost;
 
     /// <summary>
     /// How often a bot found outside the map was put back on it, for /bot info
     /// </summary>
     public static int Rescues => s_rescues;
+
+    /// <summary>Bots and wagons the world had lost, for the status line</summary>
+    public static int Lost => s_lost;
 
     /// <summary>
     /// Counts a bot that was put back on the map
@@ -793,6 +813,14 @@ public class BotMover(Bot bot)
 
         return x >= 0f && y >= 0f
             && template.ValidRegion((int)(x / WorldManager.REGION_SIZE), (int)(y / WorldManager.REGION_SIZE));
+    }
+
+    /// <summary>
+    /// Whether the world still knows a unit, only then the game accepts steps for it
+    /// </summary>
+    private static bool IsInWorld(Character character, BaseUnit unit)
+    {
+        return character.ParentWorld == null || character.ParentWorld.GetBaseUnit(unit.ObjId) == unit;
     }
 
     /// <summary>

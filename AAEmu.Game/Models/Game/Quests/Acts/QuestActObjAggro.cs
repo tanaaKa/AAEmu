@@ -100,7 +100,8 @@ public class QuestActObjAggro(QuestComponentTemplate parentComponent) : QuestAct
                 Logger.Debug($"{QuestActTemplateName}({DetailId}).OnKill: Quest: {q.TemplateId}, Rank1 reward, Player {q.Owner.Name} ({q.Owner.Id})");
                 return;
             }
+
+            Logger.Debug($"{QuestActTemplateName}({DetailId}).OnKill: Quest: {q.TemplateId}, no rank reward found, Player {q.Owner.Name} ({q.Owner.Id})");
         }
-        Logger.Warn($"{QuestActTemplateName}({DetailId}).OnKill: Quest: {q.TemplateId}, no rank reward found, Player {q.Owner.Name} ({q.Owner.Id})");
     }
 }
