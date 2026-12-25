@@ -187,6 +187,7 @@ public class PhysicsManager
                 var timeSinceLastTick = currentTick - lastTick;
                 accumulatedTime += timeSinceLastTick;
                 var timeToNextStep = lastTick + targetStepTime - currentTick;
+                var isLate = false;
                 // Only sleep if needed, otherwise, directly continue
                 if (timeToNextStep.TotalMilliseconds > 1)
                 {
@@ -195,9 +196,12 @@ public class PhysicsManager
                 else
                 if (timeToNextStep.TotalMilliseconds < -TargetPhysicsTps)
                 {
-                    // If it's taking more than double the expected time, toss a warning
-                    Logger.Warn($"Physics thread is running slow in {SimulationWorld} at {timeSinceLastTick.TotalMilliseconds:F1} / {targetStepTime.TotalMilliseconds:F1} ms");
+                    // It's taking more than double the expected time
+                    isLate = true;
                 }
+
+                // A warning for every late step filled the log, this writes one that names the cause
+                ServerLoad.CountStep(timeSinceLastTick.TotalMilliseconds, isLate);
 
                 var physicsTotalDelta = TimeSpan.FromMilliseconds(Environment.TickCount64) - lastTick; 
                 lastTick = currentTick;

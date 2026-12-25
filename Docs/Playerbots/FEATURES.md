@@ -164,6 +164,8 @@ A group of bots that fit together, a tank and healers first, meets, travels to t
 - Take a revive on the spot only when somebody cast it, and not again and again at one place. The free revive the game offers below level 10 leaves one percent of health, so bots go to the revive point instead.
 - Get off a mount or wagon the world has lost and walk on. `/bot info travel` counts these as "lost by the world".
 - Give a quest up when using its objects does not help, after 3 refused or 15 useless uses.
+- Give up on an enemy whose health has not reached a new low for `GiveUpFightSeconds` and leave it alone for ten minutes. Bots do not fight training dummies, monsters far above or below them, or monsters that have despawned. A player who leads a bot can still have it hit a dummy.
+- A bot that achieves nothing and does not leave its surroundings for `StandstillMinutes` drops what it is doing and travels to a place of its level. If it gets nowhere again, it is put at another one. The log names what it was doing, `/bot info travel` counts both cases.
 - A mob fighting next to a dead bot more than `StrayMobDistance` meters from where it belongs is sent home (`SendStrayMobsHome`).
 - Ranged bots can step back from a melee enemy (`Kite`, off by default).
 - Defend themselves against players (`PvpDefend`). Attack enemy-faction players in conflict zones only with `Pvp` on (off by default).

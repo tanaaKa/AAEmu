@@ -24,6 +24,15 @@ public class IdManagerTests
         () => new AuctionIdManager(),
     ];
 
+    /// <summary>The ones that hand out the lowest free id. Ids of world objects are reused as late as possible instead.</summary>
+    public static IEnumerable<Func<IIdManager>> LowestFirstData() =>
+    [
+        () => new CharacterIdManager(),
+        () => new ItemIdManager(),
+        () => new DoodadIdManager(),
+        () => new AuctionIdManager(),
+    ];
+
     #endregion
 
     #region GetNextId Tests
@@ -186,7 +195,7 @@ public class IdManagerTests
     #region ReleaseId Tests
 
     [Test]
-    [MethodDataSource(nameof(IdManagerData))]
+    [MethodDataSource(nameof(LowestFirstData))]
     public async Task ReleaseId_AfterGettingId_IdCanBeReused(IIdManager manager)
     {
         // Arrange
@@ -203,7 +212,26 @@ public class IdManagerTests
     }
 
     [Test]
-    [MethodDataSource(nameof(IdManagerData))]
+    public async Task ReleaseId_OfAWorldObject_IsReusedAfterAllOthersOnly()
+    {
+        // Arrange
+        var manager = new ObjectIdManager();
+        manager.Initialize(true);
+        var id = manager.GetNextId();
+        manager.ReleaseId(id);
+
+        // Act
+        var given = 0;
+        while (given < 500_000 && manager.GetNextId() != id)
+            given++;
+
+        // Assert
+        await Assert.That(given).IsGreaterThan(50_000);
+        await Assert.That(given).IsLessThan(500_000);
+    }
+
+    [Test]
+    [MethodDataSource(nameof(LowestFirstData))]
     public async Task ReleaseId_MultipleIds_ReleasedInReverseOrder(IIdManager manager)
     {
         // Arrange
@@ -236,7 +264,7 @@ public class IdManagerTests
     }
 
     [Test]
-    [MethodDataSource(nameof(IdManagerData))]
+    [MethodDataSource(nameof(LowestFirstData))]
     public async Task ReleaseId_MultipleIdsViaEnumerable_AllReleased(IIdManager manager)
     {
         // Arrange
@@ -380,7 +408,7 @@ public class IdManagerTests
     }
 
     [Test]
-    public async Task ObjectIdManager_ReleaseId_MakesIdAvailable()
+    public async Task ObjectIdManager_ReleaseId_DoesNotReuseItAtOnce()
     {
         var manager = new ObjectIdManager();
         manager.Initialize(true);
@@ -390,7 +418,7 @@ public class IdManagerTests
         manager.ReleaseId(id);
         var reusedId = manager.GetNextId();
 
-        await Assert.That(reusedId).IsEqualTo(id);
+        await Assert.That(reusedId).IsNotEqualTo(id);
     }
 
     [Test]
@@ -556,7 +584,7 @@ public class IdManagerTests
     }
 
     [Test]
-    [MethodDataSource(nameof(IdManagerData))]
+    [MethodDataSource(nameof(LowestFirstData))]
     public async Task ReleaseAndGet_ManyIds_CorrectlyRecycles(IIdManager manager)
     {
         // Arrange
@@ -581,7 +609,7 @@ public class IdManagerTests
     #region Integration Scenarios
 
     [Test]
-    [MethodDataSource(nameof(IdManagerData))]
+    [MethodDataSource(nameof(LowestFirstData))]
     public async Task MixedOperations_ReleaseAndGet_MaintainsConsistency(IIdManager manager)
     {
         // Arrange

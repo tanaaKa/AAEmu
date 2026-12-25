@@ -172,8 +172,8 @@ public class ShipyardManager(ITaskManager taskManager, IObjectIdManager objectId
         _removedShipyards.Add(shipId);
         _shipyard.Remove(shipId);
         shipyardIdManager.ReleaseId(shipId);
-        objectIdManager.ReleaseId(shipyard.ObjId);
         shipyard.Delete();
+        shipyard.ReleaseObjId();
     }
 
     public void ShipyardCompleted(Shipyard shipyard)

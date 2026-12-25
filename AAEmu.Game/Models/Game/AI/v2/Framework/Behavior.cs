@@ -401,8 +401,12 @@ public abstract class Behavior
                 continue;
             }
 
-            npc.Ai.Owner.AddUnitAggro(AggroKind.Damage, abuser, 1);
-            npc.Ai.OnAggroTargetChanged();
+            // It may despawn at this very moment
+            if (npc.Ai is not { Owner: { } helper } ai)
+                continue;
+
+            helper.AddUnitAggro(AggroKind.Damage, abuser, 1);
+            ai.OnAggroTargetChanged();
         }
     }
 

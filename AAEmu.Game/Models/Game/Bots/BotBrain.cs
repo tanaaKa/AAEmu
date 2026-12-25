@@ -159,6 +159,9 @@ public class BotBrain(Bot bot)
     private readonly BotPvp _pvp = new(bot);
     private readonly BotGlider _glider = new(bot);
     private readonly BotDeaths _deaths = new(bot);
+    private readonly BotStandstill _standstill = new(bot);
+    private readonly BotStalemate _stalemate = new(bot);
+    private long _kills;
     private readonly BotConsumables _consumables = new(bot);
     private readonly BotGearShopper _gearShopper = new(bot);
     private readonly BotTraveller _levelTraveller = new(bot);
@@ -373,6 +376,8 @@ public class BotBrain(Bot bot)
         _areaLevel = 0f;
         _areaSamples = 0;
         _nextLevelMoveAt = default;
+        _standstill.Reset();
+        _stalemate.Reset();
         _secondAttacker = null;
         _targetAdds = 0;
         _autonomous = false;
@@ -525,6 +530,66 @@ public class BotBrain(Bot bot)
     }
 
     /// <summary>
+    /// Gets a bot going again that has been held up somewhere for a long time. It drops everything and travels to a place
+    /// of its level. When it is still there the next time, no road leads away, and it is put there instead.
+    /// </summary>
+    private bool StartOver(Character character, DateTime now)
+    {
+        var mayWait = !Grind || bot.Social.Leader != null || bot.Arena.InGame || _justice.IsBusy || _errands.IsSitting
+                      || now < _lieLowUntil || bot.IsLeaving;
+        var times = _standstill.Update(character, character.Experience + _kills + _quester.OwnCompleted, mayWait, now);
+        if (times == 0)
+            return false;
+
+        if (bot.Dungeon.IsInside)
+        {
+            bot.Dungeon.Leave(character);
+            return true;
+        }
+
+        ClearTarget(character);
+        _passenger.LetGo(character);
+        _sailor.LetGo(character);
+        _pet.Dismiss(character);
+        _cart.PutAway(character);
+        _rider.Dismount(character);
+        _fisher.Stop(character, now);
+        Angler.Stop(character, now);
+        _errands.EndIdle(character);
+        _errands.Reset();
+        _gatherer.Reset();
+        _farmer.Reset();
+        _crafter.Reset();
+        _land.Reset();
+        _quester.Reset();
+        _packTraveller.Cancel(false);
+        _levelTraveller.Reset();
+        _levelGoal = null;
+        _areaLevel = 0f;
+        _areaSamples = 0;
+        bot.Mover.Stop();
+
+        var goal = BotLeveler.FindPlaceNear(character, 0, out _, near => !_standstill.IsBadPlace(near)) ?? BotDeaths.StartingPlace(character);
+        if (goal is not { } place)
+            return true;
+
+        if (times == 1 && _levelTraveller.TravelTo(character, place, now))
+        {
+            _levelGoal = place;
+            return true;
+        }
+
+        if (BotManager.Instance.TeleportNear(bot, place.X, place.Y, place.Z, SpreadRadius))
+        {
+            BotStandstill.CountMovedAway();
+            Logger.Info($"Bot {bot.Name} was moved to a place of its level at {place.X:0}, {place.Y:0}");
+        }
+
+        _home = place;
+        return true;
+    }
+
+    /// <summary>
     /// Advances the bot's fight by one tick
     /// </summary>
     public void Update()
@@ -546,7 +611,7 @@ public class BotBrain(Bot bot)
             _diedAt = default;
 
             Step("safety");
-            if (RescueFromOutside(character))
+            if (RescueFromOutside(character) || StartOver(character, now))
                 return;
 
             ConfirmArrival(character, now);
@@ -606,10 +671,12 @@ public class BotBrain(Bot bot)
 
             Step("target check");
             if (_target != null && (!IsValidTarget(character, _target) || BotDeaths.SendHomeIfStray(_target)
-                                    || !_pvp.MayKeep(character, _target) || _outing.Side?.MayKeep(character, _target) == false
+                                    || _stalemate.GivesUp(_target, now) || !_pvp.MayKeep(character, _target) || _outing.Side?.MayKeep(character, _target) == false
                                     || (!bot.Arena.InGame && !bot.Orders.MayFight(character))))
             {
                 // A target that died was most likely killed by the bot, its loot is picked up a moment later
+                if (_target.IsDead)
+                    _kills++;
                 if (_target.IsDead && Config.Loot && bot.Orders.Loot && _target is not Character)
                 {
                     // In a player's party the players pick first
@@ -2163,13 +2230,13 @@ public class BotBrain(Bot bot)
         return count;
     }
 
-    private static bool IsValidTarget(Character character, Unit target)
+    private bool IsValidTarget(Character character, Unit target)
     {
         if (target == null || target.IsDead || target.Hp <= 0 || target.ObjId == 0)
             return false;
-        if (target.Transform.InstanceId != character.Transform.InstanceId)
+        if (target.Transform.InstanceId != character.Transform.InstanceId || !BotStalemate.IsThere(character, target))
             return false;
-        if (character.GetDistanceTo(target) > Config.LeashDistance)
+        if (character.GetDistanceTo(target) > Config.LeashDistance || _stalemate.Avoids(target, DateTime.UtcNow))
             return false;
 
         if (BotPvp.IsProtected(character, target) || (target is Npc npc && BotAngler.IsSportFish(npc)))

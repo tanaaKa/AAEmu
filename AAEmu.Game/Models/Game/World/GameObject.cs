@@ -1,5 +1,6 @@
 ﻿using AAEmu.Commons.Exceptions;
 using AAEmu.Game.Core.Managers;
+using AAEmu.Game.Core.Managers.Id;
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Network.Game;
 using AAEmu.Game.Core.Packets.G2C;
@@ -15,7 +16,29 @@ public class GameObject : IGameObject
     private bool _disabledSetPosition;
 
     public Guid Guid { get; set; } = Guid.NewGuid();
-    public uint ObjId { get; set; }
+    public uint ObjId
+    {
+        get => _objId;
+        set
+        {
+            _objId = value;
+            _objIdReleased = 0;
+        }
+    }
+    private uint _objId;
+    private int _objIdReleased;
+
+    /// <summary>
+    /// Frees the id of an object that is gone. Only the first call does anything.
+    /// A second release would take the id from the object that was given it in the meantime, and two living objects would share one id.
+    /// </summary>
+    public void ReleaseObjId()
+    {
+        if (_objId == 0 || Interlocked.Exchange(ref _objIdReleased, 1) != 0)
+            return;
+
+        ObjectIdManager.Instance.ReleaseId(_objId);
+    }
 
     public bool DisabledSetPosition
     {
@@ -44,7 +67,29 @@ public class GameObject : IGameObject
     /// When not null, this is the location where the character last entered a instance from
     /// </summary>
     public Transform.Transform MainWorldPosition { get; set; }
-    public Region Region { get; set; }
+    /// <summary>
+    /// The region this object is listed in, null when it is in none
+    /// </summary>
+    public Region Region { get => _region; set => _region = value; }
+    private volatile Region _region;
+
+    /// <summary>
+    /// True once the object was deleted, until it is shown again. A deleted object is never put back into a region.
+    /// </summary>
+    public bool IsDeleted => _isDeleted;
+    private volatile bool _isDeleted;
+
+    /// <summary>
+    /// Moves the object to another region, unless another thread moved it first
+    /// </summary>
+    /// <returns>False when the object was not in the expected region any more</returns>
+    internal bool TryChangeRegion(Region from, Region to)
+    {
+#pragma warning disable CS0420 // Interlocked treats the field as volatile
+        return Interlocked.CompareExchange(ref _region, to, from) == from;
+#pragma warning restore CS0420
+    }
+
     public DateTime Respawn { get; set; }
     public DateTime Despawn { get; set; }
     public virtual bool IsVisible { get; set; }
@@ -108,6 +153,7 @@ public class GameObject : IGameObject
 
     public virtual void Delete()
     {
+        _isDeleted = true;
         Hide();
         Transform?.DetachAll();
         ParentWorld?.RemoveObject(this);
@@ -115,6 +161,7 @@ public class GameObject : IGameObject
 
     public virtual void Show()
     {
+        _isDeleted = false;
         IsVisible = true;
         WorldManager.Instance.AddVisibleObject(this);
     }

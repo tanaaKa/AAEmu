@@ -979,7 +979,8 @@ public class WorldManager(
     /// <param name="obj">The game object to add or update.</param>
     public void AddVisibleObject(GameObject obj)
     {
-        if (obj == null)
+        // Another thread may still move an object that was just deleted
+        if (obj == null || obj.IsDeleted)
             return;
 
         var region = GetRegion(obj); // Target region of the object or its root
@@ -989,11 +990,15 @@ public class WorldManager(
         if (region == null || currentRegion != null && currentRegion.Equals(region))
             return;
 
+        // Whoever changes the region first also updates the lists, the other one has nothing left to do.
+        // Without this an object could stay listed in a region for good.
+        if (!obj.TryChangeRegion(currentRegion, region))
+            return;
+
         if (currentRegion == null)
         {
             // First-time placement (e.g. new spawn)
-            region.AddObject(obj);
-            obj.Region = region;
+            region.Settle(obj);
 
             // Make object visible in its region and all neighboring regions
             // region.AddToCharacters(obj);
@@ -1018,9 +1023,8 @@ public class WorldManager(
                         diff?.AddToCharacters(obj);
 
             // Move the object to the new region
-            region.AddObject(obj);
-            obj.Region = region;
-            currentRegion.RemoveObject(obj);
+            region.Settle(obj);
+            currentRegion.Settle(obj);
 
             // --- IMPORTANT ---
             // Recursively update regions of all children,
@@ -1045,6 +1049,10 @@ public class WorldManager(
                     AddVisibleObject(child.GameObject);
             }
         }
+
+        // Deleted while it was being placed
+        if (obj.IsDeleted)
+            RemoveVisibleObject(obj);
     }
 
     /// <summary>
@@ -1053,12 +1061,14 @@ public class WorldManager(
     /// <param name="obj"></param>
     public static void RemoveVisibleObject(GameObject obj)
     {
-        if (obj?.Region == null)
+        var region = obj?.Region;
+        while (region != null && !obj.TryChangeRegion(region, null))
+            region = obj.Region;
+        if (region == null)
             return;
 
-        var region = obj.Region;
         var neighbors = region.GetNeighbors();
-        region.RemoveObject(obj);
+        region.Settle(obj);
 
         // Must match AddToCharacters: visibility is updated for this region and all neighbors.
         // Previously only neighbors were notified, so players in the same region cell never got removal packets.
@@ -1066,8 +1076,6 @@ public class WorldManager(
         if (neighbors != null && neighbors.Length > 0)
             foreach (var neighbor in neighbors)
                 neighbor?.RemoveFromCharacters(obj);
-
-        obj.Region = null;
 
         // Also remove children
         if (obj.Transform is null)

@@ -1,5 +1,4 @@
 ﻿using AAEmu.Game.Core.Managers;
-using AAEmu.Game.Core.Managers.Id;
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Models.Game;
 using AAEmu.Game.Models.Game.Char;
@@ -70,8 +69,8 @@ public class Despawn : ICommand
                     {
                         CommandManager.SendNormalText(this, messageOutput,
                             $"Removing Doodad with ID {myDoodad.ObjId} - @DOODAD_NAME({myDoodad.TemplateId})");
-                        ObjectIdManager.Instance.ReleaseId(myDoodad.ObjId);
                         myDoodad.Delete();
+                        myDoodad.ReleaseObjId();
                     }
                     else
                     {
@@ -86,8 +85,8 @@ public class Despawn : ICommand
                     {
                         CommandManager.SendNormalText(this, messageOutput,
                             $"Removing NPC with ID {myNPC.ObjId} - @NPC_NAME({myNPC.TemplateId})");
-                        ObjectIdManager.Instance.ReleaseId(myNPC.ObjId);
                         myNPC.Delete();
+                        myNPC.ReleaseObjId();
                     }
                     else
                     {
@@ -101,8 +100,8 @@ public class Despawn : ICommand
                     if (myUnit != null)
                     {
                         CommandManager.SendNormalText(this, messageOutput, $"Removing Transfer with ID {myUnit.ObjId}");
-                        ObjectIdManager.Instance.ReleaseId(myUnit.ObjId);
                         myUnit.Delete();
+                        myUnit.ReleaseObjId();
                     }
                     else
                     {
@@ -129,8 +128,8 @@ public class Despawn : ICommand
                     {
                         if (doodad.TemplateId == unitId)
                         {
-                            ObjectIdManager.Instance.ReleaseId(doodad.ObjId);
                             doodad.Delete();
+                            doodad.ReleaseObjId();
                             removedCount++;
                         }
                     }
@@ -145,8 +144,8 @@ public class Despawn : ICommand
                     {
                         if (npc.TemplateId == unitId)
                         {
-                            ObjectIdManager.Instance.ReleaseId(npc.ObjId);
                             npc.Delete();
+                            npc.ReleaseObjId();
                             removedCount++;
                         }
                     }

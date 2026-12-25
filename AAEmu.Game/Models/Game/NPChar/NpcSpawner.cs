@@ -804,6 +804,10 @@ public class NpcSpawner : Spawner<Npc>
     /// </summary>
     internal void DoDespawn(Npc npc)
     {
+        // The lifetime of a summoned monster also runs out after it died. It was despawned then, once is enough.
+        if (npc.IsDeleted || npc.Despawn != DateTime.MinValue)
+            return;
+
         try
         {
             lock (_spawnLock)

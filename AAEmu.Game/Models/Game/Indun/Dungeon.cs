@@ -274,6 +274,15 @@ public class Dungeon
 
         foreach (var player in World.GetAllCharacters())
         {
+            // Whoever is still inside goes back to the main world, nobody can move in a world that is gone
+            if (player.Transform.InstanceId == World.Id)
+            {
+                if (IsSystem)
+                    LeaveSystemInstance(player);
+                else
+                    LeaveDungeonInstance(player);
+            }
+
             _ = RemovePlayer(player);
         }
 
@@ -494,7 +503,8 @@ public class Dungeon
 
         Logger.Info($"Player {character.Name} has left the party {teamId}!");
         character.SendErrorMessage(ErrorMessageType.InstanceLeaveParty);
-        if (World.HasCharacter(character.Id) && character.Transform.InstanceId == _zoneInstanceId.InstanceId)
+        // The dungeon can be gone before the party breaks up
+        if (World?.HasCharacter(character.Id) == true && character.Transform.InstanceId == _zoneInstanceId.InstanceId)
         {
             PlayersWithAccess.Remove(character.Id);
             _leaveRequests.TryAdd(character.Id, DateTime.UtcNow.AddSeconds(AppConfiguration.Instance.Dungeons.AutoTeamDisbandKickTime));

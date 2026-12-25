@@ -120,7 +120,7 @@ public class TransferSpawner : Spawner<Transfer>
         if (transfer.Respawn == DateTime.MinValue)
         {
             _spawned.Remove(transfer);
-            ObjectIdManager.Instance.ReleaseId(transfer.ObjId);
+            transfer.ReleaseObjId();
             _spawnCount--;
         }
 

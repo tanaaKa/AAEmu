@@ -35,19 +35,60 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
     /// </summary>
     public uint LastWatchedLook { get; set; }
 
+    /// <summary>
+    /// Lists an object here when this is its region and takes it off the list when it is not.
+    /// Called for the old and the new region after every change, so the last call always leaves the right state,
+    /// whichever order threads that move or delete the same object come in.
+    /// </summary>
+    public void Settle(GameObject obj)
+    {
+        lock (_objectsLock)
+        {
+            var belongs = obj.Region == this;
+            if (belongs == _objects.Contains(obj))
+                return;
+
+            if (!belongs)
+            {
+                RemoveObject(obj);
+                return;
+            }
+
+            Enlist(obj);
+        }
+
+        Arrived(obj);
+    }
+
     public void AddObject(GameObject obj)
     {
         if (obj == null)
             return;
         lock (_objectsLock)
-        {
-            _objects = [.. _objects, obj];
-            if (obj is Unit unit)
-                _units = [.. _units, unit];
-            if (obj is Character character)
-                _characters = [.. _characters, character];
-        }
+            Enlist(obj);
 
+        Arrived(obj);
+    }
+
+    /// <summary>
+    /// Puts an object on the lists. The player count changes under the same lock as in RemoveObject.
+    /// </summary>
+    private void Enlist(GameObject obj)
+    {
+        _objects = [.. _objects, obj];
+        if (obj is Unit unit)
+            _units = [.. _units, unit];
+        if (obj is Character character)
+        {
+            _characters = [.. _characters, character];
+            foreach (var region in GetNeighbors())
+                if (region != null)
+                    Interlocked.Increment(ref region._playerCount);
+        }
+    }
+
+    private void Arrived(GameObject obj)
+    {
         if (obj.Transform != null)
         {
             obj.Transform.InstanceId = _worldInstance.Id;
@@ -56,12 +97,6 @@ public class Region(WorldInstance worldInstance, int x, int y, uint zoneKey)
                 obj.Transform.ZoneId = zoneId;
         }
 
-        if (obj is Character)
-        {
-            foreach (var region in GetNeighbors())
-                if (region != null)
-                    Interlocked.Increment(ref region._playerCount);
-        }
         // Show debug info to subscribed players
         if (obj.Transform?._debugTrackers?.Count > 0)
             foreach (var chr in obj.Transform._debugTrackers)

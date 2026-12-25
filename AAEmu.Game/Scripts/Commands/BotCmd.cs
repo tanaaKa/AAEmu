@@ -333,7 +333,7 @@ public class BotCmd : ICommand
         ("server", "Server", ServerDetails),
         ("routes", "Route searches", () => $"{BotPathfinder.Searches} searches, {BotPathfinder.Failures} without a route " +
             $"(no data {BotPathfinder.NoData}, none found {BotPathfinder.NoRoute}, detour {BotPathfinder.Detours}, led back {BotPathfinder.Backtracks}, error {BotPathfinder.Errors})"),
-        ("travel", "Travel", () => $"{BotTraveller.Diagnostics}, stopped at the map edge {BotMover.EdgeStops}, put back on the map {BotMover.Rescues}, lost by the world {BotMover.Lost}, turned back and forth {BotMover.Dithers}"),
+        ("travel", "Travel", () => $"{BotTraveller.Diagnostics}, stopped at the map edge {BotMover.EdgeStops}, put back on the map {BotMover.Rescues}, lost by the world {BotMover.Lost}, turned back and forth {BotMover.Dithers}, {BotStandstill.Diagnostics}, {BotStalemate.Diagnostics}"),
         ("rides", "Carriages and airships", () => BotPassenger.Diagnostics),
         ("quests", "Quests", () => $"{BotQuester.Accepted} taken, {BotQuester.Completed} completed, {BotQuester.Abandoned} given up, {BotQuestCatalog.SupportedQuests} known, {BotQuester.MovedOn} moves to a new area"),
         ("gathering", "Gathering", () => $"{BotGatherer.Gathered} nodes gathered ({BotGatherer.Diagnostics})"),

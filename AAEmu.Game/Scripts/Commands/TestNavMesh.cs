@@ -1,6 +1,5 @@
 ﻿using System.Numerics;
 using AAEmu.Game.Core.Managers;
-using AAEmu.Game.Core.Managers.Id;
 using AAEmu.Game.Core.Managers.UnitManagers;
 using AAEmu.Game.Models;
 using AAEmu.Game.Models.Game;
@@ -37,8 +36,8 @@ public class TestNavMesh : ICommand
     {
         foreach (var marker in Markers)
         {
-            ObjectIdManager.Instance.ReleaseId(marker.ObjId);
             marker.Delete();
+            marker.ReleaseObjId();
         }
         Markers.Clear();
     }

@@ -79,4 +79,31 @@ public class RegionTests
     {
         await Assert.That(Create().IsNeighborOf(new Region(null, x, y, 0))).IsEqualTo(expected);
     }
+
+    [Test]
+    public async Task Settle_MovedByOneThreadAndRemovedByAnother_LeavesNothingBehind()
+    {
+        var regions = Enumerable.Range(0, 3).Select(x => new Region(null, x, 0, 0)).ToArray();
+        var npcs = Enumerable.Range(1, 300).Select(id => CreateNpc((uint)id)).ToArray();
+
+        var movers = Enumerable.Range(0, 4).Select(worker => Task.Run(() =>
+        {
+            var random = new Random(worker);
+            for (var i = 0; i < 20000; i++)
+            {
+                var npc = npcs[random.Next(npcs.Length)];
+                var from = npc.Region;
+                var to = random.Next(4) is var next && next < 3 ? regions[next] : null;
+                if (from == to || !npc.TryChangeRegion(from, to))
+                    continue;
+
+                to?.Settle(npc);
+                from?.Settle(npc);
+            }
+        }));
+        await Task.WhenAll(movers);
+
+        foreach (var region in regions)
+            await Assert.That(Ids(region, 0)).IsEquivalentTo(npcs.Where(npc => npc.Region == region).Select(npc => npc.ObjId).ToList());
+    }
 }

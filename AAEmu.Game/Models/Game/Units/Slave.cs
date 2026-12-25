@@ -931,13 +931,13 @@ public class Slave : Unit
         {
             doodad.IsPersistent = false;
             doodad.Delete();
-            ObjectIdManager.Instance.ReleaseId(doodad.ObjId);
+            doodad.ReleaseObjId();
         }
 
         foreach (var slave in AttachedSlaves)
         {
             slave.Delete();
-            ObjectIdManager.Instance.ReleaseId(slave.ObjId);
+            slave.ReleaseObjId();
         }
     }
 

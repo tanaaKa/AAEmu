@@ -5,7 +5,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace AAEmu.Game.Core.Managers.Id;
 
-public class ObjectIdManager() : IdManager("ObjectIdManager", FirstId, LastId, ObjTables, Exclude), IObjectIdManager
+/// <summary>
+/// Ids of everything in the world. A client or a running skill may still mean the old object for a moment, so a free id is reused as late as possible.
+/// </summary>
+public class ObjectIdManager() : IdManager("ObjectIdManager", FirstId, LastId, ObjTables, Exclude, reuseLate: true), IObjectIdManager
 {
     private static ObjectIdManager _instance;
     private const uint FirstId = 0x00000100;

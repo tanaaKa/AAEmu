@@ -322,9 +322,8 @@ public class HousingManager(
                     {
                         var extra = matches[i];
                         house.AttachedDoodads.Remove(extra);
-                        if (extra.ObjId > 0)
-                            ObjectIdManager.Instance.ReleaseId(extra.ObjId);
                         extra.Delete();
+                        extra.ReleaseObjId();
                         removedCount++;
                     }
                 }

@@ -1099,7 +1099,7 @@ public class SpawnManager(WorldInstance parentWorld)
                     else
                         obj.Delete();
 
-                    ObjectIdManager.Instance.ReleaseId(obj.ObjId);
+                    obj.ReleaseObjId();
                     RemoveDespawn(obj);
                 }
             }

@@ -23,10 +23,11 @@ public class IdManager
     private readonly int _freeIdSize;
     private readonly string[,] _objTables;
     private readonly bool _distinct;
+    private readonly bool _reuseLate;
     private readonly object _lock = new();
 
     // ReSharper disable once MemberCanBeProtected.Global
-    public IdManager(string name, uint firstId, uint lastId, string[,] objTables, uint[] exclude, bool distinct = false)
+    public IdManager(string name, uint firstId, uint lastId, string[,] objTables, uint[] exclude, bool distinct = false, bool reuseLate = false)
     {
         _name = name;
         _firstId = firstId;
@@ -34,6 +35,7 @@ public class IdManager
         _objTables = objTables;
         _exclude = exclude;
         _distinct = distinct;
+        _reuseLate = reuseLate;
         // The range of items and others does not fit an int. It turned negative and the ids ran out at the first 100,000.
         _freeIdSize = (int)Math.Min(_lastId - _firstId, int.MaxValue);
         PrimeFinder.Init();
@@ -165,7 +167,8 @@ public class IdManager
             else if (objectId > -1)
             {
                 _freeIds.Clear(objectId);
-                if (_nextFreeId > objectId)
+                // An id that is reused late goes to nobody else before all others had their turn
+                if (!_reuseLate && _nextFreeId > objectId)
                     _nextFreeId = objectId;
                 Interlocked.Increment(ref _freeIdCount);
             }

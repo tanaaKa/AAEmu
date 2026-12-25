@@ -580,14 +580,35 @@ public class BotManager : Singleton<BotManager>
         var position = target.Transform.World.Position;
         var rotation = target.Transform.World.Rotation;
 
+        if (!BotMover.InsideWorld(character, position.X, position.Y))
+        {
+            error = $"{target.Name} is outside the map";
+            return false;
+        }
+
         // No client is driving this character, so the server moves it and shows it again to everyone nearby
-        bot.Brain.Passenger.LetGo(character);
-        bot.Brain.Sailor.LetGo(character);
+        LetGoOfEverything(bot, character);
         bot.Mover.ClearPath();
         character.Hide();
         character.SetPosition(position.X + PlacementOffset, position.Y, position.Z, rotation.X, rotation.Y, rotation.Z);
         character.Show();
         return true;
+    }
+
+    /// <summary>
+    /// Takes a bot off whatever it rides, sails or stands on before it is put somewhere else.
+    /// A place in the world counts as an offset for whoever is still attached to something, a bot moved
+    /// that way ended up kilometers from where it was sent.
+    /// </summary>
+    private static void LetGoOfEverything(Bot bot, Character character)
+    {
+        // A bot that is moved out of the saddle would leave its seat marked as taken
+        if (character.IsRiding)
+            bot.Brain.DismountLostMount(character);
+        bot.Brain.Passenger.LetGo(character);
+        bot.Brain.Sailor.LetGo(character);
+        character.Transform.Parent = null;
+        character.Transform.StickyParent = null;
     }
 
     /// <summary>
@@ -607,15 +628,7 @@ public class BotManager : Singleton<BotManager>
             return false;
         }
 
-        // A bot that is moved out of the saddle would leave its seat marked as taken
-        if (character.IsRiding)
-            bot.Brain.DismountLostMount(character);
-        bot.Brain.Passenger.LetGo(character);
-        bot.Brain.Sailor.LetGo(character);
-
-        // A place in the world counts as an offset for whoever is still attached to something
-        character.Transform.Parent = null;
-        character.Transform.StickyParent = null;
+        LetGoOfEverything(bot, character);
 
         // Mobs that still hunt the bot would follow it to the new place and never leave their fight
         foreach (var hunter in character.IsInAggroListOf.Values)

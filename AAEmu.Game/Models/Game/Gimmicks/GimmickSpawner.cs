@@ -139,7 +139,7 @@ public class GimmickSpawner : Spawner<Gimmick>
         if (gimmick.Respawn == DateTime.MinValue)
         {
             if (gimmick.ObjId > 0)
-                ObjectIdManager.Instance.ReleaseId(gimmick.ObjId);
+                gimmick.ReleaseObjId();
             if (gimmick.GimmickId > 0)
                 GimmickIdManager.Instance.ReleaseId(gimmick.GimmickId);
         }

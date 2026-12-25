@@ -41,6 +41,18 @@
         public int LevelMoveKills { get; set; } = 6;
 
         /// <summary>
+        /// A bot that achieves nothing and does not leave its surroundings for this many minutes drops what it is doing
+        /// and goes to a place of its level. 0 turns this off.
+        /// </summary>
+        public int StandstillMinutes { get; set; } = 20;
+
+        /// <summary>
+        /// A bot gives up on an enemy whose health has not reached a new low for this many seconds and leaves it alone
+        /// for ten minutes. 0 turns this off.
+        /// </summary>
+        public int GiveUpFightSeconds { get; set; } = 60;
+
+        /// <summary>
         /// Bots keep savings and only spend a share of their money on gear, see <see cref="BotPopulationRules"/>
         /// </summary>
         public bool Budget { get; set; } = true;

@@ -35,7 +35,7 @@ public class SlaveSpawner : Spawner<Slave>
         if (slave.Respawn == DateTime.MinValue)
         {
             _spawned.Remove(slave);
-            ObjectIdManager.Instance.ReleaseId(slave.ObjId);
+            slave.ReleaseObjId();
             _spawnCount--;
         }
 

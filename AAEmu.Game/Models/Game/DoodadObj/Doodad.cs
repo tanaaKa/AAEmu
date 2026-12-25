@@ -337,7 +337,7 @@ public class Doodad : BaseUnit
     /// </summary>
     public DateTime OverridePhaseTime { get; set; } = DateTime.MinValue;
 
-    private bool _deleted;
+    private volatile bool _deleted;
 
     /// <summary>
     /// Seat data for this Doodad
@@ -942,6 +942,29 @@ public class Doodad : BaseUnit
         stream.Write(Data); // data
 
         return stream;
+    }
+
+    /// <summary>
+    /// Puts the doodad into the world, unless its first phase has already removed it on another thread
+    /// </summary>
+    public override void Spawn()
+    {
+        if (_deleted)
+            return;
+
+        base.Spawn();
+        if (_deleted)
+            ParentWorld?.RemoveObject(this);
+    }
+
+    public override void Show()
+    {
+        if (_deleted)
+            return;
+
+        base.Show();
+        if (_deleted)
+            Hide();
     }
 
     /// <summary>
