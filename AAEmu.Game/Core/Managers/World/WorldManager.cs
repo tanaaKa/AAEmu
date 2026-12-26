@@ -211,12 +211,35 @@ public class WorldManager(
             }
         }
 
+        UnloadEmptyPlaces();
+
         var took = Stopwatch.GetElapsedTime(started);
         if (took.TotalMilliseconds > 100)
         {
             Logger.Warn($"ActiveRegionTick took {took.TotalMilliseconds:F0} ms, {forPlayers.TotalMilliseconds:F0} ms of it for {characters.Count} characters " +
                         $"and the rest for pets and {spawnerCount} spawners. There are {MainWorld?.GetAllNpcs().Count ?? 0} monsters in the main world");
         }
+    }
+
+    private static readonly TimeSpan s_unloadInterval = TimeSpan.FromSeconds(10);
+    private const int UnloadAtOnce = 500;
+    private DateTime _unloadedAt;
+
+    /// <summary>
+    /// Monsters used to stay for as long as the server ran once somebody had been near them.
+    /// Instances go away as a whole, so this is for the main world only.
+    /// </summary>
+    private void UnloadEmptyPlaces()
+    {
+        var minutes = AppConfiguration.Instance.World.UnloadEmptyPlacesMinutes;
+        var now = DateTime.UtcNow;
+        if (minutes <= 0 || MainWorld == null || now - _unloadedAt < s_unloadInterval)
+            return;
+
+        _unloadedAt = now;
+        var unloaded = MainWorld.SpawnManager.UnloadEmptyPlaces(now.AddMinutes(-minutes), UnloadAtOnce);
+        if (unloaded > 0)
+            Logger.Debug($"{unloaded} monsters left the main world, nobody was near them for {minutes} minutes");
     }
 
     /// <summary>

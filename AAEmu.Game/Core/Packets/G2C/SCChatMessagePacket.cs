@@ -16,6 +16,15 @@ public class SCChatMessagePacket : GamePacket
     private readonly int _ability;
     private readonly byte _languageType;
 
+    /// <summary>Kind of chat the message belongs to</summary>
+    public ChatType Type => _type;
+
+    /// <summary>Who said it, null for messages of the server</summary>
+    public Character Sender => _character;
+
+    /// <summary>The words as they were typed, without the mark game masters get</summary>
+    public string Message => _message;
+
     public SCChatMessagePacket(ChatType type, string message) : base(SCOffsets.SCChatMessagePacket, 1)
     {
         _type = type;

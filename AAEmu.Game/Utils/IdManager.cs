@@ -65,9 +65,9 @@ public class IdManager
             {
                 allUsedObjects = ExtractUsedObjectIdTable();
             }
-            catch
+            catch (Exception e)
             {
-                Logger.Warn($"{_name} failed to read from database, reverting to default");
+                Logger.Warn($"{_name} failed to read from database, reverting to default. {e.Message}");
             }
 
             foreach (var usedObjectId in allUsedObjects)
@@ -83,6 +83,9 @@ public class IdManager
 
                 if (objectId >= _freeIds.Count)
                     IncreaseBitSetCapacity(objectId + 1);
+                // The same id can be in the tables more than once
+                if (_freeIds.Get(objectId))
+                    continue;
                 _freeIds.Set(objectId);
                 Interlocked.Decrement(ref _freeIdCount);
             }
@@ -101,7 +104,7 @@ public class IdManager
         return true;
     }
 
-    private uint[] ExtractUsedObjectIdTable()
+    protected virtual uint[] ExtractUsedObjectIdTable()
     {
         if (_objTables.Length < 2)
             return [];
@@ -122,9 +125,10 @@ public class IdManager
         {
             if (!reader.Read())
                 throw new GameException("IdManager: can't extract count ids");
-            if (reader.GetInt32(0) != reader.GetInt32(1) && !_distinct)
-                throw new GameException("IdManager: there are duplicates in object ids");
             count = reader.GetInt32(0);
+            // Giving up here made every id look free, and the ids of all others were handed out a second time
+            if (count != reader.GetInt32(1) && !_distinct)
+                Logger.Warn($"{_name}: {count - reader.GetInt32(1)} ids are in the database more than once");
         }
 
         if (count == 0)
@@ -174,6 +178,37 @@ public class IdManager
             }
             else
                 Logger.Error($"{_name}: release objectId {usedObjectId} failed");
+        }
+    }
+
+    /// <summary>
+    /// Makes sure an id that came out of the database is not handed out to anybody else
+    /// </summary>
+    protected void MarkUsed(uint usedObjectId)
+    {
+        lock (_lock)
+        {
+            if (!_initialized)
+                Initialize();
+
+            if (usedObjectId < _firstId)
+                return;
+
+            var objectId = (int)(usedObjectId - _firstId);
+            if (objectId >= _freeIds.Count)
+                IncreaseBitSetCapacity(objectId + 1);
+            if (_freeIds.Get(objectId))
+                return;
+
+            // The next free id is always kept ready, so it moves on when it is this one
+            if (_nextFreeId == objectId)
+            {
+                GetNextId();
+                return;
+            }
+
+            _freeIds.Set(objectId);
+            Interlocked.Decrement(ref _freeIdCount);
         }
     }
 

@@ -288,6 +288,32 @@ public class BotParty(Bot bot)
         return result;
     }
 
+    /// <summary>
+    /// Everybody who hears the leader in party or raid chat, in the same order for every bot
+    /// </summary>
+    /// <param name="character">The bot's character</param>
+    /// <param name="leader">Who speaks</param>
+    /// <param name="wholeRaid">False when only the speaker's own party of a raid hears it</param>
+    public static List<BotPartyMember> Listeners(Character character, Character leader, bool wholeRaid)
+    {
+        var result = new List<BotPartyMember>();
+        var team = TeamManager.Instance.GetActiveTeamByUnit(character.Id);
+        if (team?.Members == null)
+            return result;
+
+        var party = Team.Team.GetParty(team.GetIndex(leader.Id));
+        for (var i = 0; i < team.Members.Length; i++)
+        {
+            var member = team.Members[i]?.Character;
+            if (member == null || member.Id == leader.Id || !member.IsOnline || !wholeRaid && Team.Team.GetParty(i) != party)
+                continue;
+
+            result.Add(new BotPartyMember(member.Name, BotManager.IsBot(member), RoleOf(member)));
+        }
+
+        return result;
+    }
+
     /// <summary>What somebody in a party does for it, for a player their skill trees tell</summary>
     public static BotRole RoleOf(Character member)
     {

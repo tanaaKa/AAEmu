@@ -24,6 +24,7 @@
         "NpcChaseRouteFixes": true,
         "NpcLookIntervalMs": 400,
         "NpcUnwatchedPassDivider": 4,
+        "UnloadEmptyPlacesMinutes": 5,
         "PreLoadTerrain": false,
         "MaxInstances": 32,
         "TargetPhysicsTps": 25.0,

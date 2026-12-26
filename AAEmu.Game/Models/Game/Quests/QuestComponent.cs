@@ -73,6 +73,7 @@ public class QuestComponent : IQuestComponent
         {
             Parent.Parent.UseSkillAndBuff(Template);
             Parent.Parent.SetNpcAggro(Template);
+            Parent.Parent.StartNpcAi(Template);
         }
 
         return res;

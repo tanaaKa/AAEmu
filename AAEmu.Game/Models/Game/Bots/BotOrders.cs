@@ -216,8 +216,8 @@ public class BotOrders(Bot bot)
     /// <param name="leader">Who gave the order</param>
     /// <param name="command">The order</param>
     /// <param name="argument">What came after the first word</param>
-    /// <param name="whispered">The order was whispered to this bot and not said to the whole party</param>
-    /// <param name="say">Whispers an answer to the leader</param>
+    /// <param name="whispered">The order was whispered to this bot or named it in party chat, and was not simply said to all</param>
+    /// <param name="say">Whispers an answer to the leader, stays silent when another bot answers for it</param>
     /// <returns>False when the order is not one of these</returns>
     public bool Handle(Character character, Character leader, BotChatCommand command, string argument, bool whispered, Action<string> say)
     {
@@ -258,12 +258,9 @@ public class BotOrders(Bot bot)
         if (!Config.Orders)
             return true;
 
-        // In party chat every bot hears the order, only a whisper picks one of them
+        // Said to nobody in particular, it could just as well be conversation
         if (!whispered)
-        {
-            say("Whisper that to the one of us you mean");
             return true;
-        }
 
         Interlocked.Increment(ref s_orders);
         try

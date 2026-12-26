@@ -2,9 +2,13 @@
 using AAEmu.Game.Core.Managers;
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Packets.G2C;
+using AAEmu.Game.GameData;
+using AAEmu.Game.Models.Game.AI.Enums;
+using AAEmu.Game.Models.Game.AI.v2.Params;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Items.Actions;
+using AAEmu.Game.Models.Game.NPChar;
 using AAEmu.Game.Models.Game.Quests.Static;
 using AAEmu.Game.Models.Game.Quests.Templates;
 using AAEmu.Game.Models.Game.Skills;
@@ -282,7 +286,7 @@ public partial class Quest : PacketMarshaler
             }
             else if (component.NpcId > 0)
             {
-                var npc = ((Character)Owner).ParentWorld.GetNpcByTemplateId(component.NpcId);
+                var npc = FindNearestNpc(component.NpcId);
                 npc?.UseSkill(component.SkillId, npc);
             }
         }
@@ -299,9 +303,69 @@ public partial class Quest : PacketMarshaler
         {
             if (component.NpcId > 0)
             {
-                var npc = ((Character)Owner).ParentWorld.GetNpcByTemplateId(component.NpcId);
+                var npc = FindNearestNpc(component.NpcId);
                 npc?.SetFaction(FactionsEnum.Monstrosity); // TODO mb Hostile
             }
+        }
+    }
+
+    // How far from the player the NPC of a quest step can stand
+    private const float QuestNpcRange = 100f;
+    private readonly HashSet<uint> _startedNpcAi = [];
+
+    // How many seconds an NPC waits at the end of its route before it leaves, a new one then comes to its old place
+    private const uint WaitAtEndOfRoute = 180;
+
+    /// <summary>
+    /// Finds the NPC a quest step means, which is the nearest one when there are several of the same kind
+    /// </summary>
+    private Npc FindNearestNpc(uint templateId)
+    {
+        var character = (Character)Owner;
+        return WorldManager.GetAround<Npc>(character, QuestNpcRange, true)
+                   .Where(npc => npc.TemplateId == templateId && !npc.IsDead)
+                   .MinBy(npc => npc.GetDistanceTo(character))
+               ?? character.ParentWorld.GetNpcByTemplateId(templateId);
+    }
+
+    /// <summary>
+    /// Lets the NPC of a finished quest step follow the player, walk its route or run its list of commands
+    /// </summary>
+    /// <param name="component"></param>
+    public void StartNpcAi(QuestComponentTemplate component)
+    {
+        if (component is not { NpcId: > 0, NpcAiId: QuestNpcAiName.FollowUnit or QuestNpcAiName.FollowPath or QuestNpcAiName.RunCommandSet })
+            return;
+
+        // The NPC would be away all the time for the players if it left with every bot
+        if (Owner is not Character character || BotManager.IsBot(character))
+            return;
+
+        // A finished step is looked at again with every change of the others
+        if (!_startedNpcAi.Add(component.Id))
+            return;
+
+        var npc = FindNearestNpc(component.NpcId);
+        if (npc?.Ai == null || npc.IsInBattle)
+            return;
+
+        switch (component.NpcAiId)
+        {
+            case QuestNpcAiName.FollowUnit:
+                npc.Ai.FollowForQuest(character, TemplateId);
+                break;
+            case QuestNpcAiName.FollowPath:
+                var route = new AiCommands { CmdId = AiCommandCategory.FollowPath, Param1 = (uint)component.AiPathTypeId, Param2 = component.AiPathName };
+                // Without the wait and the end it would stand there until the server stops
+                if (component.AiPathTypeId == PathType.Idle)
+                    npc.Ai.ReplaceAiCommands([route, new AiCommands { CmdId = AiCommandCategory.Timeout, Param1 = WaitAtEndOfRoute }, new AiCommands { CmdId = AiCommandCategory.FollowPath, Param1 = (uint)PathType.Remove }]);
+                else
+                    npc.Ai.ReplaceAiCommands([route]);
+                break;
+            case QuestNpcAiName.RunCommandSet:
+                if (AiGameData.Instance.GetAiCommands(component.AiCommandSetId) is { Count: > 0 } commands)
+                    npc.Ai.ReplaceAiCommands(commands);
+                break;
         }
     }
 

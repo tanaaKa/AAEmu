@@ -9,6 +9,9 @@ public class BuffTriggersHandler(Buff buff)
     private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
     private readonly List<BuffTrigger> _triggers = [];
 
+    /// <summary>True for a buff that does something when it is taken away</summary>
+    public bool HasDispelEffects => _triggers.Exists(trigger => trigger.Template.Kind == BuffEventTriggerKind.Dispelled);
+
     public void SubscribeEvents()
     {
         var buffId = buff.Template.BuffId;
@@ -110,12 +113,14 @@ public class BuffTriggersHandler(Buff buff)
             }
         }
     }
-    public void UnsubscribeEvents()
+    /// <summary>
+    /// Ends all triggers of the buff
+    /// </summary>
+    /// <param name="isTakenAway">True when the buff did not simply run out</param>
+    public void UnsubscribeEvents(bool isTakenAway)
     {
-        //TODO These invokes need to be moved to better locations
-        //TODO: Make sure this is when buff time runs out?
-        //Not sure if this is for expiration or for being dispelled aka Purged
-        buff.Events.OnDispelled(buff, new OnDispelledArgs());
+        if (isTakenAway)
+            buff.Events.OnDispelled(buff, new OnDispelledArgs());
         foreach (var trigger in _triggers)
         {
             switch (trigger.Template.Kind)

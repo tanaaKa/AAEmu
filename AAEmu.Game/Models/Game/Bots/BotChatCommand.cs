@@ -41,6 +41,8 @@ public static class BotChatCommands
     public const string HelpText = "I understand: follow, stay, attack, grind, leave, role, tank, heal, dps, close, line, wedge, circle, spread, " +
                                    "passive, defensive, aggressive, loot, noloot, tight, loose, strategy, bags, give, sell, equip, use";
 
+    public const string AddressHelpText = "In party chat start with whom you mean, like Alia stay, alia and bren attack, healers follow, all but Alia stay or all sell";
+
     /// <summary>The formation a command asks for, when it is one</summary>
     public static BotFormation? FormationOf(BotChatCommand command)
     {

@@ -35,4 +35,7 @@ public sealed record TowerDefSite(uint Id, string Title, string StartMessage, st
 
     /// <summary>Everything that only belongs there while it is open, by npc id</summary>
     public IReadOnlySet<uint> Npcs { get; } = Waves.SelectMany(wave => wave.Targets.Keys.Concat(wave.Callers)).Append(CentreNpcId).ToHashSet();
+
+    /// <summary>Monsters that belong to it although no wave asks for them, they come along with the others</summary>
+    public IReadOnlyList<uint> Companions { get; set; } = [];
 }

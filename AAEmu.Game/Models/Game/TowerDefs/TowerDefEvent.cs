@@ -118,7 +118,10 @@ public sealed class TowerDefEvent(TowerDefSite site, DateTime startedAt)
                 return null;
 
             _nextCall[place] = now + pause;
-            return TowerDefRules.PickNext(_left.Select(entry => (entry.Key, entry.Value, _monsters.Values.Count(monster => monster.Npc.TemplateId == entry.Key))));
+            var next = TowerDefRules.PickNext(_left.Select(entry => (entry.Key, entry.Value, _monsters.Values.Count(monster => monster.Npc.TemplateId == entry.Key))));
+            if (next == null && _left.Count > 0 && site.Companions.Count > 0)
+                next = site.Companions[Random.Shared.Next(site.Companions.Count)];
+            return next;
         }
     }
 

@@ -1,0 +1,29 @@
+[
+  {
+    "UnitId": 8017,
+    "Title": "The Form and Application of Tri-Dimensional Magic, Part 2",
+    "Position": {
+      "X": 991.6,
+      "Y": 413.11,
+      "Z": 173.41
+    }
+  },
+  {
+    "UnitId": 8016,
+    "Title": "The Form and Application of Tri-Dimensional Magic, Part 1",
+    "Position": {
+      "X": 992.9,
+      "Y": 413.11,
+      "Z": 173.41
+    }
+  },
+  {
+    "UnitId": 8018,
+    "Title": "The Form and Application of Tri-Dimensional Magic, Part 3",
+    "Position": {
+      "X": 990.3,
+      "Y": 413.11,
+      "Z": 173.41
+    }
+  }
+]

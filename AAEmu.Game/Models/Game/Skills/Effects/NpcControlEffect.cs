@@ -48,7 +48,8 @@ public class NpcControlEffect : EffectTemplate
                         // The AI walks the route itself, the simulation is for NPCs without one
                         if (targetNpc.Ai != null)
                         {
-                            if (!string.IsNullOrEmpty(ParamString) && AiPathsManager.Instance.LoadAiPathPoints(ParamString).Count > 0)
+                            if (ParamInt == (uint)PathType.Remove ||
+                                (!string.IsNullOrEmpty(ParamString) && AiPathsManager.Instance.LoadAiPathPoints(ParamString).Count > 0))
                                 targetNpc.Ai.ReplaceAiCommands([new AiCommands { CmdId = AiCommandCategory.FollowPath, Param1 = ParamInt, Param2 = ParamString }]);
                             else
                                 Simulation.WarnMissingPath(ParamString);

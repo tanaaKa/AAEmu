@@ -43,10 +43,13 @@ public class TowerDefManager : Singleton<TowerDefManager>, ITowerDefManager
     private readonly object _lock = new();
     private readonly List<TowerDefEvent> _running = [];
     private IReadOnlyList<TowerDefSite> _sites = [];
-    private bool _isReady;
+    private volatile bool _isReady;
     private float _lastHour;
 
     public IReadOnlyList<TowerDefSite> Sites => _sites;
+
+    /// <summary>True once the monsters that only come with an event are held back</summary>
+    public bool IsReady => _isReady;
 
     public IReadOnlyList<TowerDefEvent> Running
     {
@@ -302,8 +305,11 @@ public class TowerDefManager : Singleton<TowerDefManager>, ITowerDefManager
         var count = 0;
         foreach (var site in sites)
         {
+            var companions = new HashSet<uint>();
             foreach (var index in TowerDefRules.FindEventSpawners(entries, site.Npcs, [.. site.Places, .. site.Centres], SiteRange))
             {
+                if (!site.Npcs.Contains(spawners[index].UnitId))
+                    companions.Add(spawners[index].UnitId);
                 if (spawners[index].IsHeldBack)
                     continue;
 
@@ -311,6 +317,8 @@ public class TowerDefManager : Singleton<TowerDefManager>, ITowerDefManager
                 spawners[index].DespawnNpcsNow();
                 count++;
             }
+
+            site.Companions = [.. companions];
         }
 
         Logger.Info($"{count} npcs only come while a rift is open");

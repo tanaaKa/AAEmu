@@ -25,6 +25,7 @@ public class Buff
     private int _count;
     private int _isStopped;
     private bool _isDispelled;
+    private bool _hasRunOut;
 
     public uint Index { get; set; }
     public Skill Skill { get; set; }
@@ -43,6 +44,7 @@ public class Buff
             {
                 Volatile.Write(ref _isStopped, 0);
                 _isDispelled = false;
+                _hasRunOut = false;
             }
 
             field = value;
@@ -160,8 +162,7 @@ public class Buff
                         }
                     }
 
-                    //Buff seems to come to natural expiration here
-                    //Events.OnTimeout(this, new OnTimeoutArgs());
+                    _hasRunOut = true;
                     State = EffectState.Finishing;
                     break;
                 }
@@ -248,9 +249,12 @@ public class Buff
         if (Interlocked.Exchange(ref _isStopped, 1) != 0)
             return;
 
-        if (!_isDispelled)
+        // A buff has effects for running out and effects for being taken away, and only one of them happens.
+        // One that ends early and has nothing for being taken away does what it does when it runs out.
+        var isTakenAway = !_hasRunOut && (_isDispelled || Triggers.HasDispelEffects);
+        if (!isTakenAway)
             Events.OnTimeout(this, new OnTimeoutArgs());
-        Triggers.UnsubscribeEvents();
+        Triggers.UnsubscribeEvents(isTakenAway);
         Owner.Buffs.RemoveEffect(this);
         Template.Dispel(Caster, Owner, this, replace);
 

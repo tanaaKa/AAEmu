@@ -14,7 +14,7 @@ namespace AAEmu.Game.Core.Managers;
 public class FriendMananger : Singleton<FriendMananger>, IFriendManager
 {
     private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
-    private Dictionary<uint, FriendTemplate> _allFriends; // temp id, template
+    private Dictionary<uint, FriendTemplate> _allFriends = []; // temp id, template
 
     public void Load()
     {

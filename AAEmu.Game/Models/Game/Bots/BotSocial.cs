@@ -579,7 +579,49 @@ public class BotSocial(Bot bot)
         // Only the party leader gives orders, otherwise any player could walk off with someone's bots
         var argument = "";
         var leader = _leader;
-        var command = leader != null && leader.Id == senderId ? BotChatCommands.Parse(message, out argument) : BotChatCommand.None;
+        var command = BotChatCommand.None;
+        var isPicked = type == ChatType.Whisper;
+        var isAnswering = true;
+        if (leader != null && leader.Id == senderId)
+        {
+            if (isPicked)
+            {
+                command = BotChatCommands.Parse(message, out argument);
+            }
+            else
+            {
+                var call = BotPartyCallRules.Read(message, BotParty.Listeners(character, leader, type != ChatType.Party));
+                if (call.Unclear.Length > 0)
+                {
+                    if (call.IsSpeaker(character.Name))
+                        Say(leader, $"There is more than one {call.Unclear} here, who do you mean?");
+                    return;
+                }
+
+                command = BotChatCommands.Parse(call.Order, out argument);
+                if (command == BotChatCommand.None || !call.IsFor(character.Name))
+                    return;
+
+                isAnswering = call.IsSpeaker(character.Name) || call.IsAddressed && BotPartyCallRules.EveryoneAnswers(command);
+                if (BotPartyCallRules.NeedsAddress(command) && !call.IsAddressed)
+                {
+                    // "tank is low" is conversation and no order
+                    if (isAnswering && (BotChatCommands.RoleOf(command) == null || argument.Length == 0))
+                        Say(leader, $"Start with whom you mean, like {character.Name} {message.Trim()}, or with all");
+                    return;
+                }
+
+                if (command == BotChatCommand.Give && call.Called.Count > 1)
+                {
+                    if (isAnswering)
+                        Say(leader, "We can only trade with you one at a time, name one of us");
+                    return;
+                }
+
+                isPicked = call.IsAddressed;
+            }
+        }
+
         if (command == BotChatCommand.None)
         {
             // Not an order: a whisper is small talk, party and raid chat is left alone
@@ -588,58 +630,59 @@ public class BotSocial(Bot bot)
             return;
         }
 
+        // An order to several bots is confirmed by one of them
+        void Answer(string text)
+        {
+            if (isAnswering)
+                Say(leader, text);
+        }
+
         switch (command)
         {
             case BotChatCommand.Follow:
                 _assist = true;
                 bot.Brain.Grind = false;
                 FollowLeader();
-                Say(leader, "Following you");
+                Answer("Following you");
                 break;
             case BotChatCommand.Stay:
                 _assist = false;
                 _isFollowing = false;
                 bot.Brain.StopCombat();
                 bot.Mover.Stop();
-                Say(leader, "Staying here");
+                Answer("Staying here");
                 break;
             case BotChatCommand.Attack:
                 _assist = true;
                 if (leader.CurrentTarget is Unit target && bot.Brain.Attack(target))
-                    Say(leader, "Attacking your target");
+                    Answer("Attacking your target");
                 else
-                    Say(leader, "I cannot attack that");
+                    Answer("I cannot attack that");
                 break;
             case BotChatCommand.Grind:
                 _assist = false;
                 _isFollowing = false;
                 bot.Mover.Stop();
                 bot.Brain.Grind = true;
-                Say(leader, "Hunting around here");
+                Answer("Hunting around here");
                 break;
             case BotChatCommand.Leave:
-                Say(leader, "Leaving the party");
+                Answer("Leaving the party");
                 LeaveTeam(character);
                 break;
             case BotChatCommand.Help:
-                Say(leader, BotChatCommands.HelpText);
+                Answer(BotChatCommands.HelpText);
+                Answer(BotChatCommands.AddressHelpText);
                 break;
             case BotChatCommand.Role:
-                Say(leader, $"I am the {RoleName(bot.Party.Role(character))}");
+                Answer($"I am the {RoleName(bot.Party.Role(character))}");
                 break;
             case BotChatCommand.RoleTank or BotChatCommand.RoleHealer or BotChatCommand.RoleDamage:
-                // In party chat every bot hears the order, only a whisper picks one of them
-                if (type != ChatType.Whisper)
-                {
-                    Say(leader, "Whisper that to the one of us you mean");
-                    break;
-                }
-
                 bot.Party.SetRole(BotChatCommands.RoleOf(command) ?? BotRole.Damage);
-                Say(leader, $"I am the {RoleName(bot.Party.Role(character))} now");
+                Answer($"I am the {RoleName(bot.Party.Role(character))} now");
                 break;
             default:
-                if (bot.Orders.Handle(character, leader, command, argument, type == ChatType.Whisper, text => Say(leader, text)))
+                if (bot.Orders.Handle(character, leader, command, argument, isPicked, Answer))
                     break;
 
                 if (BotChatCommands.FormationOf(command) is { } formation)
@@ -648,8 +691,8 @@ public class BotSocial(Bot bot)
                     _assist = true;
                     bot.Brain.Grind = false;
                     FollowLeader();
-                    if (type == ChatType.Whisper)
-                        Say(leader, $"Formation: {formation.ToString().ToLowerInvariant()}");
+                    if (isPicked)
+                        Answer($"Formation: {formation.ToString().ToLowerInvariant()}");
                 }
 
                 break;
@@ -657,34 +700,14 @@ public class BotSocial(Bot bot)
     }
 
     /// <summary>
-    /// The packet keeps its contents private, so it is written out the way it would go to a client and read back
+    /// Reads what was typed. The mark a game master gets in front of it is not part of an order.
     /// </summary>
     private static bool TryReadChat(SCChatMessagePacket chat, out ChatType type, out uint senderId, out string message)
     {
-        type = default;
-        senderId = 0;
-        message = null;
-
-        try
-        {
-            var stream = new PacketStream(chat.Write(new PacketStream()).GetBytes());
-            type = (ChatType)stream.ReadInt16();
-            stream.ReadInt16(); // faction
-            stream.ReadUInt32(); // faction
-            stream.ReadBc(); // sender object id
-            senderId = stream.ReadUInt32();
-            stream.ReadByte();
-            stream.ReadByte(); // race
-            stream.ReadUInt32(); // faction
-            stream.ReadString(); // sender name, can carry a GM prefix
-            message = stream.ReadString();
-            return senderId != 0;
-        }
-        catch (Exception e)
-        {
-            Logger.Debug(e, "Could not read a chat packet");
-            return false;
-        }
+        type = chat.Type;
+        senderId = chat.Sender?.Id ?? 0;
+        message = chat.Message;
+        return senderId != 0 && message != null;
     }
 
     /// <summary>

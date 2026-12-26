@@ -1,10 +1,13 @@
-﻿using AAEmu.Game.Models.Game.Models;
+﻿using AAEmu.Game.Models.Game.AI.v2.Controls;
+using AAEmu.Game.Models.Game.Char;
+using AAEmu.Game.Models.Game.Models;
 using AAEmu.Game.Models.Game.Units.Movements;
 
 namespace AAEmu.Game.Models.Game.AI.v2.Behaviors.Common;
 
 public class FollowUnitBehavior : BaseCombatBehavior
 {
+    private const float LostRange = 80f;
     private bool _enter;
 
     public override void Enter()
@@ -18,6 +21,14 @@ public class FollowUnitBehavior : BaseCombatBehavior
     {
         if (!_enter)
             return;
+
+        // Following a player ends with the quest it was for, and the NPC returns to its place
+        if (Ai.FollowQuestId > 0 && Ai.AiFollowUnitObj is Character character &&
+            (!character.Quests.HasQuest(Ai.FollowQuestId) || Ai.Owner.GetDistanceTo(character) > LostRange))
+        {
+            AiPathHandler.RemoveOwner(Ai.Owner);
+            return;
+        }
 
         if (!UpdateTarget())
             Ai.Owner.SetTarget(null);

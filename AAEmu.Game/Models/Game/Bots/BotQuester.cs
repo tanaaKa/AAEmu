@@ -11,6 +11,7 @@ using AAEmu.Game.Models.Game.Quests;
 using AAEmu.Game.Models.Game.Quests.Static;
 using AAEmu.Game.Models.Game.Quests.Templates;
 using AAEmu.Game.Models.Game.Skills.Static;
+using AAEmu.Game.Models.Game.World;
 using AAEmu.Game.Utils;
 using Jitter2.LinearMath;
 
@@ -49,10 +50,18 @@ public class BotQuester(Bot bot)
     /// <summary>A quest doodad that was just used is left alone for this long, it needs a moment to change</summary>
     private static readonly TimeSpan s_doodadCooldown = TimeSpan.FromSeconds(20);
 
+    /// <summary>A place where nothing was left to pick up is not visited again for this long</summary>
+    private static readonly TimeSpan s_emptyPlaceTime = TimeSpan.FromMinutes(3);
+
+    /// <summary>So many places in a row without anything to use, and the bot gives the quest up</summary>
+    private const int MaxEmptyPlaces = 20;
+
     private static readonly HashSet<uint> s_noPrey = [];
 
     private readonly Dictionary<uint, DateTime> _skippedUntil = [];
     private readonly Dictionary<uint, DateTime> _usedDoodads = [];
+    private readonly Dictionary<JVector, DateTime> _emptyPlaces = [];
+    private int _emptyPlacesInARow;
     private HashSet<uint> _prey = s_noPrey;
     private uint _questId;
     private long _progressMark = -1;
@@ -186,6 +195,7 @@ public class BotQuester(Bot bot)
             _progressAt = now;
             _uses = 0;
             _refusedUses = 0;
+            _emptyPlacesInARow = 0;
         }
         else if (now - _progressAt > TimeSpan.FromMinutes(Config.QuestStallMinutes))
         {
@@ -444,7 +454,33 @@ public class BotQuester(Bot bot)
                 return false;
         }
 
+        return IsPreyThere(character, template);
+    }
+
+    /// <summary>
+    /// Whether everything the quest wants killed can be met now, a quest for an event is only taken while that goes on
+    /// </summary>
+    private static bool IsPreyThere(Character character, QuestTemplate template)
+    {
+        foreach (var component in template.GetComponents(QuestComponentKind.Progress))
+        {
+            foreach (var act in component.ActTemplates)
+            {
+                var task = BotQuestRules.ObjectiveTask(template, act);
+                if (task.Kind == BotQuestTaskKind.Hunt && !BotQuestCatalog.CanBeMet(character.ParentWorld, PreyOf(character.ParentWorld, task)))
+                    return false;
+            }
+        }
+
         return true;
+    }
+
+    private static HashSet<uint> PreyOf(WorldInstance world, BotQuestTask task)
+    {
+        if (task.TargetId != 0)
+            return [task.TargetId];
+
+        return task.GroupId != 0 ? BotQuestCatalog.GetGroupNpcs(world, task.GroupId) : BotQuestCatalog.GetDroppers(world, task.ItemId);
     }
 
     #endregion
@@ -457,12 +493,7 @@ public class BotQuester(Bot bot)
     private bool Hunt(Character character, Quest quest, BotQuestTask task)
     {
         var world = character.ParentWorld;
-        if (task.TargetId != 0)
-            _prey = [task.TargetId];
-        else if (task.GroupId != 0)
-            _prey = BotQuestCatalog.GetGroupNpcs(world, task.GroupId);
-        else
-            _prey = BotQuestCatalog.GetDroppers(world, task.ItemId);
+        _prey = PreyOf(world, task);
 
         Status = $"quest {quest.TemplateId}: hunting";
         var position = character.Transform.World.Position;
@@ -574,9 +605,8 @@ public class BotQuester(Bot bot)
             bestDistance = distance;
         }
 
-        // The bots do not know where doodads are placed. None in sight means hunting on and hoping, until the quest is dropped.
         if (best == null)
-            return false;
+            return GoToObjects(character, quest, task, now);
 
         if (!Approach(character, best.Transform.World.Position, BotGatherer.UseDistance, BotGatherer.UseReach))
             return true;
@@ -606,6 +636,41 @@ public class BotQuester(Bot bot)
         _refusedUses++;
         Logger.Debug($"Bot {bot.Name} could not use doodad {best.TemplateId} for quest {quest.TemplateId}: {result}");
         return true;
+    }
+
+    /// <summary>
+    /// Walks to the closest place of a doodad where the bot has not looked for one just now
+    /// </summary>
+    /// <returns>True while the bot is on its way</returns>
+    private bool GoToObjects(Character character, Quest quest, BotQuestTask task, DateTime now)
+    {
+        var position = character.Transform.World.Position;
+        foreach (var expired in _emptyPlaces.Where(pair => pair.Value <= now).Select(pair => pair.Key).ToList())
+            _emptyPlaces.Remove(expired);
+
+        foreach (var place in BotQuestCatalog.FindObjects(character.ParentWorld, task.TargetId, position, Config.QuestTravelRadius))
+        {
+            if (_emptyPlaces.ContainsKey(place))
+                continue;
+
+            if (MathUtil.CalculateDistance(position, place) > ArrivedRange)
+            {
+                Status = $"quest {quest.TemplateId}: going to an object";
+                WalkTo(place);
+                return true;
+            }
+
+            // Somebody else was here first
+            _emptyPlaces[place] = now + s_emptyPlaceTime;
+            if (++_emptyPlacesInARow < MaxEmptyPlaces)
+                continue;
+
+            Abandon(character, quest.TemplateId, now, $"object {task.TargetId} is gone everywhere");
+            return false;
+        }
+
+        // Nothing is known to be placed near, some objects only appear for a while. The quest is dropped if that leads nowhere.
+        return false;
     }
 
     private void Report(Quest quest, QuestTemplate template, uint npcObjId, uint doodadObjId)

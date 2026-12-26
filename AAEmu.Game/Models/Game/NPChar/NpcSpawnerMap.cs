@@ -12,6 +12,9 @@ public class NpcSpawnerMap
     private readonly Dictionary<(int X, int Y), NpcSpawner[]> _inReach = [];
     private readonly int _farthest;
 
+    /// <summary>All spawners that have a place in the world</summary>
+    public IEnumerable<NpcSpawner> All => _cells.Values.SelectMany(inCell => inCell);
+
     public NpcSpawnerMap(IEnumerable<NpcSpawner> spawners)
     {
         var reach = 0f;

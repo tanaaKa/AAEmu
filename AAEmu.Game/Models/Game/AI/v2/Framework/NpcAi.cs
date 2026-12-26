@@ -5,6 +5,7 @@ using AAEmu.Game.Models.Game.AI.AStar;
 using AAEmu.Game.Models.Game.AI.v2.Behaviors.Common;
 using AAEmu.Game.Models.Game.AI.v2.Controls;
 using AAEmu.Game.Models.Game.AI.v2.Params;
+using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.NPChar;
 using AAEmu.Game.Models.Game.Units;
 using AAEmu.Game.Models.StaticValues;
@@ -91,6 +92,19 @@ public abstract class NpcAi
     public AiPathHandler PathHandler { get; set; }
 
     public Unit AiFollowUnitObj { get; set; }
+
+    /// <summary>The quest an NPC follows a player for, 0 when it follows for another reason</summary>
+    public uint FollowQuestId { get; private set; }
+
+    /// <summary>
+    /// Follows a player until the quest ends or the player is far away
+    /// </summary>
+    public void FollowForQuest(Character character, uint questId)
+    {
+        AiFollowUnitObj = character;
+        FollowQuestId = questId;
+        GoToFollowUnit();
+    }
 
     // Persistent arguments for AiCommands queue
     public string AiFileName { get; set; } = string.Empty;

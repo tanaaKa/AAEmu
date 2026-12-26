@@ -159,6 +159,12 @@ public class WorldConfig
     public int NpcUnwatchedPassDivider { get; set; } = 4;
 
     /// <summary>
+    /// Monsters leave the main world when no player or bot has been near them for this many minutes, and come back
+    /// when somebody is. With 0 they stay until the server stops, as the emulator had it.
+    /// </summary>
+    public float UnloadEmptyPlacesMinutes { get; set; } = 5f;
+
+    /// <summary>
     /// Rifts open at their time of the game day and waves of monsters come down, as the game data describes it.
     /// See <see cref="Core.Managers.TowerDefManager"/>. With false they never open, as the emulator had it.
     /// </summary>

@@ -47,7 +47,7 @@ public class PlotCondition
             PlotConditionType.CombatDiceResult => ConditionCombatDiceResult(caster, casterCaster, target, targetCaster, skillObject, Param1, Param2, Param3, skill), // Every CombatDiceResult is a NotCondition -> false makes it true.
             PlotConditionType.InstrumentType => ConditionInstrumentType(caster, casterCaster, target, targetCaster, skillObject, Param1, Param2, Param3),
             PlotConditionType.Range => ConditionRange(caster, casterCaster, target, targetCaster, skillObject, Param1, Param2, Param3),
-            PlotConditionType.Variable => ConditionVariable(caster, casterCaster, target, targetCaster, skillObject, Param1, Param2, Param3),
+            PlotConditionType.Variable => ConditionVariable(caster, casterCaster, target, targetCaster, skillObject, Param1, Param2, Param3, skill),
             PlotConditionType.UnitAttrib => ConditionUnitAttrib(caster, casterCaster, target, targetCaster, skillObject, Param1, Param2, Param3),
             PlotConditionType.Actability => ConditionActability(caster, casterCaster, target, targetCaster, skillObject, Param1, Param2, Param3),
             PlotConditionType.Stealth => ConditionStealth(caster, casterCaster, target, targetCaster, skillObject, Param1, Param2, Param3),
@@ -219,7 +219,7 @@ public class PlotCondition
 
     // 12
     private static bool ConditionVariable(BaseUnit caster, SkillCaster casterCaster, BaseUnit target,
-        SkillCastTarget targetCaster, SkillObject skillObject, int variableIndex, int operation, int compareValue)
+        SkillCastTarget targetCaster, SkillObject skillObject, int variableIndex, int operation, int compareValue, Skill skill)
     {
         if (caster is not Unit casterUnit)
         {
@@ -227,7 +227,12 @@ public class PlotCondition
             return false;
         }
 
-        var variableValue = casterUnit.ActivePlotState.Variables[variableIndex];
+        // The plot of this skill is asked first. The caster may already be busy with another one, or with none.
+        var plotState = skill?.ActivePlotState ?? casterUnit.ActivePlotState;
+        if (plotState == null)
+            return false;
+
+        var variableValue = plotState.Variables[variableIndex];
         // There is a high chance this is not implemented correctly ...
         // If refactoring. See SpecialEffect -> SetVariable as well
         

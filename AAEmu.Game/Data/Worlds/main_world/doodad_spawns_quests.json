@@ -1,0 +1,434 @@
+[
+  {
+    "UnitId": 3375,
+    "Title": "Pirate Urn",
+    "Position": {
+      "X": 13458.0,
+      "Y": 10476.0,
+      "Z": 222.2
+    }
+  },
+  {
+    "UnitId": 3377,
+    "Title": "Pirate Urn",
+    "Position": {
+      "X": 19272,
+      "Y": 8650,
+      "Z": 226.19
+    }
+  },
+  {
+    "UnitId": 1531,
+    "Title": "Giant's Canyon Task Board",
+    "Position": {
+      "X": 6931,
+      "Y": 12765.5,
+      "Z": 802.9
+    }
+  },
+  {
+    "UnitId": 1137,
+    "Title": "Unknown Crate",
+    "Position": {
+      "X": 19529,
+      "Y": 8856,
+      "Z": 228.21
+    }
+  },
+  {
+    "UnitId": 5405,
+    "Title": "Signpost",
+    "Position": {
+      "X": 18652.34,
+      "Y": 8642.27,
+      "Z": 197.91
+    }
+  },
+  {
+    "UnitId": 5898,
+    "Title": "Signpost",
+    "Position": {
+      "X": 26411.71,
+      "Y": 6600.45,
+      "Z": 384.48
+    }
+  },
+  {
+    "UnitId": 8021,
+    "Title": "Signpost",
+    "Position": {
+      "X": 24905.1,
+      "Y": 8424.91,
+      "Z": 646.82
+    }
+  },
+  {
+    "UnitId": 8020,
+    "Title": "Signpost",
+    "Position": {
+      "X": 24398.1,
+      "Y": 8322.12,
+      "Z": 572.56
+    }
+  },
+  {
+    "UnitId": 8019,
+    "Title": "Signpost",
+    "Position": {
+      "X": 11504.02,
+      "Y": 14605.6,
+      "Z": 145.32
+    }
+  },
+  {
+    "UnitId": 5849,
+    "Title": "Signpost",
+    "Position": {
+      "X": 14904.06,
+      "Y": 15163.77,
+      "Z": 101.34
+    }
+  },
+  {
+    "UnitId": 8042,
+    "Title": "Signpost",
+    "Position": {
+      "X": 24256.29,
+      "Y": 9066.07,
+      "Z": 565.69
+    }
+  },
+  {
+    "UnitId": 8055,
+    "Title": "Signpost",
+    "Position": {
+      "X": 15253.78,
+      "Y": 14751.72,
+      "Z": 168.73
+    }
+  },
+  {
+    "UnitId": 3307,
+    "Title": "Giant Beehive",
+    "Position": {
+      "X": 18673.6,
+      "Y": 8660.73,
+      "Z": 200.28
+    }
+  },
+  {
+    "UnitId": 3307,
+    "Title": "Giant Beehive",
+    "Position": {
+      "X": 18762.35,
+      "Y": 8639.63,
+      "Z": 205.34
+    }
+  },
+  {
+    "UnitId": 3307,
+    "Title": "Giant Beehive",
+    "Position": {
+      "X": 18736.8,
+      "Y": 8578.54,
+      "Z": 207.18
+    }
+  },
+  {
+    "UnitId": 3307,
+    "Title": "Giant Beehive",
+    "Position": {
+      "X": 18717.94,
+      "Y": 8591.89,
+      "Z": 205.18
+    }
+  },
+  {
+    "UnitId": 3307,
+    "Title": "Giant Beehive",
+    "Position": {
+      "X": 18687.62,
+      "Y": 8631.07,
+      "Z": 202.31
+    }
+  },
+  {
+    "UnitId": 3307,
+    "Title": "Giant Beehive",
+    "Position": {
+      "X": 18724.98,
+      "Y": 8660.97,
+      "Z": 201.89
+    }
+  },
+  {
+    "UnitId": 4162,
+    "Title": "Swan Feather Arrow",
+    "Position": {
+      "X": 9085.67,
+      "Y": 8425.62,
+      "Z": 164.36
+    }
+  },
+  {
+    "UnitId": 4162,
+    "Title": "Swan Feather Arrow",
+    "Position": {
+      "X": 9139.57,
+      "Y": 8376.69,
+      "Z": 165.82
+    }
+  },
+  {
+    "UnitId": 4162,
+    "Title": "Swan Feather Arrow",
+    "Position": {
+      "X": 9018.08,
+      "Y": 8467.93,
+      "Z": 161.4
+    }
+  },
+  {
+    "UnitId": 4162,
+    "Title": "Swan Feather Arrow",
+    "Position": {
+      "X": 9069.31,
+      "Y": 8451.73,
+      "Z": 167.35
+    }
+  },
+  {
+    "UnitId": 4162,
+    "Title": "Swan Feather Arrow",
+    "Position": {
+      "X": 9135.72,
+      "Y": 8405.68,
+      "Z": 167.26
+    }
+  },
+  {
+    "UnitId": 4162,
+    "Title": "Swan Feather Arrow",
+    "Position": {
+      "X": 9112.62,
+      "Y": 8395.77,
+      "Z": 167.2
+    }
+  },
+  {
+    "UnitId": 4162,
+    "Title": "Swan Feather Arrow",
+    "Position": {
+      "X": 9094.78,
+      "Y": 8378.19,
+      "Z": 166.74
+    }
+  },
+  {
+    "UnitId": 4162,
+    "Title": "Swan Feather Arrow",
+    "Position": {
+      "X": 9049.29,
+      "Y": 8494.1,
+      "Z": 167.77
+    }
+  },
+  {
+    "UnitId": 7313,
+    "Title": "Glass Shard Mound",
+    "Position": {
+      "X": 19860.74,
+      "Y": 27220.39,
+      "Z": 98.6
+    }
+  },
+  {
+    "UnitId": 7313,
+    "Title": "Glass Shard Mound",
+    "Position": {
+      "X": 19899.63,
+      "Y": 27164.72,
+      "Z": 98.45
+    }
+  },
+  {
+    "UnitId": 7313,
+    "Title": "Glass Shard Mound",
+    "Position": {
+      "X": 19870.53,
+      "Y": 27219.5,
+      "Z": 98.95
+    }
+  },
+  {
+    "UnitId": 7313,
+    "Title": "Glass Shard Mound",
+    "Position": {
+      "X": 19886.54,
+      "Y": 27185.6,
+      "Z": 97.95
+    }
+  },
+  {
+    "UnitId": 7313,
+    "Title": "Glass Shard Mound",
+    "Position": {
+      "X": 19921.19,
+      "Y": 27140.83,
+      "Z": 100.91
+    }
+  },
+  {
+    "UnitId": 7313,
+    "Title": "Glass Shard Mound",
+    "Position": {
+      "X": 19915.08,
+      "Y": 27169.9,
+      "Z": 99.58
+    }
+  },
+  {
+    "UnitId": 7313,
+    "Title": "Glass Shard Mound",
+    "Position": {
+      "X": 19929.24,
+      "Y": 27219.77,
+      "Z": 102.94
+    }
+  },
+  {
+    "UnitId": 7313,
+    "Title": "Glass Shard Mound",
+    "Position": {
+      "X": 19899.21,
+      "Y": 27185.44,
+      "Z": 98.18
+    }
+  },
+  {
+    "UnitId": 7313,
+    "Title": "Glass Shard Mound",
+    "Position": {
+      "X": 19939.67,
+      "Y": 27148.76,
+      "Z": 103.82
+    }
+  },
+  {
+    "UnitId": 7976,
+    "Title": "Remains",
+    "Position": {
+      "X": 19367.48,
+      "Y": 27502.0,
+      "Z": 149.36
+    }
+  },
+  {
+    "UnitId": 7976,
+    "Title": "Remains",
+    "Position": {
+      "X": 19430.77,
+      "Y": 27528.84,
+      "Z": 144.22
+    }
+  },
+  {
+    "UnitId": 7976,
+    "Title": "Remains",
+    "Position": {
+      "X": 19405.21,
+      "Y": 27467.75,
+      "Z": 156.86
+    }
+  },
+  {
+    "UnitId": 7976,
+    "Title": "Remains",
+    "Position": {
+      "X": 19320.17,
+      "Y": 27531.62,
+      "Z": 152.81
+    }
+  },
+  {
+    "UnitId": 7976,
+    "Title": "Remains",
+    "Position": {
+      "X": 19356.04,
+      "Y": 27520.28,
+      "Z": 149.36
+    }
+  },
+  {
+    "UnitId": 7976,
+    "Title": "Remains",
+    "Position": {
+      "X": 19402.52,
+      "Y": 27488.04,
+      "Z": 154.75
+    }
+  },
+  {
+    "UnitId": 7976,
+    "Title": "Remains",
+    "Position": {
+      "X": 19381.0,
+      "Y": 27506.54,
+      "Z": 150.37
+    }
+  },
+  {
+    "UnitId": 7976,
+    "Title": "Remains",
+    "Position": {
+      "X": 19373.86,
+      "Y": 27468.8,
+      "Z": 150.45
+    }
+  },
+  {
+    "UnitId": 7976,
+    "Title": "Remains",
+    "Position": {
+      "X": 19393.39,
+      "Y": 27550.18,
+      "Z": 149.05
+    }
+  },
+  {
+    "UnitId": 7209,
+    "Title": "Reedwind Task Board: Wednesday",
+    "Position": {
+      "X": 19574.9,
+      "Y": 28306.2,
+      "Z": 295.99
+    }
+  },
+  {
+    "UnitId": 7211,
+    "Title": "Reedwind Task Board: Friday",
+    "Position": {
+      "X": 19580.75,
+      "Y": 28306.4,
+      "Z": 295.75
+    }
+  },
+  {
+    "UnitId": 7212,
+    "Title": "Reedwind Task Board: Saturday",
+    "Position": {
+      "X": 19583.7,
+      "Y": 28306.5,
+      "Z": 295.6
+    }
+  },
+  {
+    "UnitId": 7213,
+    "Title": "Reedwind Task Board: Sunday",
+    "Position": {
+      "X": 19586.6,
+      "Y": 28306.6,
+      "Z": 295.42
+    }
+  }
+]

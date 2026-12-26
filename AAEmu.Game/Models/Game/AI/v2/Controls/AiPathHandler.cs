@@ -203,7 +203,10 @@ public class AiPathHandler(NpcAi aiOwner)
         return HasUnhandledPathMovementData();
     }
 
-    private static void RemoveOwner(Npc npc)
+    /// <summary>
+    /// Takes an NPC out of the world, a new one comes to its place after the usual time
+    /// </summary>
+    public static void RemoveOwner(Npc npc)
     {
         npc.Buffs.RemoveAllEffects();
         if (npc.Spawner == null)

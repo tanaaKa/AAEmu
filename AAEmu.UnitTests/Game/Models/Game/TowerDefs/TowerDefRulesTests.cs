@@ -84,4 +84,21 @@ public class TowerDefRulesTests
         await Assert.That(rift.IsOver).IsTrue();
         await Assert.That(rift.IsWon).IsFalse();
     }
+
+    [Test]
+    public async Task NextMonster_WaveHasEnoughOfItsOwn_CompanionsFillThePlace()
+    {
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var place = new JVector(1, 2, 3);
+        var site = new TowerDefSite(29, "Machines", "", "", 14f, 0, 2400, 1, [place], 1, 1, 15,
+            [new TowerDefWave("one", 30, true, [place], new Dictionary<uint, int>()), new TowerDefWave("two", 0, true, [place], new Dictionary<uint, int> { [7] = 0 })])
+        { Companions = [9] };
+        var rift = new TowerDefEvent(site, start);
+
+        rift.Advance(start);
+        await Assert.That(rift.NextMonster(place, 8, TimeSpan.FromSeconds(2), start.AddSeconds(5))).IsNull();
+        rift.Advance(start.AddSeconds(30));
+        await Assert.That(rift.NextMonster(place, 8, TimeSpan.FromSeconds(2), start.AddSeconds(31))).IsEqualTo(9u);
+        await Assert.That(rift.NextMonster(place, 0, TimeSpan.FromSeconds(2), start.AddSeconds(40))).IsNull();
+    }
 }

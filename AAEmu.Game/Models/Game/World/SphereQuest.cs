@@ -75,7 +75,7 @@ public class SphereQuestTrigger
     public Quest Quest { get; set; }
 
     /// <summary>
-    /// If set, the nearest NPC with this template Id is used as a center point for the check
+    /// If set, the player has to be in the sphere together with an NPC of this template Id
     /// </summary>
     public uint NpcTemplate { get; set; }
 
@@ -93,6 +93,11 @@ public class SphereQuestTrigger
     /// Last check time
     /// </summary>
     private DateTime LastTick { get; set; } = DateTime.MinValue;
+
+    /// <summary>
+    /// Whether the player and the NPC were both there at the last check
+    /// </summary>
+    private bool WasThereWithNpc { get; set; }
 
     /// <summary>
     /// Handle the tick for this SphereQuestTrigger
@@ -116,18 +121,12 @@ public class SphereQuestTrigger
                 }
                 else
                 {
-                    // Using NPC Template, find nearby NPCs with it first
-                    var npcsNear = WorldManager.GetAround<Npc>((Character)Owner, Sphere.Radius * 1.5f, false);
-                    foreach (var npc in npcsNear)
-                    {
-                        if (MathUtil.CalculateDistance(npc.Transform.World.Position, LastCheckLocation, true) <=
-                            Sphere.Radius)
-                            oldInside = true;
-                        if (MathUtil.CalculateDistance(npc, (Character)Owner, true) <= Sphere.Radius)
-                            newInside = true;
-                    }
+                    // The NPC has to arrive as well, it is no use to be there alone or with somebody else
+                    oldInside = WasThereWithNpc;
+                    newInside = IsThereWithNpc();
                 }
 
+                WasThereWithNpc = NpcTemplate > 0 && newInside;
                 if (!oldInside && newInside)
                 {
                     QuestManager.Instance.DoOnEnterSphereEvents(Owner, Sphere, LastCheckLocation);
@@ -139,9 +138,25 @@ public class SphereQuestTrigger
             }
 
             // Somebody who meets the condition while already inside enters at that moment
+            if (!triggerActive)
+                WasThereWithNpc = false;
             LastCheckLocation = triggerActive ? Owner?.Transform?.World?.Position ?? JVector.Zero : JVector.Zero;
             LastTick = DateTime.UtcNow;
         }
+    }
+
+    private bool IsThereWithNpc()
+    {
+        if (Owner is not Character character || !Sphere.Contains(character.Transform.World.Position))
+            return false;
+
+        foreach (var npc in WorldManager.GetAround<Npc>(character, Sphere.Radius * 2f, false))
+        {
+            if (npc.TemplateId == NpcTemplate && !npc.IsDead && Sphere.Contains(npc.Transform.World.Position))
+                return true;
+        }
+
+        return false;
     }
 }
 

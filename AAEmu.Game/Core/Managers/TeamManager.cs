@@ -219,6 +219,9 @@ public class TeamManager(IWorldManager worldManager, IChatManager chatManager, I
                 target.SendPacket(new SCJoinedTeamPacket(activeTeam));
                 target.InParty = true;
                 target.SendPacket(new SCTeamPingPosPacket(true, activeTeam.PingPosition, 0));
+                if (!activeTeam.IsParty)
+                    chatManager.GetRaidChat(activeTeam).JoinChannel(target);
+                chatManager.GetPartyChat(activeTeam, target).JoinChannel(target);
                 activeTeam.BroadcastPacket(new SCTeamMemberJoinedPacket(activeTeam.Id, newTeamMember, party), target.Id);
 
                 // Make sure team-mates outside render distance learn each other's ObjId

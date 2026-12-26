@@ -1,0 +1,1145 @@
+[
+  {
+    "UnitId": 6928,
+    "Title": "Old Treasure Chest",
+    "Position": {
+      "X": 15196,
+      "Y": 22400,
+      "Z": 63.05
+    }
+  },
+  {
+    "UnitId": 6929,
+    "Title": "Old Treasure Chest",
+    "Position": {
+      "X": 15384,
+      "Y": 22098,
+      "Z": 19.84
+    }
+  },
+  {
+    "UnitId": 6930,
+    "Title": "Old Treasure Chest",
+    "Position": {
+      "X": 16199,
+      "Y": 23499,
+      "Z": 31.6
+    }
+  },
+  {
+    "UnitId": 6937,
+    "Title": "Old Treasure Chest",
+    "Position": {
+      "X": 20915,
+      "Y": 25755,
+      "Z": 26.74
+    }
+  },
+  {
+    "UnitId": 6938,
+    "Title": "Old Treasure Chest",
+    "Position": {
+      "X": 21052,
+      "Y": 25911,
+      "Z": 86.22
+    }
+  },
+  {
+    "UnitId": 6939,
+    "Title": "Old Treasure Chest",
+    "Position": {
+      "X": 20949,
+      "Y": 26147,
+      "Z": 89.29
+    }
+  },
+  {
+    "UnitId": 320,
+    "Title": "Mailbox",
+    "Position": {
+      "X": 8849.75,
+      "Y": 8239.0,
+      "Z": 154.14
+    }
+  },
+  {
+    "UnitId": 320,
+    "Title": "Mailbox",
+    "Position": {
+      "X": 10628.53,
+      "Y": 13202.09,
+      "Z": 234.1
+    }
+  },
+  {
+    "UnitId": 320,
+    "Title": "Mailbox",
+    "Position": {
+      "X": 11042.93,
+      "Y": 12873.96,
+      "Z": 158.07
+    }
+  },
+  {
+    "UnitId": 320,
+    "Title": "Mailbox",
+    "Position": {
+      "X": 11086.9,
+      "Y": 12513.68,
+      "Z": 115.62
+    }
+  },
+  {
+    "UnitId": 320,
+    "Title": "Mailbox",
+    "Position": {
+      "X": 18830.39,
+      "Y": 27184.38,
+      "Z": 160.21
+    }
+  },
+  {
+    "UnitId": 320,
+    "Title": "Mailbox",
+    "Position": {
+      "X": 20096.66,
+      "Y": 27258.37,
+      "Z": 115.2
+    }
+  },
+  {
+    "UnitId": 320,
+    "Title": "Mailbox",
+    "Position": {
+      "X": 23217.33,
+      "Y": 9394.61,
+      "Z": 638.64
+    }
+  },
+  {
+    "UnitId": 320,
+    "Title": "Mailbox",
+    "Position": {
+      "X": 25911.23,
+      "Y": 6826.96,
+      "Z": 360.79
+    }
+  },
+  {
+    "UnitId": 320,
+    "Title": "Mailbox",
+    "Position": {
+      "X": 26246.27,
+      "Y": 6386.49,
+      "Z": 398.01
+    }
+  },
+  {
+    "UnitId": 320,
+    "Title": "Mailbox",
+    "Position": {
+      "X": 29819.0,
+      "Y": 7019.0,
+      "Z": 414.58
+    }
+  },
+  {
+    "UnitId": 520,
+    "Title": "Anvil",
+    "Position": {
+      "X": 8888.81,
+      "Y": 8219.56,
+      "Z": 158.59
+    }
+  },
+  {
+    "UnitId": 520,
+    "Title": "Anvil",
+    "Position": {
+      "X": 8944.7,
+      "Y": 8257.51,
+      "Z": 154.51
+    }
+  },
+  {
+    "UnitId": 520,
+    "Title": "Anvil",
+    "Position": {
+      "X": 8950.6,
+      "Y": 8262.24,
+      "Z": 154.83
+    }
+  },
+  {
+    "UnitId": 520,
+    "Title": "Anvil",
+    "Position": {
+      "X": 8951.97,
+      "Y": 8256.1,
+      "Z": 154.82
+    }
+  },
+  {
+    "UnitId": 520,
+    "Title": "Anvil",
+    "Position": {
+      "X": 10579.98,
+      "Y": 13214.56,
+      "Z": 233.82
+    }
+  },
+  {
+    "UnitId": 520,
+    "Title": "Anvil",
+    "Position": {
+      "X": 19213.94,
+      "Y": 8414.85,
+      "Z": 205.02
+    }
+  },
+  {
+    "UnitId": 520,
+    "Title": "Anvil",
+    "Position": {
+      "X": 25953.04,
+      "Y": 6873.17,
+      "Z": 361.61
+    }
+  },
+  {
+    "UnitId": 520,
+    "Title": "Anvil",
+    "Position": {
+      "X": 25965.62,
+      "Y": 6869.53,
+      "Z": 361.65
+    }
+  },
+  {
+    "UnitId": 521,
+    "Title": "Plate Armor Form",
+    "Position": {
+      "X": 8887.65,
+      "Y": 8221.96,
+      "Z": 158.59
+    }
+  },
+  {
+    "UnitId": 521,
+    "Title": "Plate Armor Form",
+    "Position": {
+      "X": 8939.51,
+      "Y": 8258.64,
+      "Z": 154.39
+    }
+  },
+  {
+    "UnitId": 521,
+    "Title": "Plate Armor Form",
+    "Position": {
+      "X": 8940.63,
+      "Y": 8259.38,
+      "Z": 154.4
+    }
+  },
+  {
+    "UnitId": 521,
+    "Title": "Plate Armor Form",
+    "Position": {
+      "X": 10580.63,
+      "Y": 13215.86,
+      "Z": 233.9
+    }
+  },
+  {
+    "UnitId": 521,
+    "Title": "Plate Armor Form",
+    "Position": {
+      "X": 19207.53,
+      "Y": 8424.49,
+      "Z": 205.07
+    }
+  },
+  {
+    "UnitId": 521,
+    "Title": "Plate Armor Form",
+    "Position": {
+      "X": 25953.11,
+      "Y": 6870.09,
+      "Z": 361.61
+    }
+  },
+  {
+    "UnitId": 522,
+    "Title": "Cloth Armor Form",
+    "Position": {
+      "X": 8887.03,
+      "Y": 8224.34,
+      "Z": 158.59
+    }
+  },
+  {
+    "UnitId": 522,
+    "Title": "Cloth Armor Form",
+    "Position": {
+      "X": 8961.32,
+      "Y": 8231.24,
+      "Z": 154.75
+    }
+  },
+  {
+    "UnitId": 522,
+    "Title": "Cloth Armor Form",
+    "Position": {
+      "X": 8962.39,
+      "Y": 8230.49,
+      "Z": 155.05
+    }
+  },
+  {
+    "UnitId": 522,
+    "Title": "Cloth Armor Form",
+    "Position": {
+      "X": 10585.8,
+      "Y": 13206.75,
+      "Z": 233.85
+    }
+  },
+  {
+    "UnitId": 522,
+    "Title": "Cloth Armor Form",
+    "Position": {
+      "X": 19190.25,
+      "Y": 8489.12,
+      "Z": 205.06
+    }
+  },
+  {
+    "UnitId": 522,
+    "Title": "Cloth Armor Form",
+    "Position": {
+      "X": 19190.8,
+      "Y": 8493.88,
+      "Z": 205.06
+    }
+  },
+  {
+    "UnitId": 522,
+    "Title": "Cloth Armor Form",
+    "Position": {
+      "X": 19206.39,
+      "Y": 8425.06,
+      "Z": 205.06
+    }
+  },
+  {
+    "UnitId": 522,
+    "Title": "Cloth Armor Form",
+    "Position": {
+      "X": 25953.39,
+      "Y": 6867.65,
+      "Z": 361.61
+    }
+  },
+  {
+    "UnitId": 525,
+    "Title": "Cooking Tools",
+    "Position": {
+      "X": 8867.49,
+      "Y": 8272.5,
+      "Z": 154.22
+    }
+  },
+  {
+    "UnitId": 525,
+    "Title": "Cooking Tools",
+    "Position": {
+      "X": 8872.84,
+      "Y": 8270.18,
+      "Z": 154.22
+    }
+  },
+  {
+    "UnitId": 525,
+    "Title": "Cooking Tools",
+    "Position": {
+      "X": 8885.64,
+      "Y": 8233.83,
+      "Z": 158.58
+    }
+  },
+  {
+    "UnitId": 525,
+    "Title": "Cooking Tools",
+    "Position": {
+      "X": 8888.01,
+      "Y": 8232.94,
+      "Z": 158.55
+    }
+  },
+  {
+    "UnitId": 525,
+    "Title": "Cooking Tools",
+    "Position": {
+      "X": 8903.74,
+      "Y": 8245.52,
+      "Z": 158.68
+    }
+  },
+  {
+    "UnitId": 525,
+    "Title": "Cooking Tools",
+    "Position": {
+      "X": 9067.12,
+      "Y": 8390.83,
+      "Z": 164.37
+    }
+  },
+  {
+    "UnitId": 525,
+    "Title": "Cooking Tools",
+    "Position": {
+      "X": 9069.87,
+      "Y": 8393.08,
+      "Z": 164.27
+    }
+  },
+  {
+    "UnitId": 525,
+    "Title": "Cooking Tools",
+    "Position": {
+      "X": 10627.83,
+      "Y": 13244.72,
+      "Z": 234.35
+    }
+  },
+  {
+    "UnitId": 525,
+    "Title": "Cooking Tools",
+    "Position": {
+      "X": 19191.45,
+      "Y": 8472.31,
+      "Z": 205.06
+    }
+  },
+  {
+    "UnitId": 525,
+    "Title": "Cooking Tools",
+    "Position": {
+      "X": 19287.83,
+      "Y": 8475.37,
+      "Z": 205.06
+    }
+  },
+  {
+    "UnitId": 525,
+    "Title": "Cooking Tools",
+    "Position": {
+      "X": 19443.68,
+      "Y": 8507.6,
+      "Z": 208.75
+    }
+  },
+  {
+    "UnitId": 525,
+    "Title": "Cooking Tools",
+    "Position": {
+      "X": 25943.02,
+      "Y": 6835.59,
+      "Z": 362.32
+    }
+  },
+  {
+    "UnitId": 532,
+    "Title": "Carpentry Workbench",
+    "Position": {
+      "X": 8925.33,
+      "Y": 8209.56,
+      "Z": 158.64
+    }
+  },
+  {
+    "UnitId": 532,
+    "Title": "Carpentry Workbench",
+    "Position": {
+      "X": 10608.98,
+      "Y": 13195.27,
+      "Z": 232.98
+    }
+  },
+  {
+    "UnitId": 532,
+    "Title": "Carpentry Workbench",
+    "Position": {
+      "X": 14341.54,
+      "Y": 15516.29,
+      "Z": 152.79
+    }
+  },
+  {
+    "UnitId": 532,
+    "Title": "Carpentry Workbench",
+    "Position": {
+      "X": 23228.77,
+      "Y": 9368.85,
+      "Z": 638.6
+    }
+  },
+  {
+    "UnitId": 532,
+    "Title": "Carpentry Workbench",
+    "Position": {
+      "X": 25895.41,
+      "Y": 6853.0,
+      "Z": 360.62
+    }
+  },
+  {
+    "UnitId": 532,
+    "Title": "Carpentry Workbench",
+    "Position": {
+      "X": 25928.63,
+      "Y": 6880.57,
+      "Z": 361.08
+    }
+  },
+  {
+    "UnitId": 532,
+    "Title": "Carpentry Workbench",
+    "Position": {
+      "X": 26266.45,
+      "Y": 6390.19,
+      "Z": 397.93
+    }
+  },
+  {
+    "UnitId": 557,
+    "Title": "Smelter",
+    "Position": {
+      "X": 8956.46,
+      "Y": 8256.27,
+      "Z": 154.82
+    }
+  },
+  {
+    "UnitId": 557,
+    "Title": "Smelter",
+    "Position": {
+      "X": 10581.37,
+      "Y": 13212.5,
+      "Z": 233.77
+    }
+  },
+  {
+    "UnitId": 557,
+    "Title": "Smelter",
+    "Position": {
+      "X": 14354.41,
+      "Y": 15498.5,
+      "Z": 152.8
+    }
+  },
+  {
+    "UnitId": 557,
+    "Title": "Smelter",
+    "Position": {
+      "X": 23228.29,
+      "Y": 9374.23,
+      "Z": 638.6
+    }
+  },
+  {
+    "UnitId": 557,
+    "Title": "Smelter",
+    "Position": {
+      "X": 25962.21,
+      "Y": 6877.13,
+      "Z": 361.6
+    }
+  },
+  {
+    "UnitId": 557,
+    "Title": "Smelter",
+    "Position": {
+      "X": 26262.26,
+      "Y": 6386.79,
+      "Z": 397.93
+    }
+  },
+  {
+    "UnitId": 558,
+    "Title": "Sawmill Station",
+    "Position": {
+      "X": 8943.06,
+      "Y": 8254.4,
+      "Z": 154.42
+    }
+  },
+  {
+    "UnitId": 558,
+    "Title": "Sawmill Station",
+    "Position": {
+      "X": 8946.89,
+      "Y": 8250.72,
+      "Z": 154.57
+    }
+  },
+  {
+    "UnitId": 558,
+    "Title": "Sawmill Station",
+    "Position": {
+      "X": 10600.36,
+      "Y": 13201.26,
+      "Z": 233.96
+    }
+  },
+  {
+    "UnitId": 558,
+    "Title": "Sawmill Station",
+    "Position": {
+      "X": 14343.41,
+      "Y": 15514.01,
+      "Z": 152.79
+    }
+  },
+  {
+    "UnitId": 558,
+    "Title": "Sawmill Station",
+    "Position": {
+      "X": 23225.81,
+      "Y": 9370.42,
+      "Z": 638.6
+    }
+  },
+  {
+    "UnitId": 558,
+    "Title": "Sawmill Station",
+    "Position": {
+      "X": 26266.8,
+      "Y": 6386.87,
+      "Z": 397.93
+    }
+  },
+  {
+    "UnitId": 559,
+    "Title": "Stonemason Workbench",
+    "Position": {
+      "X": 8955.54,
+      "Y": 8252.18,
+      "Z": 154.83
+    }
+  },
+  {
+    "UnitId": 559,
+    "Title": "Stonemason Workbench",
+    "Position": {
+      "X": 10583.92,
+      "Y": 13206.92,
+      "Z": 233.74
+    }
+  },
+  {
+    "UnitId": 559,
+    "Title": "Stonemason Workbench",
+    "Position": {
+      "X": 14350.49,
+      "Y": 15497.23,
+      "Z": 152.81
+    }
+  },
+  {
+    "UnitId": 559,
+    "Title": "Stonemason Workbench",
+    "Position": {
+      "X": 23231.53,
+      "Y": 9373.41,
+      "Z": 638.6
+    }
+  },
+  {
+    "UnitId": 559,
+    "Title": "Stonemason Workbench",
+    "Position": {
+      "X": 25968.11,
+      "Y": 6871.21,
+      "Z": 361.77
+    }
+  },
+  {
+    "UnitId": 559,
+    "Title": "Stonemason Workbench",
+    "Position": {
+      "X": 26261.12,
+      "Y": 6389.94,
+      "Z": 397.93
+    }
+  },
+  {
+    "UnitId": 560,
+    "Title": "Leather Workbench",
+    "Position": {
+      "X": 8966.64,
+      "Y": 8224.97,
+      "Z": 155.79
+    }
+  },
+  {
+    "UnitId": 560,
+    "Title": "Leather Workbench",
+    "Position": {
+      "X": 8966.96,
+      "Y": 8229.49,
+      "Z": 155.67
+    }
+  },
+  {
+    "UnitId": 560,
+    "Title": "Leather Workbench",
+    "Position": {
+      "X": 10582.75,
+      "Y": 13223.88,
+      "Z": 233.85
+    }
+  },
+  {
+    "UnitId": 560,
+    "Title": "Leather Workbench",
+    "Position": {
+      "X": 14339.93,
+      "Y": 15518.23,
+      "Z": 152.93
+    }
+  },
+  {
+    "UnitId": 560,
+    "Title": "Leather Workbench",
+    "Position": {
+      "X": 23225.25,
+      "Y": 9378.04,
+      "Z": 638.6
+    }
+  },
+  {
+    "UnitId": 560,
+    "Title": "Leather Workbench",
+    "Position": {
+      "X": 25960.55,
+      "Y": 6868.79,
+      "Z": 361.52
+    }
+  },
+  {
+    "UnitId": 560,
+    "Title": "Leather Workbench",
+    "Position": {
+      "X": 26260.79,
+      "Y": 6382.14,
+      "Z": 397.93
+    }
+  },
+  {
+    "UnitId": 561,
+    "Title": "Weaving Loom",
+    "Position": {
+      "X": 8968.52,
+      "Y": 8225.03,
+      "Z": 156.5
+    }
+  },
+  {
+    "UnitId": 561,
+    "Title": "Weaving Loom",
+    "Position": {
+      "X": 8968.96,
+      "Y": 8229.48,
+      "Z": 156.5
+    }
+  },
+  {
+    "UnitId": 561,
+    "Title": "Weaving Loom",
+    "Position": {
+      "X": 10583.14,
+      "Y": 13218.08,
+      "Z": 233.89
+    }
+  },
+  {
+    "UnitId": 561,
+    "Title": "Weaving Loom",
+    "Position": {
+      "X": 14337.38,
+      "Y": 15516.49,
+      "Z": 152.93
+    }
+  },
+  {
+    "UnitId": 561,
+    "Title": "Weaving Loom",
+    "Position": {
+      "X": 23222.32,
+      "Y": 9377.58,
+      "Z": 638.55
+    }
+  },
+  {
+    "UnitId": 561,
+    "Title": "Weaving Loom",
+    "Position": {
+      "X": 25952.63,
+      "Y": 6860.12,
+      "Z": 362.08
+    }
+  },
+  {
+    "UnitId": 561,
+    "Title": "Weaving Loom",
+    "Position": {
+      "X": 26262.81,
+      "Y": 6379.96,
+      "Z": 397.88
+    }
+  },
+  {
+    "UnitId": 564,
+    "Title": "Handicraft Kiln",
+    "Position": {
+      "X": 8932.69,
+      "Y": 8211.8,
+      "Z": 158.64
+    }
+  },
+  {
+    "UnitId": 564,
+    "Title": "Handicraft Kiln",
+    "Position": {
+      "X": 8943.65,
+      "Y": 8261.98,
+      "Z": 154.81
+    }
+  },
+  {
+    "UnitId": 564,
+    "Title": "Handicraft Kiln",
+    "Position": {
+      "X": 8947.07,
+      "Y": 8266.14,
+      "Z": 154.81
+    }
+  },
+  {
+    "UnitId": 564,
+    "Title": "Handicraft Kiln",
+    "Position": {
+      "X": 10593.0,
+      "Y": 13201.36,
+      "Z": 233.88
+    }
+  },
+  {
+    "UnitId": 564,
+    "Title": "Handicraft Kiln",
+    "Position": {
+      "X": 25899.88,
+      "Y": 6839.73,
+      "Z": 360.54
+    }
+  },
+  {
+    "UnitId": 564,
+    "Title": "Handicraft Kiln",
+    "Position": {
+      "X": 25964.67,
+      "Y": 6874.34,
+      "Z": 361.43
+    }
+  },
+  {
+    "UnitId": 566,
+    "Title": "Archeum Workbench",
+    "Position": {
+      "X": 8877.2,
+      "Y": 8258.35,
+      "Z": 154.1
+    }
+  },
+  {
+    "UnitId": 566,
+    "Title": "Archeum Workbench",
+    "Position": {
+      "X": 8947.58,
+      "Y": 8248.83,
+      "Z": 154.31
+    }
+  },
+  {
+    "UnitId": 566,
+    "Title": "Archeum Workbench",
+    "Position": {
+      "X": 8949.74,
+      "Y": 8246.86,
+      "Z": 154.31
+    }
+  },
+  {
+    "UnitId": 566,
+    "Title": "Archeum Workbench",
+    "Position": {
+      "X": 10626.63,
+      "Y": 13250.27,
+      "Z": 234.32
+    }
+  },
+  {
+    "UnitId": 568,
+    "Title": "Alchemy Table",
+    "Position": {
+      "X": 8880.44,
+      "Y": 8261.29,
+      "Z": 154.14
+    }
+  },
+  {
+    "UnitId": 568,
+    "Title": "Alchemy Table",
+    "Position": {
+      "X": 8882.54,
+      "Y": 8262.94,
+      "Z": 154.14
+    }
+  },
+  {
+    "UnitId": 568,
+    "Title": "Alchemy Table",
+    "Position": {
+      "X": 10634.21,
+      "Y": 13231.27,
+      "Z": 234.1
+    }
+  },
+  {
+    "UnitId": 568,
+    "Title": "Alchemy Table",
+    "Position": {
+      "X": 25948.58,
+      "Y": 6843.74,
+      "Z": 362.32
+    }
+  },
+  {
+    "UnitId": 1972,
+    "Title": "Leather Armor Form",
+    "Position": {
+      "X": 8887.33,
+      "Y": 8223.14,
+      "Z": 158.59
+    }
+  },
+  {
+    "UnitId": 1972,
+    "Title": "Leather Armor Form",
+    "Position": {
+      "X": 8960.34,
+      "Y": 8223.71,
+      "Z": 154.62
+    }
+  },
+  {
+    "UnitId": 1972,
+    "Title": "Leather Armor Form",
+    "Position": {
+      "X": 8961.98,
+      "Y": 8224.56,
+      "Z": 155.03
+    }
+  },
+  {
+    "UnitId": 1972,
+    "Title": "Leather Armor Form",
+    "Position": {
+      "X": 10587.27,
+      "Y": 13206.62,
+      "Z": 233.9
+    }
+  },
+  {
+    "UnitId": 1972,
+    "Title": "Leather Armor Form",
+    "Position": {
+      "X": 19196.1,
+      "Y": 8413.39,
+      "Z": 205.1
+    }
+  },
+  {
+    "UnitId": 1972,
+    "Title": "Leather Armor Form",
+    "Position": {
+      "X": 19205.13,
+      "Y": 8425.66,
+      "Z": 205.07
+    }
+  },
+  {
+    "UnitId": 1972,
+    "Title": "Leather Armor Form",
+    "Position": {
+      "X": 25953.27,
+      "Y": 6868.87,
+      "Z": 361.61
+    }
+  },
+  {
+    "UnitId": 3038,
+    "Title": "Crest Printer",
+    "Position": {
+      "X": 8925.7,
+      "Y": 8204.24,
+      "Z": 158.68
+    }
+  },
+  {
+    "UnitId": 3038,
+    "Title": "Crest Printer",
+    "Position": {
+      "X": 19294.83,
+      "Y": 8602.84,
+      "Z": 225.11
+    }
+  },
+  {
+    "UnitId": 3038,
+    "Title": "Crest Printer",
+    "Position": {
+      "X": 25893.72,
+      "Y": 6877.53,
+      "Z": 360.78
+    }
+  },
+  {
+    "UnitId": 3038,
+    "Title": "Crest Printer",
+    "Position": {
+      "X": 25899.92,
+      "Y": 6849.42,
+      "Z": 360.62
+    }
+  },
+  {
+    "UnitId": 6507,
+    "Title": "Fish Stand",
+    "Position": {
+      "X": 25956.12,
+      "Y": 6978.57,
+      "Z": 337.42
+    }
+  },
+  {
+    "UnitId": 6311,
+    "Title": "Printing Press",
+    "Position": {
+      "X": 19049.88,
+      "Y": 8578.69,
+      "Z": 226.38
+    }
+  },
+  {
+    "UnitId": 6311,
+    "Title": "Printing Press",
+    "Position": {
+      "X": 19242.56,
+      "Y": 8512.95,
+      "Z": 204.89
+    }
+  },
+  {
+    "UnitId": 6312,
+    "Title": "Paper Press",
+    "Position": {
+      "X": 19044.93,
+      "Y": 8580.59,
+      "Z": 226.33
+    }
+  },
+  {
+    "UnitId": 6312,
+    "Title": "Paper Press",
+    "Position": {
+      "X": 19241.35,
+      "Y": 8507.57,
+      "Z": 204.95
+    }
+  },
+  {
+    "UnitId": 1148,
+    "Title": "City of Towers Memory Tome",
+    "Position": {
+      "X": 19224.37,
+      "Y": 8543.76,
+      "Z": 229.15
+    }
+  },
+  {
+    "UnitId": 1148,
+    "Title": "City of Towers Memory Tome",
+    "Position": {
+      "X": 19376.24,
+      "Y": 8610.46,
+      "Z": 229.09
+    }
+  },
+  {
+    "UnitId": 3843,
+    "Title": "Skyfang Memory Tome",
+    "Position": {
+      "X": 25901.29,
+      "Y": 6828.97,
+      "Z": 361.43
+    }
+  },
+  {
+    "UnitId": 8256,
+    "Title": "Kratzel's Versatile Workbench",
+    "Position": {
+      "X": 22453.58,
+      "Y": 25939.71,
+      "Z": 271.82
+    }
+  },
+  {
+    "UnitId": 7902,
+    "Title": "Diamond Shores Memory Tome",
+    "Position": {
+      "X": 19320.93,
+      "Y": 26878.94,
+      "Z": 130.05
+    }
+  },
+  {
+    "UnitId": 7425,
+    "Title": "Sharpwind Mine Memory Tome",
+    "Position": {
+      "X": 11378.96,
+      "Y": 13126.49,
+      "Z": 143.89
+    }
+  },
+  {
+    "UnitId": 1886,
+    "Title": "Riverspan Memory Tome",
+    "Position": {
+      "X": 13563.2,
+      "Y": 15875.42,
+      "Z": 176.38
+    }
+  },
+  {
+    "UnitId": 6205,
+    "Title": "Solzreed Scarecrow Farm Memory Tome",
+    "Position": {
+      "X": 14373.45,
+      "Y": 15512.04,
+      "Z": 152.87
+    }
+  }
+]

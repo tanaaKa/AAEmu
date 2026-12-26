@@ -470,6 +470,8 @@ public class NpcSpawner : Spawner<Npc>
             // Not all spawners look again in the same second, the wait is spread over 10 to 14 seconds
             if ((DateTime.UtcNow - cache.LastUpdate).TotalSeconds < 10 + SpawnerId % 5)
             {
+                if (cache.IsPlayerInRadius)
+                    _playerWasNear = DateTime.UtcNow;
                 return cache.IsPlayerInRadius;
             }
         }
@@ -480,7 +482,47 @@ public class NpcSpawner : Spawner<Npc>
             IsPlayerInRadius = found,
             LastUpdate = DateTime.UtcNow
         };
+        if (found)
+            _playerWasNear = DateTime.UtcNow;
         return found;
+    }
+
+    // Stays at its default for a spawner that no player has ever woken up
+    private DateTime _playerWasNear;
+
+    /// <summary>
+    /// Takes the monsters of this spawner out of the world when no player has been near since the given time.
+    /// They come back through <see cref="Update"/> as soon as somebody is near again.
+    /// Monsters that lie dead or can be seen by somebody stay.
+    /// </summary>
+    /// <param name="emptySince"></param>
+    /// <returns>How many left the world</returns>
+    public int Unload(DateTime emptySince)
+    {
+        if (IsHeldBack || _playerWasNear == default || _playerWasNear > emptySince)
+            return 0;
+
+        lock (_spawnLock)
+        {
+            if (!SpawnedNpcs.TryGetValue(SpawnerId, out var spawned) || spawned.Count == 0)
+                return 0;
+
+            // A fight does not count. Nothing ends the fight of a monster whose enemy went far away, as it only acts when somebody is near.
+            var npcs = spawned.ToList();
+            if (npcs.Exists(npc => npc.IsDead || npc.IsDeleted || npc.Despawn != DateTime.MinValue ||
+                                   (npc.Region?.HasPlayerActivity() ?? false)))
+                return 0;
+
+            foreach (var npc in npcs)
+            {
+                Despawn(npc);
+                npc.ReleaseObjId();
+            }
+
+            // The spawner takes itself as done after a spawn, without this it would never spawn again
+            SetSpawnScheduled(false);
+            return npcs.Count;
+        }
     }
 
     /// <summary>How near a player has to be for this spawner to do anything, in meters</summary>
@@ -879,6 +921,20 @@ public class NpcSpawner : Spawner<Npc>
     }
 
     /// <summary>
+    /// Whether an NPC still takes up its place here, no new one can come before that ends
+    /// </summary>
+    public bool IsPlaceTaken(Npc npc)
+    {
+        if (!SpawnedNpcs.TryGetValue(SpawnerId, out var npcs))
+            return false;
+
+        lock (npcs)
+        {
+            return npcs.Contains(npc);
+        }
+    }
+
+    /// <summary>
     /// Despawns the specified NPC and schedules respawn if necessary.
     /// </summary>
     public void DespawnWithRespawn(Npc npc)
@@ -887,6 +943,14 @@ public class NpcSpawner : Spawner<Npc>
             return;
 
         npc.Delete();
+
+        // A despawn that is already on its way takes the npc off the list later
+        if (npc.Despawn == DateTime.MinValue)
+            RemoveNpcFromSpawnedList(npc);
+
+        // One npc counts only once as due back
+        if (npc.Respawn != DateTime.MinValue)
+            return;
 
         // Schedules respawn if necessary
         if (RespawnTime > 0 && AreOtherNpcsInSpawnZone().Item2 < Template.MaxPopulation)

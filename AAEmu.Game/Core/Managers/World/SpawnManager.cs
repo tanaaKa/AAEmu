@@ -1070,6 +1070,10 @@ public class SpawnManager(WorldInstance parentWorld)
                         continue;
                     if (obj is Npc npc)
                     {
+                        // Tried too early the spawner blocks itself for good, so this one waits for its place
+                        if (npc.Spawner.IsPlaceTaken(npc))
+                            continue;
+
                         //npc.Spawner.Respawn(npc);
                         npc.Spawner.SetSpawnScheduled(false); // in the Update() method, enable spawn
                     }
@@ -1155,13 +1159,34 @@ public class SpawnManager(WorldInstance parentWorld)
     /// </summary>
     public IReadOnlyCollection<NpcSpawner> GetSpawnersNear(IReadOnlyCollection<(int X, int Y)> playerCells)
     {
-        NpcSpawnerMap map;
+        return GetSpawnerMap().Near(playerCells);
+    }
+
+    private NpcSpawnerMap GetSpawnerMap()
+    {
         lock (NpcSpawners)
         {
-            map = _npcSpawnerMap ??= new NpcSpawnerMap(NpcSpawners.Values.SelectMany(spawners => spawners));
+            return _npcSpawnerMap ??= new NpcSpawnerMap(NpcSpawners.Values.SelectMany(spawners => spawners));
+        }
+    }
+
+    /// <summary>
+    /// Takes monsters out of the world in places where nobody has been for a while
+    /// </summary>
+    /// <param name="emptySince">Places that had a player near after this time are left alone</param>
+    /// <param name="most">The rest waits for the next call once this many have left</param>
+    /// <returns>How many left the world</returns>
+    public int UnloadEmptyPlaces(DateTime emptySince, int most)
+    {
+        var unloaded = 0;
+        foreach (var spawner in GetSpawnerMap().All)
+        {
+            unloaded += spawner.Unload(emptySince);
+            if (unloaded >= most)
+                break;
         }
 
-        return map.Near(playerCells);
+        return unloaded;
     }
 
     public List<NpcSpawner> GetNpcSpawner(uint spawnerId)

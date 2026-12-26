@@ -1,5 +1,8 @@
-﻿using AAEmu.Commons.Network;
+﻿using System.Reflection;
+using AAEmu.Commons.Network;
 using AAEmu.Game.Models.Game.Skills;
+using AAEmu.Game.Models.Game.Skills.Buffs;
+using AAEmu.Game.Models.Game.Skills.Buffs.Triggers;
 using AAEmu.Game.Models.Game.Skills.Templates;
 using AAEmu.Game.Models.Game.Units;
 namespace AAEmu.UnitTests.Game.Models.Game.Skills;
@@ -45,6 +48,37 @@ public class BuffTests
 
         await Assert.That(buff.IsEnded()).IsTrue();
         await Assert.That(timeouts).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(true, true, 1, 0)]
+    [Arguments(true, false, 0, 1)]
+    [Arguments(false, true, 1, 0)]
+    [Arguments(false, false, 1, 0)]
+    public async Task End_RunsOutOrTakenAway_OnlyOneOfTheEffectsHappens(bool hasDispelEffect, bool runsOut, int timeouts, int dispels)
+    {
+        var timeoutCount = 0;
+        var dispelCount = 0;
+        var buff = CreateBuff();
+        if (hasDispelEffect)
+        {
+            var triggers = (List<BuffTrigger>)typeof(BuffTriggersHandler)
+                .GetField("_triggers", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(buff.Triggers)!;
+            triggers.Add(new BuffTrigger(buff, new BuffTriggerTemplate { Kind = BuffEventTriggerKind.Dispelled }));
+        }
+
+        buff.State = EffectState.Acting;
+        buff.Events.OnTimeout += (_, _) => timeoutCount++;
+        buff.Events.OnDispelled += (_, _) => dispelCount++;
+
+        if (runsOut)
+            buff.ScheduleEffect(false);
+        else
+            buff.Exit();
+
+        await Assert.That(buff.IsEnded()).IsTrue();
+        await Assert.That(timeoutCount).IsEqualTo(timeouts);
+        await Assert.That(dispelCount).IsEqualTo(dispels);
     }
 
     #region Constructor Tests

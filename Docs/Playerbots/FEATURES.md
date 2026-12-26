@@ -62,6 +62,8 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 ## Questing and gathering
 
 - Take quests from NPCs, kill, talk, use objects, hand in and pick a reward (verified).
+- Walk to the places of the objects a quest needs, up to `QuestTravelRadius` away, and on to the next place when somebody was there first (untested in game). Before, they only used objects they happened to see.
+- Take a quest for the monsters of a rift or a similar event only while that event goes on (untested in game).
 - Give up a quest that stalls and try another (verified).
 - Gather wild nodes between fights (verified working, but the gathered counter showed 0; cause still open).
 - Move on to a new area when they run out of quests nearby (untested).
@@ -72,13 +74,14 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - Take orders from the leader by whisper or party chat: follow, stay, attack, grind, leave, help (verified).
 - Accept or decline duels, and fight them (untested).
 - Accept a trade from a player standing next to them and take what they are given; say no out loud when busy (untested).
-- More orders from the leader by whisper (untested, `Orders`). `bags` lists what the bot carries and its money, `sell` sells its junk to a merchant nearby, `equip <item>` puts on an item from its bag, `use <skill>` casts a skill on the leader's target or on itself.
+- **Party chat orders for some of the bots** (tried on a party of five in the test bench, not yet in game). A line in party or raid chat can start with whom it is for. `Alia stay` picks one bot, `alia and bren attack` two, and the first three letters of a name are enough when they fit only one member. `healers follow`, `tanks attack` and `dps stay` pick by role, `all but Alia stay` leaves somebody out. Orders that are not about an enemy also take the names behind, like `stay Alia`. Without a name the order goes to every bot that hears it, which is the speaker's own party in party chat and everybody in raid chat. Every order works this way, also `tank`, `bags`, `sell`, `equip`, `use` and `give`, but these need a name, a role or `all` first. One bot answers for all, and each one answers when it was asked something of its own.
+- More orders from the leader (untested, `Orders`). `bags` lists what the bot carries and its money, `sell` sells its junk to a merchant nearby, `equip <item>` puts on an item from its bag, `use <skill>` casts a skill on the leader's target or on itself.
 - `give <item>` has the bot open a trade with its leader and put the item up (untested, `OrderGive`). `give money 2g 50s` does the same with money, only with `OrderGiveMoney` on (off by default).
 - Behaviours the leader switches by whisper or party chat (untested, `Strategies`). `passive` stops all fighting, `defensive` only fights what attacks the bot, `aggressive` is the usual helping. `loot` and `noloot` decide about corpses, `tight` keeps fights within 20 m of the leader and `loose` lifts that. `strategy` reports what is set. All of it ends when the bot leaves the party.
 
 ## Group play (untested)
 
-- **Roles** from the skill trees (`PartyRoles`). Vitalism makes a healer, defense a tank, anything else a damage dealer. The leader whispers `tank`, `heal` or `dps` to change one bot, and `role` to ask.
+- **Roles** from the skill trees (`PartyRoles`). Vitalism makes a healer, defense a tank, anything else a damage dealer. The leader whispers `tank`, `heal` or `dps`, or says `Alia tank` in party chat, to change one bot, and `role` to ask.
 - **Healing others** (`PartyHeal`). A bot with a heal that can be cast on others uses it on whoever needs it most, tanks a little earlier. Area heals wait until two are hurt and the emergency heal until somebody is about to die. Healers start at `PartyHealBelowPercent`, other roles 20 lower. A healer stands back, walks to hurt members out of its reach, gives its long buffs to the party and attacks only above `PartyHealerManaReserve` percent mana.
 - **Reviving** (`PartyRevive`). A bot with the Revive skill casts it on a dead party member once the fight is over.
 - **Tanking** (`PartyTaunt`, `PartyWaitForTank`). A tank goes for a mob that is on somebody else in the party and taunts it. Two tanks do not taunt a mob off each other. With a tank bot in the party the others leave an untouched mob alone, and damage dealers wait a moment when a strong mob is about to turn to them (`PartyWatchAggro`).

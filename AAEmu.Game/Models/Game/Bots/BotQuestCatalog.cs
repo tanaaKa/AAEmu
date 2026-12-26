@@ -13,7 +13,7 @@ namespace AAEmu.Game.Models.Game.Bots;
 
 /// <summary>
 /// What the bots know about the main world's quests: which NPC hands out which quest, where NPCs stand,
-/// and which NPCs drop an item. A client has all of this in its own data files, the bots get it from the server's.
+/// where doodads are placed and which NPCs drop an item. A client has all of this in its own data files, the bots get it from the server's.
 /// Built on first use, after the world has loaded.
 /// </summary>
 public static class BotQuestCatalog
@@ -24,9 +24,11 @@ public static class BotQuestCatalog
     private static readonly ConcurrentDictionary<uint, HashSet<uint>> s_groups = new();
     private static readonly HashSet<uint> s_none = [];
     private static volatile Dictionary<uint, List<JVector>> s_spawns;
+    private static volatile Dictionary<uint, List<JVector>> s_objects;
     private static volatile Dictionary<uint, HashSet<uint>> s_droppers;
     private static volatile Dictionary<uint, List<QuestTemplate>> s_givers;
     private static volatile HashSet<uint> s_supported;
+    private static volatile HashSet<uint> s_eventOnly;
 
     /// <summary>Number of quests the bots are able to do, for the status line</summary>
     public static int SupportedQuests => s_supported?.Count ?? 0;
@@ -75,6 +77,62 @@ public static class BotQuestCatalog
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// Whether one of these NPCs can be met now. Some only come while a rift or another event with waves goes on.
+    /// </summary>
+    public static bool CanBeMet(WorldInstance world, IReadOnlyCollection<uint> npcTemplateIds)
+    {
+        var eventOnly = EventOnly(world);
+        if (eventOnly.Count == 0 || npcTemplateIds.Count == 0)
+            return true;
+
+        foreach (var templateId in npcTemplateIds)
+        {
+            if (!eventOnly.Contains(templateId))
+                return true;
+        }
+
+        return TowerDefManager.Instance.Running.Any(running => npcTemplateIds.Any(npcId => running.Site.Npcs.Contains(npcId) || running.Site.Companions.Contains(npcId)));
+    }
+
+    /// <summary>
+    /// The NPCs of rifts and similar events that stand nowhere else
+    /// </summary>
+    private static HashSet<uint> EventOnly(WorldInstance world)
+    {
+        if (s_eventOnly is { } known)
+            return known;
+
+        // The events are read a moment after the world has loaded
+        if (!TowerDefManager.Instance.IsReady)
+            return s_none;
+
+        var held = new HashSet<uint>();
+        var free = new HashSet<uint>();
+        foreach (var spawner in world.SpawnManager.GetAllSpawners().Values.SelectMany(list => list))
+            (spawner.IsHeldBack ? held : free).Add(spawner.UnitId);
+
+        held.UnionWith(TowerDefManager.Instance.Sites.SelectMany(site => site.Npcs));
+        held.ExceptWith(free);
+        s_eventOnly = held;
+        return held;
+    }
+
+    /// <summary>
+    /// The places of a doodad within a distance, the closest first
+    /// </summary>
+    public static IEnumerable<JVector> FindObjects(WorldInstance world, uint doodadTemplateId, JVector from, float maxDistance)
+    {
+        EnsureBuilt(world);
+        if (!s_objects.TryGetValue(doodadTemplateId, out var positions))
+            return [];
+
+        return positions.Select(place => (Place: place, Distance: MathUtil.CalculateDistance(from, place)))
+            .Where(pair => pair.Distance <= maxDistance)
+            .OrderBy(pair => pair.Distance)
+            .Select(pair => pair.Place);
     }
 
     /// <summary>
@@ -162,6 +220,7 @@ public static class BotQuestCatalog
 #pragma warning restore CA1508
 
             s_spawns = BuildSpawns(world);
+            s_objects = BuildObjects(world);
             s_droppers = BuildDroppers(s_spawns);
 
             var givers = new Dictionary<uint, List<QuestTemplate>>();
@@ -225,6 +284,18 @@ public static class BotQuestCatalog
         }
 
         return spawns;
+    }
+
+    private static Dictionary<uint, List<JVector>> BuildObjects(WorldInstance world)
+    {
+        var objects = new Dictionary<uint, List<JVector>>();
+        foreach (var spawner in world?.SpawnManager?.GetAllDoodadSpawners() ?? [])
+        {
+            if (spawner?.Position is { } where)
+                Add(objects, spawner.UnitId, new JVector(where.X, where.Y, where.Z));
+        }
+
+        return objects;
     }
 
     private static void Add(Dictionary<uint, List<JVector>> spawns, uint templateId, JVector position)
