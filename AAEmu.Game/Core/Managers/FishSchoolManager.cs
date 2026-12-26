@@ -57,7 +57,8 @@ public class FishSchoolManager : Singleton<FishSchoolManager>, IFishSchoolManage
         var res = new List<Doodad>();
         foreach (var (world, doodads) in FishSchools)
         {
-            res.AddRange(doodads);
+            // A school that was fished empty comes back as a new doodad of the same spawner
+            res.AddRange(doodads.Select(d => d.Spawner == null ? d : d.Spawner.Last).Where(d => d?.Template != null));
         }
         return res;
     }

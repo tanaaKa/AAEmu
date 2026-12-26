@@ -44,6 +44,31 @@ public class DoodadTemplate
     public int TotalDoodadGrowthTime { get; set; }
 
     /// <summary>
+    /// Picks the time until a managed doodad comes back after it was used up.
+    /// Every MinTime to MaxTime it has a chance of Percent to appear again.
+    /// </summary>
+    /// <param name="random"></param>
+    /// <param name="delay">Time in ms</param>
+    /// <returns>False if this doodad does not come back by itself</returns>
+    public bool TryGetManagedRespawnDelay(Random random, out int delay)
+    {
+        delay = 0;
+        if (!MgmtSpawn || Percent <= 0)
+            return false;
+
+        var minTime = Math.Max(0, MinTime);
+        var maxTime = Math.Max(minTime, MaxTime);
+        var total = 0L;
+        do
+        {
+            total += random.NextInt64(minTime, maxTime + 1L);
+        } while (total < int.MaxValue && random.Next(100) >= Percent);
+
+        delay = (int)Math.Min(total, int.MaxValue);
+        return true;
+    }
+
+    /// <summary>
     /// There's probably a better why to check this
     /// </summary>
     /// <returns>Returns true if the GroupId is one of ones that give vocation badges when used</returns>

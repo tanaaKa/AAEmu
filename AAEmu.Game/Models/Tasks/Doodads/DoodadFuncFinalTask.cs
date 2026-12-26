@@ -50,6 +50,10 @@ public class DoodadFuncFinalTask : DoodadFuncTask
                 return;
             }
 
+            // The dungeon was closed while the doodad was away
+            if (_owner.Spawner.ParentWorld == null)
+                return;
+
             var world = WorldManager.Instance.GetWorld(_owner.Transform.InstanceId);
             //_owner.Spawner.DecreaseCount(_owner);
             _owner.Spawner.Position.WorldId = world?.Id ?? WorldManager.DefaultInstanceId;
