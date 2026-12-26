@@ -163,6 +163,11 @@ public class BotBrain(Bot bot)
     private readonly BotStalemate _stalemate = new(bot);
     private long _kills;
     private readonly BotConsumables _consumables = new(bot);
+    private readonly BotProvisions _provisions = new(bot);
+    private readonly BotSavings _savings = new(bot);
+
+    /// <summary>What the bot saves its money for</summary>
+    public BotSavings Savings => _savings;
     private readonly BotGearShopper _gearShopper = new(bot);
     private readonly BotTraveller _levelTraveller = new(bot);
     // Level of the mobs the bot has been fighting where it is, which tells it when it has outgrown the place
@@ -366,6 +371,8 @@ public class BotBrain(Bot bot)
         _safeHome = null;
         _deaths.Reset();
         _consumables.Reset();
+        _provisions.Reset();
+        _savings.Reset();
         bot.Arena.Reset();
         _outing.Reset();
         bot.Dungeon.Reset();
@@ -731,6 +738,7 @@ public class BotBrain(Bot bot)
                 Step("title, trees and upgrades");
                 if (_growth.Update(character, now))
                     _skillsLearnedAtLevel = -1;
+                _savings.Update(character, now);
                 Step("auction house and mail");
                 // With errands on, the auction house and the mailbox are used standing at one
                 if (!Grind || _errands.MayTrade)
@@ -781,7 +789,8 @@ public class BotBrain(Bot bot)
 
                 // A bot that is eating or walking up to a merchant does nothing else meanwhile
                 Step("consumables");
-                if (!_consumables.Update(character, now, false) && (isInside || !_gearShopper.Update(character, now)))
+                if (!_consumables.Update(character, now, false) && !_provisions.Update(character, now, isInside || _outing.IsUnderway)
+                    && !_pet.IsReviving && (isInside || !_gearShopper.Update(character, now)))
                     Act(character, now);
                 Step("mount and sprint");
                 var mayRide = !isInside && !_resting && !_gatherer.IsBusy && !character.IsInDuel && !character.IsInBattle && !_glider.IsAirborne

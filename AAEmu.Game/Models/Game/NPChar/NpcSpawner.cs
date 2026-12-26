@@ -463,8 +463,6 @@ public class NpcSpawner : Spawner<Npc>
     /// </summary>
     public bool IsPlayerInSpawnRadius()
     {
-        var testRadiusPc = Template.TestRadiusPc == 0 ? Template.TestRadiusNpc : Template.TestRadiusPc;
-        var testRadius = testRadiusPc * 50f * testRadiusPc * 50f;
         // Проверяем, есть ли кэш для текущего SpawnerId
         if (_playerInRadiusCache.TryGetValue((int)SpawnerId, out var cache))
         {
@@ -476,7 +474,7 @@ public class NpcSpawner : Spawner<Npc>
             }
         }
 
-        var found = AnyPlayerWithin(Position.X, Position.Y, Position.Z, testRadius);
+        var found = ParentWorld != null && AnyPlayerWithin(ParentWorld.Id, Position.X, Position.Y, Position.Z, PlayerReach * PlayerReach);
         _playerInRadiusCache[(int)SpawnerId] = new SpawnerPlayerInRadiusCache
         {
             IsPlayerInRadius = found,
@@ -485,51 +483,60 @@ public class NpcSpawner : Spawner<Npc>
         return found;
     }
 
-    private const float PlayerGridCell = 256f;
+    /// <summary>How near a player has to be for this spawner to do anything, in meters</summary>
+    [JsonIgnore]
+    public float PlayerReach => (Template.TestRadiusPc == 0 ? Template.TestRadiusNpc : Template.TestRadiusPc) * 50f;
+
     private static readonly object s_playerGridLock = new();
-    private static Dictionary<(int, int), List<JVector>> s_playerGrid = new();
+    private static readonly Dictionary<(int, int), List<JVector>> s_nobody = [];
+    private static Dictionary<uint, Dictionary<(int, int), List<JVector>>> s_playerGrids = [];
     private static DateTime s_playerGridAt;
 
     /// <summary>
-    /// Where all characters are, sorted into squares and looked up again at most once a second.
+    /// The squares of a world that have players in them
+    /// </summary>
+    public static IReadOnlyCollection<(int X, int Y)> PlayerCells(uint worldId) => PlayerGrid(worldId).Keys;
+
+    /// <summary>
+    /// Where all characters of a world are, sorted into squares and looked up again at most once a second.
     /// Every spawner used to copy the whole list of characters for its own check.
     /// </summary>
-    private static Dictionary<(int, int), List<JVector>> PlayerGrid()
+    private static Dictionary<(int, int), List<JVector>> PlayerGrid(uint worldId)
     {
         var now = DateTime.UtcNow;
         if ((now - s_playerGridAt).TotalSeconds < 1)
-            return s_playerGrid;
+            return s_playerGrids.GetValueOrDefault(worldId, s_nobody);
 
         lock (s_playerGridLock)
         {
             if ((now - s_playerGridAt).TotalSeconds < 1)
-                return s_playerGrid;
+                return s_playerGrids.GetValueOrDefault(worldId, s_nobody);
 
-            var grid = new Dictionary<(int, int), List<JVector>>();
+            var grids = new Dictionary<uint, Dictionary<(int, int), List<JVector>>>();
             foreach (var player in WorldManager.Instance.GetAllCharacters())
             {
                 var position = player.Transform.World.Position;
-                var key = ((int)MathF.Floor(position.X / PlayerGridCell), (int)MathF.Floor(position.Y / PlayerGridCell));
+                if (!grids.TryGetValue(player.Transform.InstanceId, out var grid))
+                    grids[player.Transform.InstanceId] = grid = [];
+                var key = NpcSpawnerMap.CellOf(position.X, position.Y);
                 if (!grid.TryGetValue(key, out var inCell))
                     grid[key] = inCell = [];
                 inCell.Add(position);
             }
 
-            s_playerGrid = grid;
+            s_playerGrids = grids;
             s_playerGridAt = now;
-            return grid;
+            return grids.GetValueOrDefault(worldId, s_nobody);
         }
     }
 
-    private static bool AnyPlayerWithin(float x, float y, float z, float radiusSquared)
+    private static bool AnyPlayerWithin(uint worldId, float x, float y, float z, float radiusSquared)
     {
-        var grid = PlayerGrid();
+        var grid = PlayerGrid(worldId);
         var center = new JVector(x, y, z);
         var reach = MathF.Sqrt(radiusSquared);
-        var minX = (int)MathF.Floor((x - reach) / PlayerGridCell);
-        var maxX = (int)MathF.Floor((x + reach) / PlayerGridCell);
-        var minY = (int)MathF.Floor((y - reach) / PlayerGridCell);
-        var maxY = (int)MathF.Floor((y + reach) / PlayerGridCell);
+        var (minX, minY) = NpcSpawnerMap.CellOf(x - reach, y - reach);
+        var (maxX, maxY) = NpcSpawnerMap.CellOf(x + reach, y + reach);
 
         // A radius that covers more squares than there are with players in them is quicker checked the other way around
         if ((long)(maxX - minX + 1) * (maxY - minY + 1) > grid.Count)

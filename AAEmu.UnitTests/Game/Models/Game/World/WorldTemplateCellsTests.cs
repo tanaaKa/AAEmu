@@ -79,5 +79,23 @@ public class WorldTemplateCellsTests
         await Assert.That(CountLoaded(template)).IsEqualTo(0);
     }
 
+    [Test]
+    public async Task LoadAhead_CellsAreStillLoading_IsNotReadyYet()
+    {
+        var template = Create(2, 2);
+        var position = new JVector(100f, 100f, 0f);
+
+        await Assert.That(template.LoadAhead(position, 50f)).IsFalse();
+
+        var isReady = false;
+        for (var i = 0; i < 500 && !isReady; i++)
+        {
+            await Task.Delay(10);
+            isReady = template.LoadAhead(position, 50f);
+        }
+
+        await Assert.That(isReady).IsTrue();
+    }
+
     private static int CountLoaded(WorldTemplate template) => template.Cells.Cast<WorldCell>().Count(cell => cell.Loaded);
 }

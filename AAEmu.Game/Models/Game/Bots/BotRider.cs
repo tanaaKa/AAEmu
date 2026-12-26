@@ -298,6 +298,9 @@ public class BotRider(Bot bot)
 
     private static Item FindMountItem(Character character)
     {
+        if (character.Inventory.Bag.Items.FirstOrDefault(item => item != null && BotSavings.IsSpecialMount(item.TemplateId)) is { } special)
+            return special;
+
         var known = MountItems();
         foreach (var item in character.Inventory.Bag.Items)
         {

@@ -113,7 +113,7 @@
         public bool PackRideWhileCarrying { get; set; }
 
         /// <summary>
-        /// Some bots drive to the trader on a farm wagon. The pack stays on the driver's back.
+        /// Some bots drive to the trader on a farm wagon. One pack stays on the driver's back.
         /// </summary>
         public bool PackCarts { get; set; } = true;
 
@@ -136,6 +136,17 @@
         /// What a bot pays for its wagon, in copper
         /// </summary>
         public int PackCartPrice { get; set; } = 100000;
+
+        /// <summary>
+        /// How many packs a bot with a wagon takes to a trader at once, the one on its back included. A farm wagon has
+        /// room for four. A bot takes only as many as it has the money and the labor for, 1 turns this off.
+        /// </summary>
+        public int PackCartLoad { get; set; } = 5;
+
+        /// <summary>
+        /// A wagon with packs on it drives through water up to this deep, in meters. It is left at the shore of anything deeper.
+        /// </summary>
+        public float PackCartFordDepth { get; set; } = 15f;
 
         /// <summary>
         /// Shorter ways are walked, in meters

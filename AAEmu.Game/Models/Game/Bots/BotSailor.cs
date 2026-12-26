@@ -102,7 +102,7 @@ public class BotSailor(Bot bot)
     }
 
     /// <summary>Scroll of the clipper, a small sailing ship for one</summary>
-    private const uint ShipItemId = 17626;
+    internal const uint ShipItemId = 17626;
 
     private const float StandRange = 3f;
     private const float BoardRange = 12f;
@@ -191,14 +191,21 @@ public class BotSailor(Bot bot)
     /// </summary>
     public bool MaySail(Character character)
     {
-        return Config.SeaRuns && character.Level >= Config.SeaRunMinLevel && s_active < Config.SeaRunMaxActive
-            && BotCartRules.IsDriver(bot.Name + "sea", Config.SeaRunPercent) && !bot.Dungeon.IsInside && HasShip(character)
+        return IsSailor(bot, character) && s_active < Config.SeaRunMaxActive && !bot.Dungeon.IsInside && HasShip(character)
             && BotSeaChart.Prepare(character.ParentWorld);
     }
 
+    /// <summary>Whether a bot is one of those that go to sea</summary>
+    internal static bool IsSailor(Bot bot, Character character)
+    {
+        return Config.PackRuns && Config.SeaRuns && character.Level >= Config.SeaRunMinLevel && BotCartRules.IsDriver(bot.Name + "sea", Config.SeaRunPercent);
+    }
+
+    internal static bool OwnsShip(Character character) => character.Inventory.Bag.Items.Any(item => item?.TemplateId == ShipItemId);
+
     private static bool HasShip(Character character)
     {
-        return character.Inventory.Bag.Items.Any(item => item?.TemplateId == ShipItemId)
+        return OwnsShip(character)
             || (Config.GiveShips && character.Money >= Config.ShipPrice && character.Inventory.Bag.FreeSlotCount >= 1);
     }
 

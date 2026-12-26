@@ -43,6 +43,36 @@
         public int PetDeadMinutes { get; set; } = 5;
 
         /// <summary>
+        /// Bots give a hurt pet a potion, bring a dead one back with it after the fight and feed a young one
+        /// </summary>
+        public bool PetCare { get; set; } = true;
+
+        /// <summary>
+        /// A pet gets a potion once its health is below this percentage
+        /// </summary>
+        public int PetPotionBelowPercent { get; set; } = 40;
+
+        /// <summary>
+        /// How often a pet that has a lower level than its owner gets something to eat, in minutes
+        /// </summary>
+        public int PetFeedMinutes { get; set; } = 60;
+
+        /// <summary>
+        /// A bot without a potion or food for its pet buys it on the spot
+        /// </summary>
+        public bool GivePetCare { get; set; } = true;
+
+        /// <summary>
+        /// What a bot pays for a pet potion, in copper
+        /// </summary>
+        public int PetPotionPrice { get; set; } = 500;
+
+        /// <summary>
+        /// What a bot pays for pet food, in copper
+        /// </summary>
+        public int PetFoodPrice { get; set; } = 100;
+
+        /// <summary>
         /// How often a bot looks at its title, its skill trees and its gear, in minutes
         /// </summary>
         public int GrowthCheckMinutes { get; set; } = 10;

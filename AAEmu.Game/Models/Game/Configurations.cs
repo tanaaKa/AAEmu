@@ -132,6 +132,12 @@ public class WorldConfig
     public bool NavMeshRoutes { get; set; } = true;
 
     /// <summary>
+    /// How long the server holds back every skill a player uses, in milliseconds. The emulator waits 100 to keep skills
+    /// from hanging in the client. With 0 skills start at once.
+    /// </summary>
+    public int SkillStartDelayMs { get; set; } = 100;
+
+    /// <summary>
     /// Changes to how an NPC runs at its target on a searched route: the route follows a target that moves, its first
     /// and last point are left out when they lie off to the side, and a route that is a long way round is not used.
     /// With false NPCs chase exactly as the emulator had it.

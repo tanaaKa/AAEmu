@@ -281,7 +281,7 @@ public class BotGlider(Bot bot)
     /// The glider items of the game data, the plainest first. Found once, by what they are: backpack items of the
     /// glider kind that have a skill to use.
     /// </summary>
-    private static List<GliderCandidate> Gliders()
+    internal static List<GliderCandidate> Gliders()
     {
         var known = s_gliders;
         if (known != null)

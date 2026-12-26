@@ -161,11 +161,11 @@ public class WorldManager(
     /// <param name="delta"></param>
     private void ActiveRegionTick(TimeSpan delta)
     {
-        var sw = new Stopwatch();
-        sw.Start();
+        var started = Stopwatch.GetTimestamp();
 
         // Players
-        foreach (var character in GetAllCharacters())
+        var characters = GetAllCharacters();
+        foreach (var character in characters)
         {
             try
             {
@@ -180,6 +180,9 @@ public class WorldManager(
             }
         }
 
+        var forPlayers = Stopwatch.GetElapsedTime(started);
+        var spawnerCount = 0;
+
         foreach (var world in _worlds.Values)
         {
             // Pets
@@ -190,40 +193,30 @@ public class WorldManager(
             foreach (var slave in world.GetAllSlaves())
                 slave.OnActiveRegionTick(delta);
 
-            var npcSpawners = world.SpawnManager.GetAllSpawners();
+            var playerCells = NpcSpawner.PlayerCells(world.Id);
+            if (playerCells.Count == 0)
+                continue;
 
-            // Spawner filtering
-            if (sw.ElapsedMilliseconds > 50)
+            foreach (var npcSpawner in world.SpawnManager.GetSpawnersNear(playerCells))
             {
-                Logger.Debug($"Processed in world {world.Template.Name} {npcSpawners.Count} spawners...");
-            }
+                if (!npcSpawner.IsPlayerInSpawnRadius())
+                    continue;
 
-            var activeSpawners = npcSpawners.Values.SelectMany(x => x)
-                .Where(spawner => spawner.Template != null && IsSpawnerActive(spawner))
-                .ToList();
+                // A monster needs the ground under it. It comes a moment later when that part of the map is still being read.
+                if (AppConfiguration.Instance.HeightMapsEnable && !world.Template.LoadAhead(npcSpawner.Position.AsPositionVector(), 0f))
+                    continue;
 
-            // Consistent processing of spawners
-            if (sw.ElapsedMilliseconds > 50)
-            {
-                Logger.Debug($"Processed {activeSpawners.Count} active spawners...");
-            }
-
-            foreach (var npcSpawner in activeSpawners)
-            {
                 npcSpawner.Update();
+                spawnerCount++;
             }
         }
 
-        sw.Stop();
-        if (sw.ElapsedMilliseconds > 100)
+        var took = Stopwatch.GetElapsedTime(started);
+        if (took.TotalMilliseconds > 100)
         {
-            Logger.Warn($"ActiveRegionTick took {sw.ElapsedMilliseconds} ms");
+            Logger.Warn($"ActiveRegionTick took {took.TotalMilliseconds:F0} ms, {forPlayers.TotalMilliseconds:F0} ms of it for {characters.Count} characters " +
+                        $"and the rest for pets and {spawnerCount} spawners. There are {MainWorld?.GetAllNpcs().Count ?? 0} monsters in the main world");
         }
-    }
-
-    private bool IsSpawnerActive(NpcSpawner spawner)
-    {
-        return spawner.IsPlayerInSpawnRadius();
     }
 
     /// <summary>

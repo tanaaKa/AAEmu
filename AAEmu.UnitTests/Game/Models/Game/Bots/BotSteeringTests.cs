@@ -288,4 +288,13 @@ public class BotSteeringTests
     {
         await Assert.That(BotSteering.IsSideStep(new JVector(0, 0, 0), new JVector(10, 2, 0), new JVector(30, 0, 0))).IsFalse();
     }
+
+    [Test]
+    [Arguments(100f, true, true)]
+    [Arguments(100f, false, false)]
+    [Arguments(90f, true, false)]
+    public async Task Fords_WagonAtTheWater_OnlyDrivesThroughWithALoad(float floor, bool hasLoad, bool expected)
+    {
+        await Assert.That(BotSteering.Fords(103f, floor, 1.1f, hasLoad, 6f)).IsEqualTo(expected);
+    }
 }

@@ -268,7 +268,8 @@ public class BotTraveller(Bot bot)
     {
         var position = character.Transform.World.Position;
         // Nobody teleports with a trade pack on the back
-        var carriesPack = BotPackRunner.TradePackOf(character) != null;
+        var hasLoad = bot.Brain.PackRunner.HasLoad;
+        var carriesPack = hasLoad || BotPackRunner.TradePackOf(character) != null;
         var options = new BotTravelOptions
         {
             WalkSpeed = Config.RunSpeed,
@@ -284,7 +285,8 @@ public class BotTraveller(Bot bot)
             var map = BotTravelGraph.Get(character.ParentWorld);
             if (map != null)
             {
-                var rides = Config.TravelRides && now >= _ridesReadyAt;
+                // A wagon does not fit on a carriage
+                var rides = Config.TravelRides && now >= _ridesReadyAt && !hasLoad;
                 if (rides)
                 {
                     options = options with

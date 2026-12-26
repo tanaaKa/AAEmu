@@ -4,6 +4,7 @@ using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Network.Game;
 using AAEmu.Game.Core.Packets.G2C;
 using AAEmu.Game.GameData;
+using AAEmu.Game.Models;
 using AAEmu.Game.Models.Game;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.DoodadObj.Static;
@@ -24,22 +25,10 @@ public class CSStartSkillPacket() : GamePacket(CSOffsets.CSStartSkillPacket, 1)
         if (Connection.ActiveChar == null)
             return;
 
-        // Will delay for 150 Milliseconds to eliminate the hanging of the skill
-        using var source = new CancellationTokenSource();
-        var t = Task.Run(async delegate
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(100), source.Token);
-            return 0;
-        });
-        try
-        {
-            t.Wait();
-        }
-        catch (AggregateException ae)
-        {
-            foreach (var e in ae.InnerExceptions)
-                Logger.Trace("{0}: {1}", e.GetType().Name, e.Message);
-        }
+        // The emulator held back every skill to keep skills from hanging in the client
+        var delay = AppConfiguration.Instance.World.SkillStartDelayMs;
+        if (delay > 0)
+            Thread.Sleep(delay);
 
         var skillId = stream.ReadUInt32();
 

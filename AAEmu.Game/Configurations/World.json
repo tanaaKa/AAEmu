@@ -19,6 +19,7 @@
         "GeoDataMode": true,
         "FloorPolicy": "ByZHint",
         "FloorDebug": false,
+        "SkillStartDelayMs": 0,
         "NavMeshRoutes": true,
         "NpcChaseRouteFixes": true,
         "NpcLookIntervalMs": 400,

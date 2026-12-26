@@ -25,6 +25,20 @@ public static class ServerLoad
     private static double s_latestMs;
 
     /// <summary>
+    /// When the physics threads ran late the last time while this server used most of the processor time
+    /// </summary>
+    public static DateTime LatestBurst { get; private set; }
+
+    /// <summary>
+    /// Whether this server uses at least half of what the whole computer uses
+    /// </summary>
+    /// <param name="busyShare">Share of all processors that anything on the computer used, below 0 when unknown</param>
+    public static bool IsServerToBlame(double serverCores, int cores, double busyShare)
+    {
+        return busyShare < 0 || serverCores * 2 >= busyShare * cores;
+    }
+
+    /// <summary>
     /// Called by every physics thread on every step
     /// </summary>
     /// <param name="stepMs">Time since the last step</param>
@@ -48,8 +62,12 @@ public static class ServerLoad
             var system = SystemTimes();
             if (s_lateSteps >= MinLateSteps)
             {
-                Logger.Warn(Describe(s_lateSteps, s_latestMs, (cpu - s_cpu).TotalMilliseconds / elapsed, Environment.ProcessorCount,
-                    BusyShare(s_system, system), (gcPause - s_gcPause).TotalMilliseconds, ThreadPool.PendingWorkItemCount));
+                var serverCores = (cpu - s_cpu).TotalMilliseconds / elapsed;
+                var busyShare = BusyShare(s_system, system);
+                Logger.Warn(Describe(s_lateSteps, s_latestMs, serverCores, Environment.ProcessorCount,
+                    busyShare, (gcPause - s_gcPause).TotalMilliseconds, ThreadPool.PendingWorkItemCount));
+                if (IsServerToBlame(serverCores, Environment.ProcessorCount, busyShare))
+                    LatestBurst = DateTime.UtcNow;
             }
 
             s_windowStart = Environment.TickCount64;

@@ -44,6 +44,7 @@ public class SpawnManager(WorldInstance parentWorld)
     private HashSet<GameObject> Despawns { get; } = [];
 
     private Dictionary<uint, List<NpcSpawner>> NpcSpawners { get; } = []; // (idx, List<NpcSpawner>)
+    private NpcSpawnerMap _npcSpawnerMap; // Null when a spawner came or went since it was made
     private Dictionary<uint, List<NpcSpawner>> NpcEventSpawners { get; } = []; // (idx, List<NpcSpawner>)
     private Dictionary<uint, DoodadSpawner> DoodadSpawners { get; } = [];
     private Dictionary<uint, TransferSpawner> TransferSpawners { get; } = [];
@@ -125,6 +126,7 @@ public class SpawnManager(WorldInstance parentWorld)
                 }
 
                 NpcSpawners.TryAdd(_nextId, spawners);
+                _npcSpawnerMap = null;
             }
             else
             {
@@ -264,7 +266,12 @@ public class SpawnManager(WorldInstance parentWorld)
 
         lock (Respawns) Respawns.Clear();
         lock (Despawns) Despawns.Clear();
-        NpcSpawners.Clear();
+        lock (NpcSpawners)
+        {
+            NpcSpawners.Clear();
+            _npcSpawnerMap = null;
+        }
+
         NpcEventSpawners.Clear();
         DoodadSpawners.Clear();
         TransferSpawners.Clear();
@@ -1142,6 +1149,21 @@ public class SpawnManager(WorldInstance parentWorld)
         return temp;
     }
 
+    /// <summary>
+    /// The spawners that players in these squares may have woken up, see <see cref="NpcSpawnerMap"/>.
+    /// This is asked every second, a copy of all spawners as above would be made each time otherwise.
+    /// </summary>
+    public IReadOnlyCollection<NpcSpawner> GetSpawnersNear(IReadOnlyCollection<(int X, int Y)> playerCells)
+    {
+        NpcSpawnerMap map;
+        lock (NpcSpawners)
+        {
+            map = _npcSpawnerMap ??= new NpcSpawnerMap(NpcSpawners.Values.SelectMany(spawners => spawners));
+        }
+
+        return map.Near(playerCells);
+    }
+
     public List<NpcSpawner> GetNpcSpawner(uint spawnerId)
     {
         var ret = new List<NpcSpawner>();
@@ -1278,7 +1300,12 @@ public class SpawnManager(WorldInstance parentWorld)
             npcSpawners.SpawnedNpcs.Clear();
             npcSpawners.ParentWorld = null;
         }
-        NpcSpawners.Clear();
+
+        lock (NpcSpawners)
+        {
+            NpcSpawners.Clear();
+            _npcSpawnerMap = null;
+        }
 
         // Doodad
         foreach (var doodadSpawner in DoodadSpawners.Values.ToList())

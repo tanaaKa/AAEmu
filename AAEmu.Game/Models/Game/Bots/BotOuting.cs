@@ -476,6 +476,9 @@ public class BotOutingPart(Bot bot)
     /// <summary>True from the moment the bot agreed to come until it is over and the bot is home again</summary>
     public bool IsBusy => _outing != null || _homeward.HasValue;
 
+    /// <summary>True while the group is on its way to what it came for or fights it</summary>
+    public bool IsUnderway => _outing is { Stage: BotOutingStage.Underway };
+
     /// <summary>For /bot info</summary>
     public static string Diagnostics => $"{s_playersInvited} players invited";
 

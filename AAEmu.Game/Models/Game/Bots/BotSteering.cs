@@ -78,6 +78,15 @@ public static class BotSteering
     }
 
     /// <summary>
+    /// Whether a wagon drives through water on the ground instead of being left at the shore
+    /// </summary>
+    /// <param name="hasLoad">There are packs on it, which would be left behind too</param>
+    public static bool Fords(float swimZ, float floorZ, float submerge, bool hasLoad, float deepest)
+    {
+        return hasLoad && swimZ + submerge - floorZ <= deepest;
+    }
+
+    /// <summary>
     /// The next height of a swimmer on its way up or down to a wanted height
     /// </summary>
     public static float Approach(float currentZ, float wantedZ, float maxStep)

@@ -515,6 +515,8 @@ public class BotMover(Bot bot)
             {
                 var floor = WorldManager.Instance.GetHeight(character.Transform.ZoneId, step.X, step.Y, position.Z);
                 var swimZ = onGivenWay ? null : SwimHeightAt(character, step.X, step.Y, floor, position.Z);
+                if (swimZ.HasValue && _wagon != null && BotSteering.Fords(swimZ.Value, floor, SwimSubmerge, bot.Brain.PackRunner.HasLoad, Config.PackCartFordDepth))
+                    swimZ = null;
                 if (swimZ.HasValue && (_mount != null || _wagon != null))
                 {
                     // A mount is left at the shore, the bot goes on swimming on the next tick

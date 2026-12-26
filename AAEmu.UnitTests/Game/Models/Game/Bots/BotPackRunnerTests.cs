@@ -280,4 +280,16 @@ public class BotPackRunnerTests
         await Assert.That(BotPackRunner.ActiveRuns).IsEqualTo(before);
         await Assert.That(BotPackRunner.Diagnostics).Contains("started");
     }
+
+    [Test]
+    [Arguments(5, 100000, 5000, 5000, 60, 4)]
+    [Arguments(5, 11000, 5000, 5000, 60, 2)]
+    [Arguments(5, 100000, 5000, 130, 60, 2)]
+    [Arguments(5, 100000, 5000, 0, 0, 4)]
+    [Arguments(1, 100000, 5000, 5000, 60, 0)]
+    [Arguments(5, -10, 5000, 5000, 60, 0)]
+    public async Task LoadSize_MoneyOrLaborIsShort_LoadsFewerPacks(int wanted, long money, int cost, int labor, int laborPerPack, int expected)
+    {
+        await Assert.That(BotPackRunner.LoadSize(wanted, money, cost, labor, laborPerPack)).IsEqualTo(expected);
+    }
 }

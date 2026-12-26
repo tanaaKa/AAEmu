@@ -70,6 +70,14 @@ public class SaveManager(
             _isSaving = true;
             var stopWatch = new Stopwatch();
             stopWatch.Start();
+            var parts = new List<(string Name, double Ms)>();
+            var written = 0;
+
+            void EndPart(string name)
+            {
+                parts.Add((name, stopWatch.Elapsed.TotalMilliseconds - parts.Sum(part => part.Ms)));
+            }
+
             try
             {
                 // Save stuff
@@ -78,16 +86,23 @@ public class SaveManager(
                 {
                     using (var transaction = connection.BeginTransaction())
                     {
+                        EndPart("connecting");
+
                         // Houses
                         var savedHouses = housingManager.Save(connection, transaction);
+                        EndPart("houses");
                         // Mail
                         var savedMails = mailManager.Save(connection, transaction);
+                        EndPart("mails");
                         // Items
                         var saveItems = itemManager.Save(connection, transaction);
+                        EndPart("items");
                         // Auction House
                         var savedAuctionHouse = auctionManager.Save(connection, transaction);
+                        EndPart("auctions");
                         // Crimes
                         var savedCrimes = crimeManager.Save(connection, transaction);
+                        EndPart("crimes");
 
                         // Characters
                         var savedCharacters = 0;
@@ -98,6 +113,8 @@ public class SaveManager(
                             else
                                 Logger.Error($"Failed to get save data for character {c.Id} - {c.Name}");
                         }
+
+                        EndPart("characters");
 
                         // Slaves
                         var savedSlaves = 0;
@@ -110,6 +127,8 @@ public class SaveManager(
                             }
                         }
 
+                        EndPart("vehicles");
+
                         var totalCommits = 0;
                         totalCommits += savedHouses.Item1 + savedHouses.Item2;
                         totalCommits += savedMails.Item1 + savedMails.Item2;
@@ -118,6 +137,7 @@ public class SaveManager(
                         totalCommits += savedCrimes.Item1 + savedCrimes.Item2;
                         totalCommits += savedCharacters;
                         totalCommits += savedSlaves;
+                        written = totalCommits;
 
                         if (totalCommits <= 0)
                         {
@@ -129,6 +149,7 @@ public class SaveManager(
                             try
                             {
                                 transaction.Commit();
+                                EndPart("commit");
 
                                 if (savedHouses.Item1 + savedHouses.Item2 > 0)
                                     Logger.Debug($"Updated {savedHouses.Item1} and deleted {savedHouses.Item2} houses ...");
@@ -170,10 +191,21 @@ public class SaveManager(
                 Logger.Error(e, "DoSave Exception\n");
             }
             stopWatch.Stop();
-            Logger.Debug("Saving data took {0}", stopWatch.Elapsed);
+            Logger.Info(Describe(stopWatch.Elapsed, written, parts));
         }
         _isSaving = false;
         return saved;
+    }
+
+    /// <summary>
+    /// The line for the log, with the slowest parts first
+    /// </summary>
+    public static string Describe(TimeSpan took, int written, IEnumerable<(string Name, double Ms)> parts)
+    {
+        var slowest = parts.Where(part => part.Ms >= 1).OrderByDescending(part => part.Ms).Take(4)
+            .Select(part => FormattableString.Invariant($"{part.Name} {part.Ms:F0} ms")).ToList();
+        return FormattableString.Invariant($"Saving {written} changes took {took.TotalMilliseconds:F0} ms")
+               + (slowest.Count == 0 ? "" : $", {string.Join(", ", slowest)}");
     }
 
     public void SaveTick()

@@ -20,6 +20,7 @@ public class WorldCell
     public bool Loaded { get; private set; }
     private readonly Lock _loadLock = new();
     private int _isLoadRequested;
+    private volatile bool _hasFailed;
 
     /// <summary>
     /// A few files at a time, so that loading the map leaves processors for the game
@@ -135,10 +136,13 @@ public class WorldCell
     /// <summary>
     /// Has the cell loaded by another thread, for whoever can do without it until then
     /// </summary>
-    public void LoadInBackground()
+    /// <returns>True when there is nothing to wait for</returns>
+    public bool LoadInBackground()
     {
-        if (Loaded || Interlocked.Exchange(ref _isLoadRequested, 1) != 0)
-            return;
+        if (Loaded || _hasFailed)
+            return true;
+        if (Interlocked.Exchange(ref _isLoadRequested, 1) != 0)
+            return false;
 
         _ = Task.Run(async () =>
         {
@@ -152,12 +156,16 @@ public class WorldCell
             catch (Exception e)
             {
                 Logger.Error(e, $"Cell {CellX}, {CellY} of {Template.Name} could not be loaded ahead");
+                _hasFailed = true;
             }
             finally
             {
+                // A file that cannot be read leaves the cell unloaded without an error here
+                _hasFailed |= !Loaded;
                 s_backgroundLoads.Release();
             }
         });
+        return false;
     }
 
     /// <summary>

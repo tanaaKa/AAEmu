@@ -27,11 +27,17 @@ public enum BotPackRunState
     /// <summary>Decided on a pack and a trader, the pack is not on its back yet</summary>
     GetPack,
 
+    /// <summary>Putting packs on its wagon</summary>
+    Load,
+
     /// <summary>Walking to the trader with the pack on its back</summary>
     Carry,
 
     /// <summary>Standing at the trader, selling</summary>
-    Sell
+    Sell,
+
+    /// <summary>Getting the next pack from its wagon</summary>
+    Unload
 }
 
 /// <summary>What a look at a run in progress says about it</summary>
@@ -131,6 +137,10 @@ public class BotPackRunner(Bot bot)
     /// <summary>A bot that was not asked about its pack for this long was up on a ride</summary>
     private static readonly TimeSpan s_rideGap = TimeSpan.FromSeconds(20);
 
+    private static readonly TimeSpan s_loadLimit = TimeSpan.FromMinutes(6);
+    private static readonly TimeSpan s_unloadLimit = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan s_packGone = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan s_wagonLimit = TimeSpan.FromSeconds(40);
     private static readonly TimeSpan s_traderWait = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan s_approachTimeout = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan s_travelOrderInterval = TimeSpan.FromSeconds(30);
@@ -155,6 +165,8 @@ public class BotPackRunner(Bot bot)
     private static int s_droppedRemoved;
     private static int s_paymentsTaken;
     private static long s_expectedCopper;
+    private static int s_loads;
+    private static int s_loadedPacks;
 
     private readonly BotPackMaker _maker = new(bot);
     private TraderSpot _trader;
@@ -173,6 +185,11 @@ public class BotPackRunner(Bot bot)
     private DateTime _arrivedAt;
     private DateTime _nextTravelOrder;
     private DateTime _sellAt;
+    private DateTime _loadUntil;
+    private DateTime _wagonBy;
+    private DateTime _cargoSeenAt;
+    private int _loadWanted;
+    private bool _isMadeByBot;
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
@@ -198,7 +215,7 @@ public class BotPackRunner(Bot bot)
                 : $"{catalog.PackCount} packs of {catalog.PacksByZone.Count} zones, {catalog.Traders.Count} traders placed";
             return $"{s_started} started, {s_sold} sold for about {Interlocked.Read(ref s_expectedCopper)} copper, {s_lost} lost, "
                    + $"{s_timedOut} timed out, {s_stalled} stuck, {s_noBuyer} without a buyer, {s_noPack} without a pack, {s_noLabor} without labor, "
-                   + $"{s_salesRefused} sales refused, {s_droppedRemoved} dropped packs removed, {s_paymentsTaken} payments taken, "
+                   + $"{s_loads} wagons loaded with {s_loadedPacks} more packs, {s_salesRefused} sales refused, {s_droppedRemoved} dropped packs removed, {s_paymentsTaken} payments taken, "
                    + $"{ActiveRuns} on a run now ({known})";
         }
     }
@@ -215,7 +232,10 @@ public class BotPackRunner(Bot bot)
     /// True while the bot has the pack on its back. A carrying bot only defends itself, does not gather and
     /// does not start anything else.
     /// </summary>
-    public bool IsCarrying => State is BotPackRunState.Carry or BotPackRunState.Sell;
+    public bool IsCarrying => State is BotPackRunState.Load or BotPackRunState.Carry or BotPackRunState.Sell or BotPackRunState.Unload;
+
+    /// <summary>True while there are packs on the wagon for this run, the bot does not go anywhere without it then</summary>
+    public bool HasLoad { get; private set; }
 
     /// <summary>Where the trader the bot is going to stands, null when there is no run</summary>
     public JVector? Destination => IsBusy ? _trader?.Position : null;
@@ -233,7 +253,9 @@ public class BotPackRunner(Bot bot)
     public string Status => State switch
     {
         BotPackRunState.GetPack => _maker.IsBusy ? _maker.Status : "getting a pack",
-        BotPackRunState.Carry => "carrying a pack",
+        BotPackRunState.Load => "loading its wagon",
+        BotPackRunState.Unload => "unloading its wagon",
+        BotPackRunState.Carry => HasLoad ? "taking a load of packs to a trader" : "carrying a pack",
         BotPackRunState.Sell => "selling a pack",
         _ => ""
     };
@@ -364,6 +386,24 @@ public class BotPackRunner(Bot bot)
     }
 
     /// <summary>
+    /// How many packs a bot puts on its wagon besides the one it carries
+    /// </summary>
+    /// <param name="wanted">Packs it takes along at most, the one on its back included</param>
+    /// <param name="money">What the bot has, in copper</param>
+    /// <param name="cost">What a pack costs</param>
+    /// <param name="labor">Labor the bot has left after selling the first pack</param>
+    /// <param name="laborPerPack">Labor to make and sell another one, 0 when labor is free</param>
+    public static int LoadSize(int wanted, long money, int cost, int labor, int laborPerPack)
+    {
+        long size = Math.Max(0, wanted - 1);
+        if (cost > 0)
+            size = Math.Min(size, Math.Max(0, money) / cost);
+        if (laborPerPack > 0)
+            size = Math.Min(size, Math.Max(0, labor) / laborPerPack);
+        return (int)size;
+    }
+
+    /// <summary>
     /// Looks at a run in progress
     /// </summary>
     /// <param name="hasPack">The pack is still on the bot's back</param>
@@ -413,6 +453,7 @@ public class BotPackRunner(Bot bot)
         _nextCheck = default;
         _nextMailAt = default;
         StartedFrom = null;
+        HasLoad = false;
     }
 
     /// <summary>
@@ -439,6 +480,8 @@ public class BotPackRunner(Bot bot)
                 BotPackRunState.GetPack => GetPack(character, now),
                 BotPackRunState.Carry => Carry(character, now),
                 BotPackRunState.Sell => Sell(character, now),
+                BotPackRunState.Load => Load(character, now),
+                BotPackRunState.Unload => Unload(character, now),
                 _ => Consider(character, now, mayStart, questing)
             };
         }
@@ -753,32 +796,15 @@ public class BotPackRunner(Bot bot)
                         + $"in zone group {_trader.ZoneGroupId}");
         }
 
+        _isMadeByBot = making == BotPackMaking.Made && pack != null;
         if (pack == null)
         {
-            var charge = PackCharge(character.Money, Config.PackCost, Config.PackCostRequired);
-            if (charge < 0 || !Config.PackHandOut)
-            {
-                End(character, now, BotPackRunOutcome.NoPack);
-                return false;
-            }
-
-            // What the server does with a pack that comes out of a workbench: the glider goes into the bag and the
-            // new pack onto the back, with the character as its maker
-            if (!character.Inventory.TryEquipNewBackPack(ItemTaskType.CraftPickupProduct, _packTemplateId, 1, -1, character.Id))
-            {
-                End(character, now, BotPackRunOutcome.NoPack);
-                return false;
-            }
-
-            pack = TradePackOf(character);
+            pack = HandOut(character, out var charge);
             if (pack == null)
             {
                 End(character, now, BotPackRunOutcome.NoPack);
                 return false;
             }
-
-            if (charge > 0)
-                character.SubtractMoney(SlotType.Inventory, charge, ItemTaskType.StoreBuy);
 
             Logger.Info($"Bot {bot.Name} got pack {pack.TemplateId} \"{NameOf(pack)}\" for {charge} copper and carries it "
                         + $"{MathUtil.CalculateDistance(character.Transform.World.Position, _trader.Position):F0} m to NPC {_trader.NpcTemplateId} "
@@ -787,8 +813,29 @@ public class BotPackRunner(Bot bot)
 
         _packItemId = pack.Id;
         _packTemplateId = pack.TemplateId;
-        StartCarrying(character, now);
+        if (!StartLoading(character, now))
+            StartCarrying(character, now);
         return true;
+    }
+
+    /// <summary>
+    /// Gives a bot a pack it did not make and takes the price for it
+    /// </summary>
+    /// <returns>Null when it gets none</returns>
+    private Item HandOut(Character character, out int charge)
+    {
+        charge = PackCharge(character.Money, Config.PackCost, Config.PackCostRequired);
+        if (charge < 0 || !Config.PackHandOut)
+            return null;
+
+        // The glider goes into the bag and the new pack onto the back, as with a pack from a workbench
+        if (!character.Inventory.TryEquipNewBackPack(ItemTaskType.CraftPickupProduct, _packTemplateId, 1, -1, character.Id))
+            return null;
+
+        var pack = TradePackOf(character);
+        if (pack != null && charge > 0)
+            character.SubtractMoney(SlotType.Inventory, charge, ItemTaskType.StoreBuy);
+        return pack;
     }
 
     private static string NameOf(Item pack)
@@ -799,6 +846,7 @@ public class BotPackRunner(Bot bot)
     private void StartCarrying(Character character, DateTime now)
     {
         State = BotPackRunState.Carry;
+        bot.Brain.Cart.IsHeld = false;
         _npc = null;
         _sellAttempts = 0;
         _arrivedAt = default;
@@ -816,6 +864,141 @@ public class BotPackRunner(Bot bot)
             travel(bot, destination);
         else
             bot.Mover.Goto(destination);
+    }
+
+    #endregion
+
+    #region Wagon load
+
+    /// <summary>
+    /// A bot with a wagon takes more than one pack along when it can pay for them
+    /// </summary>
+    /// <returns>False when it goes with the one on its back</returns>
+    private bool StartLoading(Character character, DateTime now)
+    {
+        if (Config.PackCartLoad <= 1 || _voyage != null || !bot.Brain.Cart.CanCall(character)
+            || MathUtil.CalculateDistance(character.Transform.World.Position, WalkGoal) < Config.PackCartMinDistance)
+            return false;
+
+        // The wagon may have to be paid as well
+        var money = character.Money - (BotCart.HasWagon(character) ? 0 : Config.PackCartPrice);
+        var laborPerPack = Config.FreeLabor ? 0 : SellLabor + (_isMadeByBot ? BotPackMaker.MakeLabor : 0);
+        _loadWanted = LoadSize(Config.PackCartLoad, money, Config.PackCost, character.LaborPower - SellLabor, laborPerPack);
+        if (_loadWanted <= 0)
+            return false;
+
+        State = BotPackRunState.Load;
+        bot.Mover.Stop();
+        bot.Brain.Cart.IsHeld = true;
+        _loadUntil = now + s_loadLimit;
+        _wagonBy = now + s_wagonLimit;
+        return true;
+    }
+
+    private bool Load(Character character, DateTime now)
+    {
+        var cart = bot.Brain.Cart;
+        var making = _maker.IsBusy ? _maker.Update(character, now) : BotPackMaking.None;
+        if (making == BotPackMaking.Busy && now < _loadUntil)
+            return true;
+
+        var pack = TradePackOf(character);
+        if (cart.IsOut)
+            _wagonBy = now + s_wagonLimit;
+        if (pack != null)
+        {
+            _packItemId = pack.Id;
+            _cargoSeenAt = now;
+            if (now >= _loadUntil || now >= _wagonBy || (cart.IsOut && (cart.Cargo >= _loadWanted || !cart.HasRoom)))
+                return SetOff(character, now);
+            if (cart.IsOut)
+                cart.Store(character, now);
+            return true;
+        }
+
+        // The pack is on the wagon now
+        _packItemId = 0;
+        if (character.SkillTask != null)
+            return true;
+        // A pack that is just changing places is in neither of them for a moment
+        if (!cart.IsOut || cart.Cargo > 0)
+            _cargoSeenAt = now;
+        if (now >= _loadUntil + s_unloadLimit || now >= _wagonBy || now - _cargoSeenAt > s_packGone)
+        {
+            End(character, now, BotPackRunOutcome.Lost);
+            return false;
+        }
+
+        if (cart.IsOut && cart.Cargo > 0 && now < _loadUntil && _loadWanted > 0)
+        {
+            if (_isMadeByBot && making != BotPackMaking.Failed && _maker.Start(character, _packTemplateId, now))
+                return true;
+            if (HandOut(character, out _) != null)
+                return true;
+        }
+
+        // There is no other pack to be had, so one of those on the wagon goes on the back again
+        _loadWanted = 0;
+        cart.Take(character, now);
+        return true;
+    }
+
+    private bool SetOff(Character character, DateTime now)
+    {
+        var cargo = bot.Brain.Cart.Cargo;
+        HasLoad = cargo > 0;
+        if (HasLoad)
+        {
+            Interlocked.Increment(ref s_loads);
+            Interlocked.Add(ref s_loadedPacks, cargo);
+            Logger.Info($"Bot {bot.Name} loaded {cargo} packs on its wagon and carries one more");
+        }
+
+        _startedAt = now;
+        StartCarrying(character, now);
+        return true;
+    }
+
+    /// <summary>
+    /// Gets the next pack from the wagon and brings it to the trader
+    /// </summary>
+    private bool Unload(Character character, DateTime now)
+    {
+        var cart = bot.Brain.Cart;
+        cart.IsHeld = true;
+        if (TradePackOf(character) is { } pack)
+        {
+            if (Config.PackDestroyOnFailure && SpecialtyManager.Instance.GetSpecialtyBundleItem(pack.TemplateId, _trader.BundleId) == null)
+            {
+                // Left over from an earlier run to somebody else
+                DestroyPack(character, pack);
+                return true;
+            }
+
+            _packItemId = pack.Id;
+            _packTemplateId = pack.TemplateId;
+            _npc = null;
+            _sellAttempts = 0;
+            _startedAt = now;
+            _progressAt = now;
+            _lastCarry = default;
+            _arrivedAt = default;
+            _nextTravelOrder = default;
+            State = BotPackRunState.Carry;
+            return true;
+        }
+
+        if (cart.IsOut)
+            _wagonBy = now + s_wagonLimit;
+        var isDone = cart.IsOut && cart.Cargo == 0 && character.SkillTask == null && TradePackOf(character) == null;
+        if (isDone || now >= _loadUntil || now >= _wagonBy || (character.LaborPower < SellLabor && !Config.FreeLabor))
+        {
+            End(character, now, BotPackRunOutcome.Sold);
+            return false;
+        }
+
+        cart.Take(character, now);
+        return true;
     }
 
     #endregion
@@ -891,6 +1074,10 @@ public class BotPackRunner(Bot bot)
 
             return true;
         }
+
+        // The wagon waits here until everything on it is sold
+        if (HasLoad)
+            bot.Brain.Cart.IsHeld = true;
 
         if (_arrivedAt == default)
         {
@@ -1076,6 +1263,16 @@ public class BotPackRunner(Bot bot)
         Logger.Info($"Bot {bot.Name} sold pack {packTemplateId} to NPC {_trader.NpcTemplateId} in zone group {_trader.ZoneGroupId} at {rate}% "
                     + $"after {(now - _startedAt).TotalMinutes:F1} minutes, about {expected} {(_trader.PaysCoins ? "copper" : "in items")} "
                     + $"comes by mail in {delay:F0} minutes");
+        Interlocked.Increment(ref s_sold);
+        if (HasLoad)
+        {
+            State = BotPackRunState.Unload;
+            _packItemId = 0;
+            _loadUntil = now + s_unloadLimit;
+            _wagonBy = now + s_wagonLimit;
+            return true;
+        }
+
         End(character, now, BotPackRunOutcome.Sold);
         return false;
     }
@@ -1094,9 +1291,6 @@ public class BotPackRunner(Bot bot)
 
         switch (outcome)
         {
-            case BotPackRunOutcome.Sold:
-                Interlocked.Increment(ref s_sold);
-                break;
             case BotPackRunOutcome.Lost:
                 Interlocked.Increment(ref s_lost);
                 break;
@@ -1143,6 +1337,8 @@ public class BotPackRunner(Bot bot)
             Interlocked.Decrement(ref s_active);
 
         State = BotPackRunState.Idle;
+        HasLoad = false;
+        bot.Brain.Cart.IsHeld = false;
         _maker.Reset();
         bot.Brain.Sailor.Reset();
         _voyage = null;
@@ -1190,7 +1386,7 @@ public class BotPackRunner(Bot bot)
 
         foreach (var doodad in WorldManager.GetAround<Doodad>(character, DroppedPackRadius))
         {
-            if (doodad == null || doodad.ItemId != packItemId)
+            if (doodad == null || doodad.ItemId != packItemId || doodad.ParentObjId != 0)
                 continue;
 
             doodad.Delete();

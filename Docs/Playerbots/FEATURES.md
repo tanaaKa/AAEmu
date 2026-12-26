@@ -1,6 +1,6 @@
 # Playerbot features
 
-What the server-side player bots can do, as of 2026-12-24.
+What the server-side player bots can do, as of 2026-12-25.
 
 Items marked **verified** were tried on a running server. Items marked **untested** build and pass their unit tests but have not been tried in game yet. The dungeons, boss hunts, rifts, wagons, sport fishing, ships and battles were also played through by bots in a test program that runs the real server code and maps without a client or a database.
 
@@ -56,6 +56,9 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 - **Lunagems**: in place of a regrade a bot may buy a lunagem costing at most `LunagemMaxPrice` and put it in a worn piece, up to `LunagemsPerItem` per piece (`Lunagems`) (untested).
 - **Battle pets**: `PetPercent` of bots from level `PetMinLevel` keep a battle pet. It is called with its item, walks along, attacks what the bot fights every `PetAttackSeconds`, and is sent away while the bot rides. A bot without a pet item is handed one (`Pets`, `GivePets`, `PetItemId`, `PetNameWords`, `PetDeadMinutes`) (untested).
 
+- **Pet care**: a bot gives its pet a potion below `PetPotionBelowPercent` health, brings it back with one when it died in a fight, and feeds it every `PetFeedMinutes` as long as the pet is below the bot's own level. It pays `PetPotionPrice` and `PetFoodPrice` for them (`PetCare`, `GivePetCare`) (untested in game).
+- **Saving for something**: a bot saves for a farm wagon or a ship if it is one of those that use them, then for a better glider, then for a special mount such as a Bjorne, an Ursun or a Lilyut Horse. It puts `SavingsPercent` of its spare money aside, buys the thing when it can pay for it, also at the auction house, and tells others about it (`Savings`, `SavingsMountPercent`, `SavingsMountMinLevel`, `SavingsMountMinPrice`, `SavingsMountWords`, `SavingsChatPercent`). `/bot info savings` shows it (untested in game).
+
 ## Questing and gathering
 
 - Take quests from NPCs, kill, talk, use objects, hand in and pick a reward (verified).
@@ -89,6 +92,7 @@ Items marked **verified** were tried on a running server. Items marked **unteste
 
 A group of bots that fit together, a tank and healers first, meets, travels to the place, does the job and splits up. They call for members in faction chat, wait for the healer's mana between fights and give up after too many deaths. `/bot info dungeons` counts them.
 
+- **Food, potions and scrolls** (`BattleFood`, `GiveBattleFood`, `BattleFoodMaxPrice`). Before the fighting starts every member eats, drinks and reads what helps its role and fits its level. What it does not carry it buys (untested in game).
 - **Dungeons** (`Dungeons`, `DungeonRuns`, `DungeonRunMinutes`, `DungeonMaxMinutes`, `DungeonMaxDeaths`, `DungeonRadius`). Five bots enter a dungeon through its portal like players and clear it up to its boss. They know Palace Cellar and Sharpwind Mines (level 20 to 30), Hadir Farm (45 to 50) and Howling Abyss (46 to 50).
 - **World bosses** (`BossHunts`, `BossHuntMinutes`, `BossMaxMinutes`, `BossMaxDeaths`, `BossRadius`). A raid goes after a boss of the open world. A boss they kill stays away for hours, for players too. `BossHunts` 0 turns the hunts off.
 - **Rifts** (`RiftGroups`, `RiftMaxDeaths`, `RiftRadius`). Raids go to a rift that is about to open and fight its waves. They win some and lose the harder ones. Two groups go at a time, since the Crimson Rift opens in two zones at once. With a higher `RiftGroups` the other side sends a raid as well, and 0 keeps bots away.
@@ -128,6 +132,7 @@ A group of bots that fit together, a tank and healers first, meets, travels to t
 - **Trade pack runs**: get a pack, carry it to a trader in another zone, sell it and collect the payment mail (`PackRuns`).
 - **Making packs**: a bot buys the materials and makes the pack at a specialty workbench within `PackBenchMaxDistance` (`PackCraft`). Where that does not work out it is handed the pack (`PackHandOut`).
 - **Farm wagons**: `PackCartPercent` of bots from level `PackCartMinLevel` call a wagon, load the pack and drive it to the trader (`PackCarts`, `GiveCarts`, `PackCartPrice`, `PackCartSpeed`).
+- **Full loads**: a bot with a wagon takes up to `PackCartLoad` packs at once, one on its back and four on the wagon, as many as it has the money and labor for. It gets off at the trader and sells one after the other. A loaded wagon drives through water up to `PackCartFordDepth` deep (untested in game).
 - **Sea trade**: `SeaRunPercent` of bots from level `SeaRunMinLevel` take their pack over the sea when both traders are near a harbor. They call a clipper, steer it around land and other obstacles and swim ashore (`SeaRuns`, `SeaRunMaxActive`, `SeaRunMinDistance`, `SeaRunMaxDistance`, `GiveShips`, `ShipPrice`). `/bot info sea` counts the voyages.
 - **Carriages and airships**: bots wait at a stop or climb the tower, ride along and get off where they want to go (`TravelRides`, `TravelRidePercent`, `TravelRideMaxWaitSeconds`).
 - **Honor and badge shops**: bots spend honor on gear and potions and vocation badges on scrolls (`HonorShop`, `BadgeShop`, `HonorSaveForGear`, `HonorPotionsPerTrip`, `BadgeScrollStock`, `PointShopCheckMinutes`).
@@ -210,13 +215,10 @@ A group of bots that fit together, a tank and healers first, meets, travels to t
 ## Not built yet
 
 - Sport fishing on the sea. Bots only fish in lakes.
-- Several packs on one wagon or ship.
+- Several packs on one ship. The clippers of the bots have no room for packs.
 - Furniture inside a house (bots only decorate the garden).
 - Bounties, castles and sieges. The emulator does not have them yet.
-- Feeding a battle pet, healing it and reviving it (a dead pet is called again after a while).
-- Saving up for a named goal such as a mount or a glider upgrade.
 - A player's own other characters as bots.
 - Showing up in the who list (the emulator has no who list yet).
 - Other dungeons than the four above, and boss rules for them (`BossRules` is empty until someone fills in the NPC and skill ids).
 - Standing behind a boss or at a set place in the room.
-- Buff food and scrolls before a hard fight.

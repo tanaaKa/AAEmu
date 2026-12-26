@@ -1,7 +1,9 @@
 ﻿using AAEmu.Game.Core.Managers;
+using AAEmu.Game.Core.Managers.UnitManagers;
 using AAEmu.Game.Core.Managers.World;
 using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.Models.Game.Char;
+using AAEmu.Game.Models.Game.DoodadObj;
 using AAEmu.Game.Models.Game.DoodadObj.Static;
 using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Items.Actions;
@@ -66,7 +68,16 @@ public class BotCart(Bot bot)
     private static Logger Logger { get; } = LogManager.GetCurrentClassLogger();
 
     /// <summary>Scroll of the farm wagon</summary>
-    private const uint WagonItemId = 18660;
+    internal const uint WagonItemId = 18660;
+
+    /// <summary>Puts the pack on the back into a free slot of a wagon</summary>
+    private const uint StorePackSkillId = 15307;
+
+    /// <summary>Takes a pack out of a slot onto the back</summary>
+    private const uint TakePackSkillId = 15309;
+
+    /// <summary>A bot stands this close to its wagon to load it, in meters</summary>
+    private const float LoadRange = 6f;
 
     /// <summary>A bot gets off this close to where it is going, in meters</summary>
     private const float GetOffRange = 22f;
@@ -74,16 +85,23 @@ public class BotCart(Bot bot)
     /// <summary>A wagon left standing for a fight is used again from this close, in meters</summary>
     private const float GetOnRange = 15f;
 
+    /// <summary>One with packs on it waits for a bot that went on to the trader on foot, in meters</summary>
+    private const float GetOnRangeLoaded = 40f;
+
     private static readonly TimeSpan s_callLimit = TimeSpan.FromSeconds(14);
     private static readonly TimeSpan s_retry = TimeSpan.FromMinutes(2);
 
     /// <summary>The game wants this long between two uses of the scroll</summary>
     private static readonly TimeSpan s_cooldown = TimeSpan.FromSeconds(20);
 
+    /// <summary>Moving a pack takes a second, and the next one is not started in the same moment</summary>
+    private static readonly TimeSpan s_packTime = TimeSpan.FromSeconds(2.5);
+
     private static int s_calls;
     private static int s_trips;
     private static int s_failures;
     private static int s_bought;
+    private static int s_loaded;
 
     private volatile Slave _wagon;
     private volatile bool _isDriving;
@@ -91,14 +109,42 @@ public class BotCart(Bot bot)
     private bool _isCalling;
     private DateTime _callUntil;
     private DateTime _nextTry;
+    private DateTime _nextPackAt;
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
     /// <summary>For /bot info</summary>
-    public static string Diagnostics => $"{s_calls} wagons called, {s_trips} times driven, {s_bought} bought, {s_failures} failed calls";
+    public static string Diagnostics => $"{s_calls} wagons called, {s_trips} times driven, {s_loaded} packs loaded, {s_bought} bought, {s_failures} failed calls";
 
     /// <summary>True while the bot waits for its wagon</summary>
     public bool IsCalling => _isCalling;
+
+    /// <summary>Set while packs are put on the wagon or taken off, it is called for that and stays where it is</summary>
+    public bool IsHeld { get; set; }
+
+    /// <summary>True while the wagon of the bot stands in the world</summary>
+    public bool IsOut => _wagon is { IsDead: false, ObjId: not 0 };
+
+    /// <summary>Packs on the wagon</summary>
+    public int Cargo => IsOut ? Slots(TakePackSkillId).Count : 0;
+
+    /// <summary>Whether another pack fits on the wagon</summary>
+    public bool HasRoom => IsOut && Slots(StorePackSkillId).Count > 0;
+
+    /// <summary>Whether a bot is one of those that drive</summary>
+    public static bool IsDriver(Bot bot, Character character)
+    {
+        return Config.PackCarts && character.Level >= Config.PackCartMinLevel && BotCartRules.IsDriver(bot.Name, Config.PackCartPercent);
+    }
+
+    public static bool HasWagon(Character character) => character.Inventory.Bag.Items.Any(item => item?.TemplateId == WagonItemId);
+
+    /// <summary>Whether the bot has a wagon to call or buys one when it needs it</summary>
+    public bool CanCall(Character character)
+    {
+        return IsDriver(bot, character)
+            && (HasWagon(character) || (Config.GiveCarts && character.Money >= Config.PackCartPrice && character.Inventory.Bag.FreeSlotCount >= 1));
+    }
 
     /// <summary>The wagon the bot drives, null when it is on foot</summary>
     public Slave Driven => _isDriving && _wagon is { IsDead: false, ObjId: not 0 } wagon ? wagon : null;
@@ -110,7 +156,7 @@ public class BotCart(Bot bot)
     /// <param name="mayDrive">True while the bot carries a pack and does nothing else</param>
     public void Update(Character character, DateTime now, float remaining, bool mayDrive)
     {
-        if (!_isCalling && _wagon == null && (!mayDrive || !Config.PackCarts))
+        if (!_isCalling && _wagon == null && !IsHeld && (!mayDrive || !Config.PackCarts))
             return;
 
         try
@@ -161,7 +207,18 @@ public class BotCart(Bot bot)
                 return;
             }
 
-            var isNear = BotDungeonRules.Flat(character.Transform.World.Position, _wagon.Transform.World.Position) <= GetOnRange;
+            var hasLoad = bot.Brain.PackRunner.HasLoad;
+            var isNear = BotDungeonRules.Flat(character.Transform.World.Position, _wagon.Transform.World.Position) <= (hasLoad ? GetOnRangeLoaded : GetOnRange);
+            if (IsOut && (IsHeld || (isNear && hasLoad)))
+            {
+                // A wagon with packs on it is not sent away at the end of the road
+                if (IsHeld || !mayDrive || remaining < GetOffRange)
+                    GetOff(character);
+                else if (!_isDriving)
+                    GetOn(character);
+                return;
+            }
+
             if (!mayDrive || remaining < GetOffRange || _wagon.IsDead || _wagon.ObjId == 0 || !isNear)
             {
                 _nextTry = now + s_cooldown;
@@ -175,11 +232,59 @@ public class BotCart(Bot bot)
             return;
         }
 
-        if (!mayDrive || remaining < Config.PackCartMinDistance || now < _nextTry || character.SkillTask != null || character.IsRiding
-            || character.Level < Config.PackCartMinLevel || !BotCartRules.IsDriver(bot.Name, Config.PackCartPercent))
+        if (!IsHeld && (!mayDrive || remaining < Config.PackCartMinDistance))
+            return;
+        if (now < _nextTry || character.SkillTask != null || character.IsRiding || !IsDriver(bot, character))
             return;
 
         Call(character, now);
+    }
+
+    /// <summary>
+    /// Puts the pack on the bot's back on the wagon. It takes a moment, the back is empty afterwards.
+    /// </summary>
+    public void Store(Character character, DateTime now) => MovePack(character, now, StorePackSkillId);
+
+    /// <summary>
+    /// Takes a pack off the wagon. It takes a moment, the pack is on the back afterwards.
+    /// </summary>
+    public void Take(Character character, DateTime now) => MovePack(character, now, TakePackSkillId);
+
+    private void MovePack(Character character, DateTime now, uint skillId)
+    {
+        if (!IsOut || _wagon is not { } wagon || character.SkillTask != null || now < _nextPackAt)
+            return;
+
+        GetOff(character);
+        var position = character.Transform.World.Position;
+        var place = wagon.Transform.World.Position;
+        if (BotDungeonRules.Flat(position, place) > LoadRange)
+        {
+            if (bot.Mover.IsIdle)
+                bot.Mover.Goto(BotSteering.ApproachPoint(position, place, LoadRange - 2f));
+            return;
+        }
+
+        if (Slots(skillId).FirstOrDefault() is not { } slot)
+            return;
+
+        _nextPackAt = now + s_packTime;
+        bot.Mover.Stop();
+        bot.Mover.Look(place);
+        if (BotGatherer.UseDoodad(character, slot, skillId) != SkillResult.Success)
+            Interlocked.Increment(ref s_failures);
+        else if (skillId == StorePackSkillId)
+            Interlocked.Increment(ref s_loaded);
+    }
+
+    /// <summary>
+    /// The pack slots of the wagon that can be used with a skill right now
+    /// </summary>
+    private List<Doodad> Slots(uint skillId)
+    {
+        return _wagon?.AttachedDoodads.ToArray()
+            .Where(doodad => DoodadManager.Instance.GetDoodadFuncs(doodad.FuncGroupId)?.Any(func => BotGatherer.UseSkillOf(func) == skillId) == true)
+            .ToList() ?? [];
     }
 
     private void Call(Character character, DateTime now)
@@ -306,6 +411,7 @@ public class BotCart(Bot bot)
         _isCalling = false;
         _wagon = null;
         _nextTry = default;
+        IsHeld = false;
     }
 
     /// <summary>

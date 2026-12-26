@@ -45,6 +45,32 @@ public class Bot(string name, uint characterId, uint accountId)
     public float MoveDebt { get; set; }
 
     /// <summary>
+    /// Set when the bot was put at a place whose map is still being read
+    /// </summary>
+    public DateTime MapDeadline { get; set; }
+
+    /// <summary>
+    /// True while the map around a bot that was just moved is still being read. The bot stands still until then,
+    /// its first step would hold up all other bots for as long as reading the files takes.
+    /// </summary>
+    public bool IsWaitingForMap(DateTime now)
+    {
+        if (MapDeadline == default)
+            return false;
+
+        var character = Character;
+        if (now < MapDeadline && character?.ParentWorld?.Template is { } template
+            && !template.LoadAhead(character.Transform.World.Position, MapRange))
+            return true;
+
+        MapDeadline = default;
+        return false;
+    }
+
+    /// <summary>How much of the map around it a bot needs to get going, in meters</summary>
+    public const float MapRange = 160f;
+
+    /// <summary>
     /// Walks the bot around, see <see cref="BotMover"/>
     /// </summary>
     public BotMover Mover => field ??= new BotMover(this);

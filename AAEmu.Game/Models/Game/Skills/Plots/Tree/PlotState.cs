@@ -11,8 +11,9 @@ public class PlotState(
     SkillObject skillObject,
     Skill skill)
 {
-    private bool _cancellationRequest = false;
-    private bool _finishChanneling = false;
+    private volatile bool _cancellationRequest = false;
+    private volatile bool _finishChanneling = false;
+    private readonly SemaphoreSlim _wakeUp = new(0);
     public Dictionary<uint, int> Tickets { get; set; } = [];
     public int[] Variables { get; set; } = new int[12];
     public byte CombatDiceRoll { get; set; }
@@ -30,8 +31,25 @@ public class PlotState(
     public Dictionary<uint, List<GameObject>> HitObjects { get; set; } = [];
 
     public bool CancellationRequested() => _cancellationRequest;
-    public bool RequestCancellation() => _cancellationRequest = true;
+    public bool RequestCancellation()
+    {
+        _cancellationRequest = true;
+        _wakeUp.Release();
+        return true;
+    }
+
     public bool ChannelingFinishRequested() => _finishChanneling;
-    public bool FinishChanneling() => _finishChanneling = true;
+    public bool FinishChanneling()
+    {
+        _finishChanneling = true;
+        _wakeUp.Release();
+        return true;
+    }
+
     public bool PermitChanneling() => _finishChanneling = false;
+
+    /// <summary>
+    /// Waits for the next step of the plot, or until somebody stops the plot or its channeling
+    /// </summary>
+    public Task WaitAsync(int milliseconds) => _wakeUp.WaitAsync(milliseconds);
 }

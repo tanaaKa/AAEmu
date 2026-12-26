@@ -284,7 +284,7 @@ public class BotCrafter(Bot bot)
         var questItems = BotOutfitter.QuestItems(character);
         var favourite = BotCraftRules.FavouriteVocation(bot.Name, s_vocations);
         var budget = Config.Budget
-            ? BotPopulationRules.ForWhims(character.Money, BotPopulationRules.Reserve(character.Level, Config.BudgetReservePerLevel))
+            ? BotPopulationRules.ForWhims(character.Money, bot.Brain.Savings.Reserve(character))
             : character.Money;
         var position = character.Transform.World.Position;
         var benches = Benches(character.ParentWorld);

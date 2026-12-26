@@ -58,7 +58,10 @@ public enum BotChatEvent
     WarLost,
 
     /// <summary>The raid was there and the other one was not</summary>
-    WarNoShow
+    WarNoShow,
+
+    /// <summary>The bot got what it saved its money for</summary>
+    GoalReached
 }
 
 /// <summary>
@@ -535,6 +538,13 @@ public static class BotChatLines
             "all aboard", "window seat!", "wake me up when we are there", "nobody jump off please", "ok this view is worth it", "hold on to your packs",
             "beats walking", "next stop, somewhere", "time to afk for a bit", "lets gooo", "is this thing safe", "remember to get off this time",
             "best ride in the game", "are we there yet"
+        ],
+        [BotChatEvent.GoalReached] =
+        [
+            "finally got my {name}!", "{name}, at last. my wallet is empty and i regret nothing", "saved up for ages for this {name}", "look what i got. {name}!",
+            "so many packs for one {name}", "{name}! no more eating for a week", "worth every copper", "and now i am broke again", "check out the new {name}",
+            "told you i would get one some day", "{name} acquired. next goal, food", "all those turnips paid off", "do not ask what the {name} cost",
+            "my bank account is crying but i have a {name}"
         ],
         [BotChatEvent.SongStarted] =
         [

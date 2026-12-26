@@ -43,6 +43,22 @@
         public int ConsumableMoneyPercent { get; set; } = 20;
 
         /// <summary>
+        /// Before a dungeon, a world boss, a rift or a battle a bot takes food, a potion and a scroll that make it stronger,
+        /// see <see cref="BotProvisions"/>
+        /// </summary>
+        public bool BattleFood { get; set; } = true;
+
+        /// <summary>
+        /// A bot that has none of these with it buys them on the spot
+        /// </summary>
+        public bool GiveBattleFood { get; set; } = true;
+
+        /// <summary>
+        /// The most a bot pays for one of them, in copper. The strongest scrolls cost 37000.
+        /// </summary>
+        public int BattleFoodMaxPrice { get; set; } = 2000;
+
+        /// <summary>
         /// With a second enemy on it, a bot uses a stun, trip or silence on that one while it fights the first
         /// </summary>
         public bool CrowdControl { get; set; } = true;

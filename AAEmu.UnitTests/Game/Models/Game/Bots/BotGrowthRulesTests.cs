@@ -150,4 +150,22 @@ public class BotGrowthRulesTests
         await Assert.That(BotErrands.MusicBuffOf(ItemCategory.Flute)).IsEqualTo((uint)BuffConstants.FlutePlay);
         await Assert.That(BotErrands.MusicBuffOf(ItemCategory.Drum)).IsEqualTo(0u);
     }
+
+    [Test]
+    [Arguments(100, false)]
+    [Arguments(39, true)]
+    [Arguments(40, false)]
+    [Arguments(0, false)]
+    public async Task NeedsPotion_DifferentHealth_OnlyHurtLivingPets(int health, bool expected)
+    {
+        await Assert.That(BotPetRules.NeedsPotion(health, 40)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task NeedsFood_PetAsExperiencedAsItsOwner_IsNotFed()
+    {
+        await Assert.That(BotPetRules.NeedsFood(10, 30, false)).IsTrue();
+        await Assert.That(BotPetRules.NeedsFood(30, 30, false)).IsFalse();
+        await Assert.That(BotPetRules.NeedsFood(10, 30, true)).IsFalse();
+    }
 }

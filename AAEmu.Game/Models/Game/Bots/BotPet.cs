@@ -65,6 +65,17 @@ public static class BotPetRules
         var travel = MathF.Min(maxStep, distance - stopRange);
         return (x + dx / distance * travel, y + dy / distance * travel);
     }
+
+    /// <summary>
+    /// Whether a pet gets a potion now
+    /// </summary>
+    /// <param name="health">Its health in percent</param>
+    public static bool NeedsPotion(int health, int belowPercent) => health > 0 && health < belowPercent;
+
+    /// <summary>
+    /// Whether a pet gets something to eat, which makes it learn faster. One as experienced as its owner is not fed.
+    /// </summary>
+    public static bool NeedsFood(int petLevel, int ownerLevel, bool isAtMaxLevel) => !isAtMaxLevel && petLevel < ownerLevel;
 }
 
 /// <summary>
@@ -80,8 +91,23 @@ public class BotPet(Bot bot)
     private const float LostDistance = 80f;
     private const float Speed = 7f;
 
+    /// <summary>The potion works from this close, in meters</summary>
+    private const float PotionRange = 2.5f;
+
+    /// <summary>Pet Dual-Recovery Potion, which also brings back a dead pet</summary>
+    private const uint PotionItemId = 18649;
+
+    /// <summary>Companion Crust, food that gives a pet experience</summary>
+    private const uint FoodItemId = 29040;
+
+    private static readonly TimeSpan s_potionInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_reviveLimit = TimeSpan.FromSeconds(40);
+    private static readonly TimeSpan s_potionRetry = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan s_afterRevival = TimeSpan.FromSeconds(3);
+
     private static readonly TimeSpan s_summonTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan s_retryAfterFailure = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan s_callCooldown = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan s_afterMount = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan s_retryWithoutItem = TimeSpan.FromMinutes(60);
     private static readonly object s_lock = new();
@@ -90,8 +116,15 @@ public class BotPet(Bot bot)
     private static int s_failures;
     private static int s_attacks;
     private static int s_deaths;
+    private static int s_potions;
+    private static int s_revived;
+    private static int s_fed;
+    private static int s_refused;
 
     private uint _petTlId;
+    private DateTime _diedAt;
+    private DateTime _nextPotion;
+    private DateTime _nextMeal;
     private DateTime _nextTry;
     private DateTime _summonDeadline;
     private DateTime _nextAttack;
@@ -103,10 +136,13 @@ public class BotPet(Bot bot)
     /// <summary>For /bot info</summary>
     public static string Diagnostics => s_petItems == null
         ? $"{s_calls} pets called"
-        : $"{s_calls} pets called, {s_failures} failed calls, {s_attacks} pet attacks, {s_deaths} pets died, {s_petItems.Count} pet items known";
+        : $"{s_calls} pets called, {s_failures} failed calls, {s_attacks} pet attacks, {s_deaths} pets died, {s_revived} brought back, {s_potions} potions given to pets, {s_fed} pets fed, {s_petItems.Count} pet items known";
 
     /// <summary>Whether the bot is waiting for its pet to appear</summary>
     public bool IsCalling => _summoning;
+
+    /// <summary>True while the bot looks after its dead pet and does nothing else</summary>
+    public bool IsReviving { get; private set; }
 
     /// <summary>
     /// Whether a companion is this bot's battle pet and not a mount it called
@@ -121,6 +157,10 @@ public class BotPet(Bot bot)
         _petTlId = 0;
         _summoning = false;
         _nextTry = default;
+        _diedAt = default;
+        _nextPotion = default;
+        _nextMeal = default;
+        IsReviving = false;
     }
 
     /// <summary>
@@ -128,6 +168,8 @@ public class BotPet(Bot bot)
     /// </summary>
     public void Dismiss(Character character)
     {
+        IsReviving = false;
+        _diedAt = default;
         if (_petTlId == 0)
             return;
 
@@ -177,6 +219,8 @@ public class BotPet(Bot bot)
             {
                 // A mount is out, or the pet is gone
                 _petTlId = 0;
+                _diedAt = default;
+                IsReviving = false;
                 if (mate != null)
                     _nextTry = now + s_afterMount;
                 if (mate == null && mayCall && !character.IsRiding && !character.IsInBattle && character.SkillTask == null && now >= _nextTry)
@@ -186,9 +230,16 @@ public class BotPet(Bot bot)
 
             if (mate.IsDead || mate.Hp <= 0)
             {
+                Revive(character, mate, target, now);
+                return;
+            }
+
+            if (_diedAt != default)
+            {
+                // A client may still show the pet lying there, one that is called again stands
+                Interlocked.Increment(ref s_revived);
                 Dismiss(character);
-                _nextTry = now + TimeSpan.FromMinutes(Math.Max(1, Config.PetDeadMinutes));
-                Interlocked.Increment(ref s_deaths);
+                _nextTry = now + s_afterRevival;
                 return;
             }
 
@@ -220,6 +271,9 @@ public class BotPet(Bot bot)
             if (step.HasValue)
                 Move(character, mate, step.Value.X, step.Value.Y, at.Z, goal.Z);
 
+            if (Config.PetCare)
+                Care(character, mate, now);
+
             if (fights && now >= _nextAttack && MathUtil.CalculateDistance(mate.Transform.World.Position, goal) <= AttackRange)
             {
                 _nextAttack = now + TimeSpan.FromSeconds(Math.Max(0.5f, Config.PetAttackSeconds));
@@ -235,6 +289,125 @@ public class BotPet(Bot bot)
         }
     }
 
+    /// <summary>
+    /// Brings a dead pet back with a potion once the fight is over. Without one the pet stays away for a while.
+    /// </summary>
+    private void Revive(Character character, Units.Mate mate, Unit target, DateTime now)
+    {
+        if (_diedAt == default)
+        {
+            _diedAt = now;
+            _nextPotion = default;
+            Interlocked.Increment(ref s_deaths);
+        }
+
+        IsReviving = false;
+        var isFighting = target != null || character.IsInBattle;
+        if (isFighting)
+        {
+            // The time to look after the pet starts after the fight
+            _diedAt = now;
+            return;
+        }
+
+        if (!Config.PetCare || character.IsDead || now - _diedAt > s_reviveLimit || (now >= _nextPotion && FindOrBuy(character, PotionItemId, Config.PetPotionPrice) == null))
+        {
+            Dismiss(character);
+            _nextTry = now + TimeSpan.FromMinutes(Math.Max(1, Config.PetDeadMinutes));
+            return;
+        }
+
+        IsReviving = true;
+        if (character.SkillTask != null)
+            return;
+
+        var place = mate.Transform.World.Position;
+        if (MathUtil.CalculateDistance(character.Transform.World.Position, place) > PotionRange)
+        {
+            if (bot.Mover.IsIdle)
+                bot.Mover.Goto(BotSteering.ApproachPoint(character.Transform.World.Position, place, PotionRange - 1f));
+            return;
+        }
+
+        if (now < _nextPotion)
+            return;
+        _nextPotion = now + s_potionRetry;
+        bot.Mover.Stop();
+        if (GiveItem(character, mate, PotionItemId, Config.PetPotionPrice))
+            Interlocked.Increment(ref s_potions);
+    }
+
+    /// <summary>
+    /// Gives a hurt pet a potion and a young one something to eat
+    /// </summary>
+    private void Care(Character character, Units.Mate mate, DateTime now)
+    {
+        if (character.SkillTask != null || character.IsRiding)
+            return;
+
+        if (now >= _nextPotion && BotPetRules.NeedsPotion(mate.Hpp, Config.PetPotionBelowPercent)
+            && MathUtil.CalculateDistance(character.Transform.World.Position, mate.Transform.World.Position) <= PotionRange)
+        {
+            _nextPotion = now + s_potionInterval;
+            if (GiveItem(character, mate, PotionItemId, Config.PetPotionPrice))
+                Interlocked.Increment(ref s_potions);
+            return;
+        }
+
+        if (character.IsInBattle || now < _nextMeal)
+            return;
+
+        // Bots that came online together do not all feed their pets in the same minute
+        var isFirst = _nextMeal == default;
+        _nextMeal = now + TimeSpan.FromMinutes(Math.Max(1, isFirst ? Random.Shared.Next(1, Math.Max(2, Config.PetFeedMinutes)) : Config.PetFeedMinutes));
+        if (!isFirst && BotPetRules.NeedsFood(mate.Level, character.Level, mate.IsMaxLevel) && GiveItem(character, mate, FoodItemId, Config.PetFoodPrice))
+            Interlocked.Increment(ref s_fed);
+    }
+
+    /// <summary>
+    /// Uses an item on the pet
+    /// </summary>
+    private bool GiveItem(Character character, Units.Mate mate, uint itemId, int price)
+    {
+        var item = FindOrBuy(character, itemId, price);
+        if (item == null || SkillManager.Instance.GetSkillTemplate(item.Template.UseSkillId) is not { } template)
+            return false;
+
+        if (template.CastingTime > 0)
+            bot.Mover.PauseUntil(DateTime.UtcNow + TimeSpan.FromMilliseconds(template.CastingTime + 300));
+        // The game checks what the player has selected, not what the item is used on
+        var selected = character.CurrentTarget;
+        character.CurrentTarget = mate;
+        var caster = new SkillItem { ObjId = character.ObjId, ItemId = item.Id };
+        var result = new Skill(template, character).Use(character, caster, new SkillCastUnitTarget(mate.ObjId),
+            SkillObject.GetByType(SkillObjectType.None), true, out _);
+        character.CurrentTarget = selected;
+        if (result == SkillResult.Success)
+            return true;
+
+        if (Interlocked.Increment(ref s_refused) <= 10)
+            Logger.Info($"Bot {bot.Name} could not give item {itemId} to its pet, {result}");
+
+        bot.Mover.PauseUntil(default);
+        return false;
+    }
+
+    /// <summary>
+    /// No merchant sells what a pet needs, so the bot pays for it on the spot
+    /// </summary>
+    private static Item FindOrBuy(Character character, uint itemId, int price)
+    {
+        var bag = character.Inventory.Bag;
+        if (bag.Items.FirstOrDefault(item => item?.TemplateId == itemId) is { } own)
+            return own;
+        if (!Config.GivePetCare || character.Money < price || bag.FreeSlotCount < 1 || !bag.AcquireDefaultItem(ItemTaskType.StoreBuy, itemId, 1))
+            return null;
+
+        if (price > 0)
+            character.SubtractMoney(SlotType.Inventory, price, ItemTaskType.StoreBuy);
+        return bag.Items.FirstOrDefault(item => item?.TemplateId == itemId);
+    }
+
     private void Call(Character character, DateTime now)
     {
         var item = FindPetItem(character) ?? GivePetItem(character);
@@ -242,6 +415,13 @@ public class BotPet(Bot bot)
         if (skillTemplate == null)
         {
             _nextTry = now + s_retryWithoutItem;
+            return;
+        }
+
+        // The game wants a minute between two calls
+        if (character.Cooldowns.CheckCooldown(skillTemplate.Id))
+        {
+            _nextTry = now + s_callCooldown;
             return;
         }
 
@@ -334,7 +514,7 @@ public class BotPet(Bot bot)
     /// <summary>
     /// Some pets need a higher level than others before they come when called
     /// </summary>
-    private static bool CanCall(Character character, uint itemId)
+    internal static bool CanCall(Character character, uint itemId)
     {
         var skill = SkillManager.Instance.GetSkillTemplate(ItemManager.Instance.GetTemplate(itemId)?.UseSkillId ?? 0);
         return skill != null

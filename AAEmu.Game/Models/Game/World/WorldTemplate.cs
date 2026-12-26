@@ -232,15 +232,19 @@ public class WorldTemplate
     /// </summary>
     /// <param name="position"></param>
     /// <param name="range">Distance around the position in meters</param>
-    public void LoadAhead(JVector position, float range)
+    /// <returns>True when none of it is still being loaded</returns>
+    public bool LoadAhead(JVector position, float range)
     {
+        var isReady = true;
         var right = Math.Min(Cells.GetLength(0) - 1, (int)(position.X + range) / WorldManager.CELL_SIZE);
         var top = Math.Min(Cells.GetLength(1) - 1, (int)(position.Y + range) / WorldManager.CELL_SIZE);
         for (var cellX = Math.Max(0, (int)(position.X - range) / WorldManager.CELL_SIZE); cellX <= right; cellX++)
         {
             for (var cellY = Math.Max(0, (int)(position.Y - range) / WorldManager.CELL_SIZE); cellY <= top; cellY++)
-                Cells[cellX, cellY]?.LoadInBackground();
+                isReady &= Cells[cellX, cellY]?.LoadInBackground() ?? true;
         }
+
+        return isReady;
     }
 
     public void LoadZoneBaiFiles()

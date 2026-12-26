@@ -135,12 +135,9 @@ public class PlotTree(uint plotId)
 
                 if (queue.Count > 0)
                 {
-                    var delay = (int)queue.Min(o => (o.timestamp - DateTime.UtcNow).TotalMilliseconds);
-                    delay = Math.Max(delay, 0);
-
-                    // await Task.Delay(delay).ConfigureAwait(false);
+                    var delay = (int)Math.Ceiling(queue.Min(o => (o.timestamp - DateTime.UtcNow).TotalMilliseconds));
                     if (delay > 0)
-                        await Task.Delay(15).ConfigureAwait(false);
+                        await state.WaitAsync(delay).ConfigureAwait(false);
                 }
 
                 if (nodeWatch.ElapsedMilliseconds > 100)

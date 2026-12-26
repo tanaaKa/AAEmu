@@ -344,7 +344,7 @@ public class BotCmd : ICommand
         ("roles", "Roles", () => BotBuilds.Diagnostics),
         ("deaths", "Deaths", () => BotDeaths.Diagnostics),
         ("flee", "Flee", () => BotFlee.Diagnostics),
-        ("consumables", "Consumables", () => BotConsumables.Diagnostics),
+        ("consumables", "Consumables", () => $"{BotConsumables.Diagnostics}. {BotProvisions.Diagnostics}"),
         ("mounts", "Mounts", () => BotRider.Diagnostics),
         ("pets", "Pets", () => BotPet.Diagnostics),
         ("gliders", "Gliders", () => BotGlider.Diagnostics),
@@ -367,6 +367,7 @@ public class BotCmd : ICommand
         ("justice", "Justice", () => BotJustice.Diagnostics),
         ("warzones", "War zones", () => $"{BotWarZone.Diagnostics}. {BotOutings.Battles}"),
         ("character", "Character", () => $"{BotGrowth.Diagnostics}, {BotErrands.Songs} songs played, {BotChair.Sat} times on a chair"),
+        ("savings", "Savings", () => BotSavings.Diagnostics),
         ("levels", "Levels", () => $"{BotLeveler.Diagnostics}. {BotPopulationRules.Diagnostics}"),
     ];
 
@@ -513,6 +514,7 @@ public class BotCmd : ICommand
                $"Target: {(target == null ? "none" : $"{target.Name} ({target.ObjId})")}. Party leader: {leader?.Name ?? "none"}. " +
                $"Walking: {bot.Mover.Mode}, {bot.Mover.RemainingDistance(botCharacter):0} m to go. " +
                $"Quest: {(bot.Brain.CurrentQuestId == 0 ? "none" : bot.Brain.CurrentQuestId.ToString())}, {bot.Brain.QuestsCompleted} handed in. " +
+               $"Saves for: {bot.Brain.Savings.Describe(botCharacter)}. " +
                $"Types {BotChatLines.StyleOf(bot.Name).ToString().ToLowerInvariant()}";
     }
 

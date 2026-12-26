@@ -34,4 +34,13 @@ public class SaveManagerTests
         Mock.VerifyNoOtherCalls(mockCrime);
         Mock.VerifyNoOtherCalls(mockWorld);
     }
+
+    [Test]
+    public async Task Describe_SeveralParts_NamesTheSlowestFirst()
+    {
+        var line = SaveManager.Describe(TimeSpan.FromMilliseconds(1250), 300, [("mails", 0.4), ("items", 400.2), ("characters", 800.6)]);
+
+        await Assert.That(line).IsEqualTo("Saving 300 changes took 1250 ms, characters 801 ms, items 400 ms");
+        await Assert.That(SaveManager.Describe(TimeSpan.FromMilliseconds(3), 0, [])).IsEqualTo("Saving 0 changes took 3 ms");
+    }
 }

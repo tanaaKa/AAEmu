@@ -16,6 +16,7 @@ using AAEmu.Game.Models.Game.World.Transform;
 using AAEmu.Game.Models.Game.Skills;
 using AAEmu.Game.Models.Game.Units;
 using AAEmu.Game.Models.StaticValues;
+using Jitter2.LinearMath;
 
 using NLog;
 
@@ -160,6 +161,7 @@ public class BotManager : Singleton<BotManager>
         }
     }
 
+    private static readonly TimeSpan s_mapWait = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan s_stuckAfter = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan s_slowThink = TimeSpan.FromSeconds(1);
 
@@ -196,7 +198,8 @@ public class BotManager : Singleton<BotManager>
     /// <summary>
     /// Saves what every thread of the server is doing to a file in the log folder, when dotnet-stack is installed
     /// </summary>
-    private static void DumpStacks()
+    /// <param name="reason">What the log says about it</param>
+    private static void DumpStacks(string reason)
     {
         try
         {
@@ -214,11 +217,11 @@ public class BotManager : Singleton<BotManager>
 
             File.WriteAllText(file, process.StandardOutput.ReadToEnd());
             process.WaitForExit(60000);
-            Logger.Error($"A loop hangs, the stacks of all threads were saved to {file}");
+            Logger.Error($"{reason}, the stacks of all threads were saved to {file}");
         }
         catch (Exception e)
         {
-            Logger.Warn($"Could not save a stack dump of the hanging loop, is dotnet-stack installed? {e.Message}");
+            Logger.Warn($"{reason}, but the stacks could not be saved. Is dotnet-stack installed? {e.Message}");
         }
     }
 
@@ -251,6 +254,10 @@ public class BotManager : Singleton<BotManager>
 
             if (AIManager.Stuck(s_dumpAfter) != null)
                 DumpStacksOnce(now);
+
+            // The only way to see what the server is busy with is to look while it is
+            if (now - ServerLoad.LatestBurst < s_burstAge)
+                DumpStacksOnce(now, "The server keeps the processors busy");
         }
         catch (Exception e)
         {
@@ -258,13 +265,15 @@ public class BotManager : Singleton<BotManager>
         }
     }
 
-    private void DumpStacksOnce(DateTime now)
+    private static readonly TimeSpan s_burstAge = TimeSpan.FromSeconds(8);
+
+    private void DumpStacksOnce(DateTime now, string reason = "A loop hangs")
     {
         if (now < _nextStackDumpAt)
             return;
 
         _nextStackDumpAt = now + TimeSpan.FromMinutes(30);
-        Task.Run(DumpStacks);
+        Task.Run(() => DumpStacks(reason));
     }
 
     public bool Enabled => Config.Enabled;
@@ -636,6 +645,8 @@ public class BotManager : Singleton<BotManager>
 
         var rotation = character.Transform.World.Rotation;
         bot.Mover.ClearPath();
+        if (AppConfiguration.Instance.HeightMapsEnable && character.ParentWorld?.Template.LoadAhead(new JVector(x, y, z), Bot.MapRange) == false)
+            bot.MapDeadline = DateTime.UtcNow + s_mapWait;
         character.Hide();
         character.SetPosition(x, y, z, rotation.X, rotation.Y, rotation.Z);
         character.Show();
@@ -1338,7 +1349,7 @@ public class BotManager : Singleton<BotManager>
         _moveWatch.Enter("start");
         foreach (var bot in _bots.Values)
         {
-            if (!bot.IsOnline || bot.IsLeaving)
+            if (!bot.IsOnline || bot.IsLeaving || bot.IsWaitingForMap(DateTime.UtcNow))
                 continue;
 
             // A bot nobody can see takes one long step now and then: the same distance for a fraction of the work
@@ -1408,7 +1419,7 @@ public class BotManager : Singleton<BotManager>
         {
             foreach (var bot in _bots.Values)
             {
-                if (!bot.IsOnline || bot.IsLeaving)
+                if (!bot.IsOnline || bot.IsLeaving || bot.IsWaitingForMap(DateTime.UtcNow))
                     continue;
                 // A bot in a fight keeps its normal pace however busy the server is, it would die otherwise
                 if (!ThinksThisPass(bot.NearPlayer, pass, bot.CharacterId, bot.Brain.Target != null ? divider : slowDivider))

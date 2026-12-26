@@ -298,14 +298,14 @@ public class BotTrader(Bot bot)
         var now = DateTime.UtcNow;
         if (character.Money <= 0)
             return false;
-        if (BuyGear(character, now))
+        if (BuyGoal(character, now) || BuyGear(character, now))
             return true;
         if (BuyMaterials(character, now))
             return true;
 
         // Savings are not for things the bot does not need
         var money = Config.Budget
-            ? BotPopulationRules.ForWhims(character.Money, BotPopulationRules.Reserve(character.Level, Config.BudgetReservePerLevel))
+            ? BotPopulationRules.ForWhims(character.Money, bot.Brain.Savings.Reserve(character))
             : character.Money;
         if (money <= 0)
             return false;
@@ -346,6 +346,21 @@ public class BotTrader(Bot bot)
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Buys what the bot saves for when somebody sells it for less than it has to pay elsewhere
+    /// </summary>
+    private bool BuyGoal(Character character, DateTime now)
+    {
+        if (bot.Brain.Savings.FindLot(character, now) is not { } lot)
+            return false;
+
+        Bid(character, lot, lot.DirectMoney);
+        Interlocked.Increment(ref s_bought);
+        bot.Brain.Savings.Ordered(character, now);
+        Logger.Info($"Bot {bot.Name} bought what it saved for at the auction house, lot {lot.Id} (item {lot.Item.Template.Id}) from {lot.ClientName} for {lot.DirectMoney}");
+        return true;
     }
 
     /// <summary>
@@ -401,7 +416,7 @@ public class BotTrader(Bot bot)
             return false;
 
         var budget = Config.Budget
-            ? BotPopulationRules.ForWhims(character.Money, BotPopulationRules.Reserve(character.Level, Config.BudgetReservePerLevel))
+            ? BotPopulationRules.ForWhims(character.Money, bot.Brain.Savings.Reserve(character))
             : character.Money;
         AuctionLot best = null;
         var bestUnit = double.MaxValue;

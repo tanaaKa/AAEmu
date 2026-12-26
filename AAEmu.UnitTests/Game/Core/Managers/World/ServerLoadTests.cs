@@ -31,4 +31,12 @@ public class ServerLoadTests
 
         await Assert.That(line).IsEqualTo("Physics ran late 400 times in 10 seconds, up to 172 ms per step. This server used 2.5 of 8 processors and the whole computer 7.6, the garbage collector stopped it for 40 ms, 3 jobs were waiting");
     }
+
+    [Test]
+    public async Task IsServerToBlame_AnotherProgramIsBusy_IsFalse()
+    {
+        await Assert.That(ServerLoad.IsServerToBlame(6, 8, 0.9)).IsTrue();
+        await Assert.That(ServerLoad.IsServerToBlame(1, 8, 0.9)).IsFalse();
+        await Assert.That(ServerLoad.IsServerToBlame(1, 8, -1)).IsTrue();
+    }
 }

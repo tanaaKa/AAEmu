@@ -431,6 +431,28 @@ Blocked until the emulator has them: bounties, castles and sieges, the who list.
 
 Eight bots against the level 30 boss Treant Ramun lost with the old version (one run). With this one they won all four runs with potions.
 
+### Savings, pet care, battle food and full loads, written 2026-12-25 (tried offline on the real server code, untested in game)
+
+| File | What it does |
+| --- | --- |
+| `BotSavings.cs` | What a bot saves for and how much of its money it keeps for that. The rules are in `BotSavingsRules`. |
+| `BotProvisions.cs` | Food, potions and scrolls before an outing. They are found in the game data by what they do, no list is kept. |
+| `BotPet.cs` | Potions, revival and food for a battle pet. |
+| `BotCart.cs`, `BotPackRunner.cs` | The states `Load` and `Unload`. Packs are put on the wagon and taken off with the skills of its slots. |
+| `HealPet.cs` | Gap in the emulator. The potion for pets did nothing. It heals and revives them now, for players as well. |
+
+### Server speed, second part, written 2026-12-25 (measured offline, untested in game)
+
+| File | What it does |
+| --- | --- |
+| `NpcSpawnerMap.cs` | Only spawners within reach of a player are looked at. |
+| `WorldCell.cs`, `WorldTemplate.cs`, `BotManager.cs` | A bot that teleports waits up to five seconds until the map there is loaded by another thread. |
+| `PlotState.cs`, `PlotTree.cs` | A skill plot sleeps until its next step is due. It used to wake up every 15 ms. |
+| `CSStartSkillPacket.cs` | The pause of 100 ms before every skill of a player is the setting `World.SkillStartDelayMs` and is 0 now. |
+| `SaveManager.cs`, `ServerLoad.cs` | The log names the slowest parts of a save. Stacks are written to a file when the server itself slows down. |
+
+With 500 bots the pass over the regions takes 18.8 ms in the middle and 25.4 ms on average, before 25.2 and 26.9. The worst step of the bot movement went from 98.6 to 23.6 ms.
+
 ## How it fits the existing server
 
 | Finding | Where | Consequence |
