@@ -187,6 +187,8 @@ public class BotDungeon(Bot bot)
         character.SetPosition(position.X, position.Y, position.Z, rotation.X, rotation.Y, rotation.Z);
         character.Show();
 
+        if (_opening != null)
+            Interlocked.Increment(ref s_opened);
         _instanceId = character.Transform.InstanceId;
         _changedAt = default;
         _door = 0;

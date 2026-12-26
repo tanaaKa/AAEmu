@@ -133,9 +133,11 @@ public class PlotTree(uint plotId)
                     await FlushExecutionQueueAsync(executeQueue, state).ConfigureAwait(false);
                 }
 
-                if (queue.Count > 0)
+                if (queue.Count > 0 && TimeUntilNext(queue) > 0)
                 {
-                    var delay = (int)Math.Ceiling(queue.Min(o => (o.timestamp - DateTime.UtcNow).TotalMilliseconds));
+                    // What the events so far do must not wait for the next one
+                    await FlushExecutionQueueAsync(executeQueue, state).ConfigureAwait(false);
+                    var delay = TimeUntilNext(queue);
                     if (delay > 0)
                         await state.WaitAsync(delay).ConfigureAwait(false);
                 }
@@ -225,6 +227,13 @@ public class PlotTree(uint plotId)
             //Logger.Debug($"Plot {PlotId}: No channeling node to transition to.");
         }
     }
+
+    private static int TimeUntilNext(Queue<(PlotNode node, DateTime timestamp, PlotTargetInfo targetInfo)> queue)
+    {
+        var now = DateTime.UtcNow;
+        return (int)Math.Ceiling(queue.Min(item => (item.timestamp - now).TotalMilliseconds));
+    }
+
     private static async Task FlushExecutionQueueAsync(Queue<(PlotNode node, PlotTargetInfo targetInfo)> executeQueue, PlotState state)
     {
 

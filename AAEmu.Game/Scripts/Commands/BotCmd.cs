@@ -200,6 +200,7 @@ public class BotCmd : ICommand
             return;
         }
 
+        BotManager.SaveNewBots();
         if (!manager.Login(bot, out error))
         {
             CommandManager.SendErrorText(this, messageOutput, $"Created {bot.Name}, but: {error}");
@@ -241,6 +242,7 @@ public class BotCmd : ICommand
 
         var appearanceSource = character.CurrentTarget as Character ?? character;
         var created = manager.Populate(count, appearanceSource, ability, true, out var error);
+        BotManager.SaveNewBots();
 
         CommandManager.SendNormalText(this, messageOutput,
             $"Created {created.Count} of {count} bots. They log in a few per second and start hunting.");
@@ -291,6 +293,7 @@ public class BotCmd : ICommand
         }
 
         var created = manager.Seed(count, race, ability, out var error);
+        BotManager.SaveNewBots();
         CommandManager.SendNormalText(this, messageOutput,
             $"Created {created.Count} of {count} bots at the starting places of {(race.HasValue ? race.Value.ToString() : string.Join(", ", BotLooks.PlayableRaces))}. " +
             "They log in a few per second and set out on their own.");

@@ -893,6 +893,19 @@ public class BotManager : Singleton<BotManager>
             Logger.Warn($"Bot population: stopped making bots, {error}");
             _seedBacklog = 0;
         }
+
+        if (_seedBacklog <= 0)
+            SaveNewBots();
+    }
+
+    /// <summary>
+    /// Writes the faces and the gear of new bots to the database, once for all that were just made.
+    /// A full save for every single one would hold up a server with many bots for minutes.
+    /// </summary>
+    public static void SaveNewBots()
+    {
+        if (!SaveManager.Instance.DoSave())
+            Logger.Warn("The faces and the gear of the new bots were not saved yet, the next auto-save does it");
     }
 
     /// <summary>

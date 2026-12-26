@@ -632,7 +632,9 @@ public class CharacterManager(
             // the body-part items (face, hair, ... in slots 19-25) are only written by the periodic SaveManager.
             // If the server stopped before the next auto-save, the character came back without model and items.
             // Run a full save now so the new character's items reach the DB right after the character row.
-            SaveCreatedCharacter(character);
+            // Bots are made by the dozen, whoever makes them saves once for all of them
+            if (!BotManager.IsBotAccount(connection.AccountId))
+                SaveCreatedCharacter(character);
             connection.Characters.Add(character.Id, character);
             connection.SendPacket(new SCCreateCharacterResponsePacket(character));
         }
