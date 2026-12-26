@@ -511,7 +511,7 @@ public class BotCmd : ICommand
                $"{botCharacter.Ability1}/{botCharacter.Ability2}/{botCharacter.Ability3}, health {botCharacter.Hpp}%, mana {manaPercent}%\n" +
                $"Zone {botCharacter.Transform.ZoneId} at {position.X:0}, {position.Y:0}, {position.Z:0}. Doing: {bot.Brain.Activity}. " +
                $"Acting on its own: {(bot.Brain.Grind ? "yes" : "no")}\n" +
-               $"Target: {(target == null ? "none" : $"{target.Name} ({target.ObjId})")}. Party leader: {leader?.Name ?? "none"}. " +
+               $"Target: {(target == null ? "none" : $"{target.Name} ({target.ObjId})")}. In a party with: {leader?.Name ?? "nobody"}. " +
                $"Walking: {bot.Mover.Mode}, {bot.Mover.RemainingDistance(botCharacter):0} m to go. " +
                $"Quest: {(bot.Brain.CurrentQuestId == 0 ? "none" : bot.Brain.CurrentQuestId.ToString())}, {bot.Brain.QuestsCompleted} handed in. " +
                $"Saves for: {bot.Brain.Savings.Describe(botCharacter)}. " +

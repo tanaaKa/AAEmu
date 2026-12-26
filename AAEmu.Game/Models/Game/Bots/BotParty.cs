@@ -495,7 +495,9 @@ public class BotParty(Bot bot)
     /// <summary>Where the bot stands relative to the leader it follows, as meters to the right and meters behind</summary>
     public (float Right, float Back) Slot(Character character, Character leader)
     {
-        var followers = Members(character).Where(member => member.Id != leader.Id && BotManager.IsBot(member)).ToList();
+        // Bots that go with somebody else in the party leave no gap
+        var followers = Members(character).Where(member => member.Id != leader.Id && BotManager.IsBot(member) &&
+            ReferenceEquals(BotManager.Instance.GetBot(member.Name)?.Social.Leader, leader)).ToList();
         followers.Add(character);
         followers.Sort((a, b) =>
         {

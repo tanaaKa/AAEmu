@@ -17,8 +17,8 @@ using NLog;
 namespace AAEmu.Game.Models.Game.Bots;
 
 /// <summary>
-/// How a bot deals with players: it joins a party when invited, sticks to the party leader,
-/// and obeys short chat commands from that leader.
+/// How a bot deals with players. It joins a party when invited, sticks to the party leader
+/// and obeys short chat commands from every player in the party.
 /// </summary>
 public class BotSocial(Bot bot)
 {
@@ -29,6 +29,8 @@ public class BotSocial(Bot bot)
 
     private readonly ConcurrentQueue<GamePacket> _inbox = new();
     private Character _leader;
+    // A player in the party who told the bot to follow, null while it goes with the party leader
+    private Character _guide;
     private bool _assist = true;
     private bool _inBotGroup;
     private bool _isFollowing;
@@ -62,14 +64,15 @@ public class BotSocial(Bot bot)
     public BotChatter Chatter => field ??= new BotChatter(bot);
 
     /// <summary>
-    /// The player leading the party this bot is in, null when it is on its own
+    /// Whom the bot goes with, null when it is on its own.
+    /// That is the party leader until another player in the party tells the bot to follow.
     /// </summary>
-    public Character Leader => _leader;
+    public Character Leader => _leader == null ? null : _guide ?? _leader;
 
     /// <summary>
     /// The leader the bot walks after, null when it is on its own or was told to stay behind
     /// </summary>
-    public Character FollowedLeader => _isFollowing ? _leader : null;
+    public Character FollowedLeader => _isFollowing ? Leader : null;
 
     /// <summary>
     /// Called by the connection for every packet the server sends to this bot, on whatever thread sends it.
@@ -100,6 +103,7 @@ public class BotSocial(Bot bot)
     {
         _inbox.Clear();
         _leader = null;
+        _guide = null;
         _assist = true;
         _inBotGroup = false;
         _isFollowing = false;
@@ -193,7 +197,7 @@ public class BotSocial(Bot bot)
     /// </summary>
     public Unit GetAssistTarget()
     {
-        var leader = _leader;
+        var leader = Leader;
         var character = bot.Character;
         if (leader == null || !_assist || character == null || bot.Orders.Stance != BotStance.Assist)
             return null;
@@ -220,16 +224,32 @@ public class BotSocial(Bot bot)
         {
             bot.Party.LeadsGroupUntil = default;
             LeaveTeam(character);
+            team = null;
         }
+
+        // The party leader went offline or is a bot, so the bot goes with a player who is still there
+        if (leader == null && team != null && !bot.Party.LeadsGroup(now))
+            leader = FirstPlayer(team);
 
         // The bot that led this party of bots is done leading, so everyone goes their own way again.
         // A raid that lost its leader has made one of the others its owner.
         if (team != null && leader == null && _inBotGroup)
             LeaveTeam(character);
 
+        if (!ReferenceEquals(leader, _leader))
+        {
+            _guide = null;
+        }
+        else if (_guide != null && (!_guide.IsOnline || team == null || team.GetIndex(_guide.Id) < 0))
+        {
+            _guide = null;
+            if (_isFollowing)
+                FollowLeader();
+        }
+
         if (leader != null)
         {
-            var (right, back) = bot.Party.Slot(character, leader);
+            var (right, back) = bot.Party.Slot(character, _guide ?? leader);
             bot.Mover.SetFollowSlot(right, back);
         }
 
@@ -278,14 +298,35 @@ public class BotSocial(Bot bot)
         }
     }
 
+    private static Character FirstPlayer(Team.Team team)
+    {
+        foreach (var member in team.Members)
+        {
+            if (member?.Character is { IsOnline: true } player && !BotManager.IsBot(player))
+                return player;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The member of the bot's party with this id, null for everybody else
+    /// </summary>
+    private static Character FindMember(Character character, uint id)
+    {
+        var team = TeamManager.Instance.GetActiveTeamByUnit(character.Id);
+        var index = team?.GetIndex(id) ?? -1;
+        return index < 0 ? null : team.Members[index]?.Character;
+    }
+
     /// <summary>
     /// Has the bot walk after its leader until it is told otherwise
     /// </summary>
     public void FollowLeader()
     {
         _isFollowing = true;
-        if (_leader != null)
-            bot.Mover.Follow(_leader);
+        if (Leader is { } leader)
+            bot.Mover.Follow(leader);
     }
 
     /// <summary>
@@ -293,7 +334,7 @@ public class BotSocial(Bot bot)
     /// </summary>
     private void ResumeFollow(Character character)
     {
-        var leader = _leader;
+        var leader = Leader;
         if (leader == null || !_isFollowing || leader.ObjId == 0 || bot.Mover.Mode != BotMoveMode.None || character.IsInDuel || bot.Arena.InGame
             || bot.Brain.IsFallingBack)
             return;
@@ -576,13 +617,13 @@ public class BotSocial(Bot bot)
             return;
         }
 
-        // Only the party leader gives orders, otherwise any player could walk off with someone's bots
+        // Every player in the party gives orders, somebody outside of it cannot walk off with its bots
         var argument = "";
-        var leader = _leader;
+        var speaker = _leader == null ? null : FindMember(character, senderId);
         var command = BotChatCommand.None;
         var isPicked = type == ChatType.Whisper;
         var isAnswering = true;
-        if (leader != null && leader.Id == senderId)
+        if (speaker != null && BotPartyCallRules.MayOrder(speaker.Id == _leader.Id, BotManager.IsBot(speaker)))
         {
             if (isPicked)
             {
@@ -590,11 +631,11 @@ public class BotSocial(Bot bot)
             }
             else
             {
-                var call = BotPartyCallRules.Read(message, BotParty.Listeners(character, leader, type != ChatType.Party));
+                var call = BotPartyCallRules.Read(message, BotParty.Listeners(character, speaker, type != ChatType.Party));
                 if (call.Unclear.Length > 0)
                 {
                     if (call.IsSpeaker(character.Name))
-                        Say(leader, $"There is more than one {call.Unclear} here, who do you mean?");
+                        Say(speaker, $"There is more than one {call.Unclear} here, who do you mean?");
                     return;
                 }
 
@@ -607,14 +648,14 @@ public class BotSocial(Bot bot)
                 {
                     // "tank is low" is conversation and no order
                     if (isAnswering && (BotChatCommands.RoleOf(command) == null || argument.Length == 0))
-                        Say(leader, $"Start with whom you mean, like {character.Name} {message.Trim()}, or with all");
+                        Say(speaker, $"Start with whom you mean, like {character.Name} {message.Trim()}, or with all");
                     return;
                 }
 
                 if (command == BotChatCommand.Give && call.Called.Count > 1)
                 {
                     if (isAnswering)
-                        Say(leader, "We can only trade with you one at a time, name one of us");
+                        Say(speaker, "We can only trade with you one at a time, name one of us");
                     return;
                 }
 
@@ -634,7 +675,7 @@ public class BotSocial(Bot bot)
         void Answer(string text)
         {
             if (isAnswering)
-                Say(leader, text);
+                Say(speaker, text);
         }
 
         switch (command)
@@ -642,6 +683,7 @@ public class BotSocial(Bot bot)
             case BotChatCommand.Follow:
                 _assist = true;
                 bot.Brain.Grind = false;
+                _guide = speaker.Id == _leader.Id ? null : speaker;
                 FollowLeader();
                 Answer("Following you");
                 break;
@@ -654,7 +696,7 @@ public class BotSocial(Bot bot)
                 break;
             case BotChatCommand.Attack:
                 _assist = true;
-                if (leader.CurrentTarget is Unit target && bot.Brain.Attack(target))
+                if (speaker.CurrentTarget is Unit target && bot.Brain.Attack(target))
                     Answer("Attacking your target");
                 else
                     Answer("I cannot attack that");
@@ -682,7 +724,7 @@ public class BotSocial(Bot bot)
                 Answer($"I am the {RoleName(bot.Party.Role(character))} now");
                 break;
             default:
-                if (bot.Orders.Handle(character, leader, command, argument, isPicked, Answer))
+                if (bot.Orders.Handle(character, speaker, command, argument, isPicked, Answer))
                     break;
 
                 if (BotChatCommands.FormationOf(command) is { } formation)

@@ -100,4 +100,14 @@ public class BotPartyCallTests
         await Assert.That(string.Join(' ', call.Called)).IsEqualTo("Hunt");
         await Assert.That(call.Order).IsEqualTo("stay");
     }
+
+    [Test]
+    [Arguments(true, false, true)]
+    [Arguments(false, false, true)]
+    [Arguments(true, true, true)]
+    [Arguments(false, true, false)]
+    public async Task MayOrder_EveryPlayer_AndOnlyABotThatLeads(bool isLeader, bool isBot, bool expected)
+    {
+        await Assert.That(BotPartyCallRules.MayOrder(isLeader, isBot)).IsEqualTo(expected);
+    }
 }

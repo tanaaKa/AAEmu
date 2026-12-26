@@ -1,12 +1,12 @@
 ﻿namespace AAEmu.Game.Models.Game.Bots;
 
-/// <summary>Somebody in the party a leader can speak to</summary>
+/// <summary>Somebody in the party a player can speak to</summary>
 /// <param name="Name">Name of the character</param>
 /// <param name="IsBot">False for players, whose names are known so that nobody else feels spoken to</param>
 /// <param name="Role">What the character does in the party</param>
 public readonly record struct BotPartyMember(string Name, bool IsBot, BotRole Role);
 
-/// <summary>What a leader said in party chat and to whom</summary>
+/// <summary>What a player said in party chat and to whom</summary>
 /// <param name="Order">The line without the names</param>
 /// <param name="Called">Names of the bots it is meant for, in the order of the party</param>
 /// <param name="IsAddressed">False when the leader did not say whom the line is for, it then goes to every bot</param>
@@ -68,6 +68,9 @@ public static class BotPartyCallRules
 
         return new BotPartyCall(message ?? "", everyone, false);
     }
+
+    /// <summary>Whether somebody in the party can give orders. Every player can, of the bots only one that leads.</summary>
+    public static bool MayOrder(bool isLeader, bool isBot) => isLeader || !isBot;
 
     /// <summary>Whether an order changes or takes so much that the leader has to say whom it is for</summary>
     public static bool NeedsAddress(BotChatCommand command)

@@ -151,7 +151,7 @@ public static class BotOrderRules
 }
 
 /// <summary>
-/// The orders of a party leader that go beyond follow, stay and attack. The bot shows what it carries, hands
+/// The orders of a player in the party that go beyond follow, stay and attack. The bot shows what it carries, hands
 /// things over in a trade, sells its junk, puts on a named item, casts a named skill and changes how it behaves.
 /// </summary>
 public class BotOrders(Bot bot)
@@ -232,7 +232,7 @@ public class BotOrders(Bot bot)
                 SetStance(BotStance.Defensive, whispered, say, "I will only fight what attacks me");
                 return true;
             case BotChatCommand.Aggressive:
-                SetStance(BotStance.Assist, whispered, say, "I will help with your fights");
+                SetStance(BotStance.Assist, whispered, say, "I will help in fights");
                 return true;
             case BotChatCommand.Loot or BotChatCommand.NoLoot:
                 if (!Config.Strategies)
@@ -244,10 +244,10 @@ public class BotOrders(Bot bot)
                 if (!Config.Strategies)
                     return true;
                 StayClose = command == BotChatCommand.Tight;
-                Count(whispered, say, StayClose ? "Staying near you" : "I will go where the fight is");
+                Count(whispered, say, StayClose ? $"Staying near {NameFor(leader)}" : "I will go where the fight is");
                 return true;
             case BotChatCommand.Strategy:
-                say($"I am {Stance.ToString().ToLowerInvariant()}, {(Loot ? "looting" : "not looting")}, {(StayClose ? "staying near you" : "free to roam")}");
+                say($"I am {Stance.ToString().ToLowerInvariant()}, {(Loot ? "looting" : "not looting")}, {(StayClose ? $"staying near {NameFor(leader)}" : "free to roam")}");
                 return true;
             case BotChatCommand.Bags or BotChatCommand.Give or BotChatCommand.Sell or BotChatCommand.Equip or BotChatCommand.Use:
                 break;
@@ -293,6 +293,12 @@ public class BotOrders(Bot bot)
         }
 
         return true;
+    }
+
+    /// <summary>How to speak of whom the bot goes with to the player who gave an order</summary>
+    private string NameFor(Character speaker)
+    {
+        return bot.Social.Leader is { } leader && leader.Id != speaker.Id ? leader.Name : "you";
     }
 
     private void SetStance(BotStance stance, bool whispered, Action<string> say, string answer)
