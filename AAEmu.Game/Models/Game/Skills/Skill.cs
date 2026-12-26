@@ -1165,12 +1165,15 @@ public class Skill
                     continue;
                 }
 
-                if (effect.TargetBuffTagId > 0 && !target.Buffs.CheckBuffs(SkillManager.Instance.GetBuffsByTagId(effect.TargetBuffTagId)))
+                // An effect on the caster can still depend on what the aimed unit has.
+                // The third Kick Awake (16519) rewards the player when the guard is far enough awake.
+                var tagHolder = effect.ApplicationMethod == SkillEffectApplicationMethod.Source && targetSelf is Unit ? targetSelf : target;
+                if (effect.TargetBuffTagId > 0 && !tagHolder.Buffs.CheckBuffs(SkillManager.Instance.GetBuffsByTagId(effect.TargetBuffTagId)))
                 {
                     continue;
                 }
 
-                if (effect.TargetNoBuffTagId > 0 && target.Buffs.CheckBuffs(SkillManager.Instance.GetBuffsByTagId(effect.TargetNoBuffTagId)))
+                if (effect.TargetNoBuffTagId > 0 && tagHolder.Buffs.CheckBuffs(SkillManager.Instance.GetBuffsByTagId(effect.TargetNoBuffTagId)))
                 {
                     continue;
                 }

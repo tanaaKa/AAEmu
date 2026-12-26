@@ -28,6 +28,25 @@ public class BuffTests
         return new Buff(mockOwner, mockCaster, sc, tmpl, sk, time);
     }
 
+    [Test]
+    [Arguments(true, 0)]
+    [Arguments(false, 1)]
+    public async Task End_DispelledOrNot_TimeoutOnlyWithoutDispel(bool dispelled, int expected)
+    {
+        var timeouts = 0;
+        var buff = CreateBuff();
+        buff.State = EffectState.Acting;
+        buff.Events.OnTimeout += (_, _) => timeouts++;
+
+        if (dispelled)
+            buff.Dispel();
+        else
+            buff.Exit();
+
+        await Assert.That(buff.IsEnded()).IsTrue();
+        await Assert.That(timeouts).IsEqualTo(expected);
+    }
+
     #region Constructor Tests
 
     [Test]

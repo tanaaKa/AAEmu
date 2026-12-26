@@ -25,5 +25,9 @@ public enum AiPathPointAction
     /// <summary>
     /// Inserted by RunCommandSet to part that it needs to return there, do not manually put this in .path files
     /// </summary>
-    ReturnToCommandSet
+    ReturnToCommandSet,
+    /// <summary>
+    /// Inserted by RunCommandSet to remove the NPC at the end of its route, do not manually put this in .path files
+    /// </summary>
+    Despawn
 }

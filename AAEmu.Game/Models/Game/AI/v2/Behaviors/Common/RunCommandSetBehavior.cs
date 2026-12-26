@@ -1,6 +1,4 @@
-﻿using System.Numerics;
-
-using AAEmu.Game.Core.Managers;
+﻿using AAEmu.Game.Core.Managers;
 using AAEmu.Game.Models.Game.AI.Enums;
 using AAEmu.Game.Models.Game.AI.v2.Controls;
 using AAEmu.Game.Models.Game.AI.v2.Params;
@@ -8,12 +6,17 @@ using AAEmu.Game.Models.Game.Models;
 using AAEmu.Game.Models.Game.Skills.Static;
 using AAEmu.Game.Models.Game.Units;
 using AAEmu.Game.Models.Game.Units.Movements;
-using Jitter2.LinearMath;
+using AAEmu.Game.Models.Game.Units.Route;
 
 namespace AAEmu.Game.Models.Game.AI.v2.Behaviors.Common;
 
 public class RunCommandSetBehavior : BaseCombatBehavior
 {
+    // What the client scripts call the kinds of routes
+    private const uint PathTypeIdle = 1;
+    private const uint PathTypeRemove = 2;
+    private const uint PathTypeLoop = 3;
+
     public override void Enter()
     {
         Ai.Owner.CurrentGameStance = GameStanceType.Combat;
@@ -30,15 +33,16 @@ public class RunCommandSetBehavior : BaseCombatBehavior
         }
 
         // If there are commands in the AI Command queue, execute those first
-        if (Ai.AiCurrentCommand != null || Ai.AiCommandsQueue.Count > 0)
+        var command = Ai.AiCurrentCommand;
+        if (command == null && Ai.AiCommandsQueue.TryDequeue(out command))
         {
-            if (Ai.AiCurrentCommand == null)
-            {
-                Ai.AiCurrentCommand = Ai.AiCommandsQueue.Dequeue();
-                Ai.AiCurrentCommandStartTime = DateTime.UtcNow;
-            }
+            Ai.AiCurrentCommand = command;
+            Ai.AiCurrentCommandStartTime = DateTime.UtcNow;
+        }
 
-            TickCurrentAiCommand(Ai.AiCurrentCommand, delta);
+        if (command != null)
+        {
+            TickCurrentAiCommand(command, delta);
             return;
         }
 
@@ -81,21 +85,7 @@ public class RunCommandSetBehavior : BaseCombatBehavior
                 Logger.Warn($"AI Command: {aiCommand.CmdId} not implemented, NPC {Ai.Owner.ObjId} ({Ai.Owner.TemplateId}), CommandSet {aiCommand.CmdSetId}, P1 {aiCommand.Param1}, P2 {aiCommand.Param2}");
                 break;
             case AiCommandCategory.FollowPath:
-                Ai.LoadAiPathPoints(Ai.AiFileName, aiCommand.Param1 == 1);
-                if (aiCommand.Param1 == 1)
-                {
-                    Ai.PathHandler.AiPathPointsRemaining.Enqueue(new AiPathPoint { Position = JVector.Zero, Action = AiPathPointAction.ReturnToCommandSet, Param = string.Empty });
-                }
-                Ai.GoToFollowPath();
-                if (aiCommand.Param1 == 1)
-                {
-                    Ai.AiFileName = aiCommand.Param2;
-                }
-                else
-                {
-                    Ai.AiFileName2 = aiCommand.Param2;
-                }
-
+                FollowPath(aiCommand);
                 break;
             case AiCommandCategory.UseSkill:
                 Ai.AiSkillId = aiCommand.Param1;
@@ -109,7 +99,8 @@ public class RunCommandSetBehavior : BaseCombatBehavior
                 break;
             case AiCommandCategory.Timeout:
                 Ai.AiTimeOut = aiCommand.Param1;
-                Ai.AiCurrentCommandRunTime = TimeSpan.FromMilliseconds(Ai.AiTimeOut); // This feels like this should be max cooldown remaining for all skills for param 1
+                // The data has seconds, except for a single 1500
+                Ai.AiCurrentCommandRunTime = Ai.AiTimeOut < 1000 ? TimeSpan.FromSeconds(Ai.AiTimeOut) : TimeSpan.FromMilliseconds(Ai.AiTimeOut);
                 break;
             default:
                 throw new NotSupportedException(nameof(aiCommand.CmdId));
@@ -134,4 +125,35 @@ public class RunCommandSetBehavior : BaseCombatBehavior
             Ai.AiCurrentCommandRunTime = TimeSpan.FromSeconds(-1);
     }
 
+    /// <summary>
+    /// Sends the NPC along the route a command names
+    /// </summary>
+    /// <param name="aiCommand"></param>
+    private void FollowPath(AiCommands aiCommand)
+    {
+        var points = string.IsNullOrEmpty(aiCommand.Param2) ? [] : AiPathsManager.Instance.LoadAiPathPoints(aiCommand.Param2);
+        if (points.Count == 0)
+        {
+            // Without a route the rest of the commands still runs
+            Simulation.WarnMissingPath(aiCommand.Param2);
+            return;
+        }
+
+        if (aiCommand.Param1 == PathTypeIdle)
+            Ai.AiFileName = aiCommand.Param2;
+        else
+            Ai.AiFileName2 = aiCommand.Param2;
+
+        var endAction = aiCommand.Param1 switch
+        {
+            PathTypeRemove => AiPathPointAction.Despawn,
+            PathTypeLoop => AiPathPointAction.None,
+            _ => AiPathPointAction.ReturnToCommandSet
+        };
+
+        // Walking speed belongs to the relaxed stance
+        Ai.Owner.CurrentGameStance = GameStanceType.Relaxed;
+        Ai.PathHandler.StartRoute(points, endAction, aiCommand.Param1 == PathTypeLoop);
+        Ai.GoToFollowPath();
+    }
 }

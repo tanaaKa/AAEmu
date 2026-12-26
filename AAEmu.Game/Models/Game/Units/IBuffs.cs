@@ -27,7 +27,7 @@ public interface IBuffs
     bool HasEffectsMatchingCondition(Func<Buff, bool> predicate);
     void RemoveAllEffects();
     void RemoveBuff(uint buffId);
-    void RemoveBuffs(BuffKind kind, int count, uint buffTagId = 0);
+    void RemoveBuffs(BuffKind kind, int count, uint buffTagId = 0, bool dispel = false);
     void RemoveBuffs(uint buffTagId, int count);
     void RemoveEffect(Buff buff);
     void RemoveEffect(uint index);

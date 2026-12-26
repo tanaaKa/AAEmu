@@ -128,6 +128,34 @@ public class SkillApplyEffectsTests
     }
 
     [Test]
+    [Arguments(true, 1)]
+    [Arguments(false, 0)]
+    public async Task ApplyEffects_SourceEffectNeedsTagOfAimedUnit_ChecksAimedUnit(bool guardIsAwake, int expected)
+    {
+        // like the last Kick Awake 16519, the player gets a buff when the kicked guard has tag 455
+        var tags = (Dictionary<uint, List<uint>>)typeof(SkillManager)
+            .GetField("_taggedBuffs", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(SkillManager.Instance)!;
+        tags[455] = [2803];
+        var caster = new TestUnit { ObjId = 1 };
+        var guard = new TestUnit { ObjId = 2 };
+        if (guardIsAwake)
+        {
+            var awake = new Buff(guard, caster, new SkillCasterUnit(caster.ObjId), new BuffTemplate { Id = 2803 }, null, DateTime.UtcNow);
+            typeof(Buffs).GetField("_effects", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(guard.Buffs, new[] { awake });
+        }
+        var effect = new RecordingEffect();
+        var skill = CreateSkill(16519, SkillTargetType.Friendly, SkillTargetSelection.Target, 0, effect);
+        skill.Template.Effects[0].ApplicationMethod = SkillEffectApplicationMethod.Source;
+        skill.Template.Effects[0].TargetBuffTagId = 455;
+
+        skill.ApplyEffects(caster, new SkillCasterUnit(caster.ObjId), guard, new SkillCastUnitTarget(guard.ObjId), null);
+
+        await Assert.That(effect.Targets.Count).IsEqualTo(expected);
+        if (expected > 0)
+            await Assert.That(effect.Targets[0]).IsSameReferenceAs(caster);
+    }
+
+    [Test]
     public async Task ApplyEffects_KillNpcWithoutCorpseCastByThatNpc_RemovesCastingNpc()
     {
         // High Priestess 10457 casting 17134 (self, no area) while another High Priestess is in the world

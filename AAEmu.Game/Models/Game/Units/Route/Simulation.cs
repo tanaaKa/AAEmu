@@ -37,7 +37,7 @@ public class Simulation : Patrol
     /// <summary>
     /// NPCs ask for their path again and again, so each missing one is reported once
     /// </summary>
-    private static void WarnMissingPath(string fileName)
+    internal static void WarnMissingPath(string fileName)
     {
         if (s_missingPaths.TryAdd(fileName ?? "", true))
             Logger.Warn($"No path file {fileName}, the NPCs that need it stand still");

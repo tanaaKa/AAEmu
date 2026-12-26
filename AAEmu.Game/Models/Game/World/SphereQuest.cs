@@ -138,7 +138,8 @@ public class SphereQuestTrigger
                 }
             }
 
-            LastCheckLocation = Owner?.Transform?.World?.Position ?? JVector.Zero;
+            // Somebody who meets the condition while already inside enters at that moment
+            LastCheckLocation = triggerActive ? Owner?.Transform?.World?.Position ?? JVector.Zero : JVector.Zero;
             LastTick = DateTime.UtcNow;
         }
     }

@@ -1,9 +1,12 @@
-﻿using AAEmu.Game.Core.Packets;
+﻿using AAEmu.Game.Core.Managers;
+using AAEmu.Game.Core.Packets;
 using AAEmu.Game.GameData;
 using AAEmu.Game.Models.Game.AI.Enums;
+using AAEmu.Game.Models.Game.AI.v2.Params;
 using AAEmu.Game.Models.Game.NPChar;
 using AAEmu.Game.Models.Game.Skills.Templates;
 using AAEmu.Game.Models.Game.Units;
+using AAEmu.Game.Models.Game.Units.Route;
 using AAEmu.Game.Models.StaticValues;
 
 namespace AAEmu.Game.Models.Game.Skills.Effects;
@@ -42,6 +45,16 @@ public class NpcControlEffect : EffectTemplate
                     break;
                 case NpcControlCategory.FollowPath:
                     {
+                        // The AI walks the route itself, the simulation is for NPCs without one
+                        if (targetNpc.Ai != null)
+                        {
+                            if (!string.IsNullOrEmpty(ParamString) && AiPathsManager.Instance.LoadAiPathPoints(ParamString).Count > 0)
+                                targetNpc.Ai.ReplaceAiCommands([new AiCommands { CmdId = AiCommandCategory.FollowPath, Param1 = ParamInt, Param2 = ParamString }]);
+                            else
+                                Simulation.WarnMissingPath(ParamString);
+                            break;
+                        }
+
                         if (targetNpc.IsInPatrol) { break; }
                         targetNpc.IsInPatrol = true;
                         if (targetNpc.Simulation != null)
@@ -64,7 +77,11 @@ public class NpcControlEffect : EffectTemplate
                         var cmds = AiGameData.Instance.GetAiCommands(ParamInt);
                         if (cmds is { Count: > 0 })
                         {
-                            targetNpc.Ai?.EnqueueAiCommands(cmds);
+                            if (targetNpc.Ai != null)
+                            {
+                                targetNpc.Ai.ReplaceAiCommands(cmds);
+                                break;
+                            }
 
                             foreach (var aiCommands in cmds)
                             {

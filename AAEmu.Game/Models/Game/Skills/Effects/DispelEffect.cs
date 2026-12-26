@@ -22,8 +22,8 @@ public class DispelEffect : EffectTemplate
         if (BuffTagId > 0 && !target.Buffs.CheckBuffs(SkillManager.Instance.GetBuffsByTagId(BuffTagId)))
             return;
         if (DispelCount > 0 && caster.CanAttack(target))
-            target.Buffs.RemoveBuffs(BuffKind.Good, DispelCount, BuffTagId); //TODO ....
+            target.Buffs.RemoveBuffs(BuffKind.Good, DispelCount, BuffTagId, true); //TODO ....
         if (CureCount > 0 && !caster.CanAttack(target))
-            target.Buffs.RemoveBuffs(BuffKind.Bad, CureCount, BuffTagId);
+            target.Buffs.RemoveBuffs(BuffKind.Bad, CureCount, BuffTagId, true);
     }
 }

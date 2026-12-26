@@ -24,6 +24,7 @@ public class Buff
     private readonly object _lock = new();
     private int _count;
     private int _isStopped;
+    private bool _isDispelled;
 
     public uint Index { get; set; }
     public Skill Skill { get; set; }
@@ -39,7 +40,11 @@ public class Buff
         {
             // A buff that is put on again can run out again
             if (value == EffectState.Created)
+            {
                 Volatile.Write(ref _isStopped, 0);
+                _isDispelled = false;
+            }
+
             field = value;
         }
     }
@@ -227,6 +232,15 @@ public class Buff
             State = EffectState.Finishing;
     }
 
+    /// <summary>
+    /// Ends the buff because of a dispel, what belongs to running out of time does not happen then
+    /// </summary>
+    public void Dispel()
+    {
+        _isDispelled = true;
+        Exit();
+    }
+
     private void StopEffectTask(bool replace)
     {
         // No lock is held here. A buff that ran out used to wait for the buff list of its owner while the list waited
@@ -234,7 +248,8 @@ public class Buff
         if (Interlocked.Exchange(ref _isStopped, 1) != 0)
             return;
 
-        Events.OnTimeout(this, new OnTimeoutArgs());
+        if (!_isDispelled)
+            Events.OnTimeout(this, new OnTimeoutArgs());
         Triggers.UnsubscribeEvents();
         Owner.Buffs.RemoveEffect(this);
         Template.Dispel(Caster, Owner, this, replace);

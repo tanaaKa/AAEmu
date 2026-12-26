@@ -327,6 +327,19 @@ $"Trying to set Npc {Owner.TemplateId}:{Owner.ObjId} current behavior, but it is
             GoToRunCommandSet();
     }
 
+    /// <summary>
+    /// Runs a list of AI commands now instead of whatever was left of the commands before
+    /// </summary>
+    /// <param name="aiCommandsList">List of commands</param>
+    public void ReplaceAiCommands(IEnumerable<AiCommands> aiCommandsList)
+    {
+        AiCommandsQueue = new Queue<AiCommands>(aiCommandsList);
+        AiCurrentCommand = null;
+        AiCurrentCommandRunTime = TimeSpan.Zero;
+        if (AiCommandsQueue.Count > 0)
+            GoToRunCommandSet();
+    }
+
     public virtual void GoToDummy()
     {
         SetCurrentBehavior(BehaviorKind.Dummy);

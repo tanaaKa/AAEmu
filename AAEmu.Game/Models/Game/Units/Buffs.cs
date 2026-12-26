@@ -535,7 +535,7 @@ public class Buffs : IBuffs
         }
     }
 
-    public void RemoveBuffs(BuffKind kind, int count, uint buffTagId = 0)
+    public void RemoveBuffs(BuffKind kind, int count, uint buffTagId = 0, bool dispel = false)
     {
         var own = GetOwner();
         if (own == null)
@@ -558,7 +558,10 @@ public class Buffs : IBuffs
                 if (buffTagId > 0 && !taggedBuffs.Contains(buffTemplate.Id))
                     continue;
 
-                buff.Exit();
+                if (dispel)
+                    buff.Dispel();
+                else
+                    buff.Exit();
                 count--;
                 if (count == 0)
                     return;
