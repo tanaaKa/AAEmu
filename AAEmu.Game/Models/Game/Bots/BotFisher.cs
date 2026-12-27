@@ -4,6 +4,7 @@ using AAEmu.Game.Core.Packets.C2G;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Items.Actions;
+using AAEmu.Game.Models.Game.Items.Containers;
 using AAEmu.Game.Models.Game.Items.Templates;
 using AAEmu.Game.Models.Game.Skills;
 using AAEmu.Game.Models.Game.Skills.Static;
@@ -446,7 +447,8 @@ public class BotFisher(Bot bot)
 
         // After a server restart the bot no longer knows what it held, the best weapon in the bag will do
         weapon ??= bag
-            .Where(item => item.Template is WeaponTemplate && !IsRod(item) && item.Template.LevelRequirement <= character.Level)
+            .Where(item => item.Template is WeaponTemplate template && !IsRod(item) && item.Template.LevelRequirement <= character.Level
+                && EquipmentContainer.GetAllowedGearSlots((EquipmentItemSlotType)template.HoldableTemplate.SlotTypeId).Contains(EquipmentItemSlot.Mainhand))
             .OrderByDescending(item => item.Template.Level)
             .FirstOrDefault();
         if (weapon != null)

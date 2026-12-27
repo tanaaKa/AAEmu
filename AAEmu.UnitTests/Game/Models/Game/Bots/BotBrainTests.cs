@@ -1,5 +1,6 @@
 ﻿using AAEmu.Game.Models.Game.Bots;
 using AAEmu.Game.Models.Game.Char;
+using AAEmu.Game.Models.Game.Skills.Plots.Tree;
 using AAEmu.Game.Models.Game.Units;
 
 namespace AAEmu.UnitTests.Game.Models.Game.Bots;
@@ -27,6 +28,29 @@ public class BotBrainTests
 
         await Assert.That(BotBrain.ManaPercent(character)).IsEqualTo(75);
         await Assert.That(character.Reads).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task IsCasting_SkillThatRunsAsAScript_CountsUntilItIsCastOrBroken()
+    {
+        var brain = new Bot("Casty", 1, 1).Brain;
+        var state = new PlotState(null, null, null, null, null, null);
+        var character = new CharacterWithMana(100);
+        var now = DateTime.UtcNow;
+
+        await Assert.That(brain.IsCasting(character, now)).IsFalse();
+
+        character.ActivePlotState = state;
+        await Assert.That(brain.IsCasting(character, now)).IsFalse();
+
+        state.IsCasting = true;
+        await Assert.That(brain.IsCasting(character, now)).IsTrue();
+        await Assert.That(brain.IsCasting(character, now.AddSeconds(10))).IsTrue();
+        await Assert.That(brain.IsCasting(character, now.AddSeconds(20))).IsFalse();
+
+        // The next cast has its own time
+        character.ActivePlotState = new PlotState(null, null, null, null, null, null) { IsCasting = true };
+        await Assert.That(brain.IsCasting(character, now.AddSeconds(20))).IsTrue();
     }
 
     [Test]

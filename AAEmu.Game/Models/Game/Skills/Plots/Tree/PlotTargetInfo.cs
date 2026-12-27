@@ -166,7 +166,7 @@ public class PlotTargetInfo
         posUnit.Transform.ZoneId = PreviousTarget.Transform.ZoneId;
         posUnit.Transform.InstanceId = PreviousTarget.Transform.InstanceId;
         posUnit.Transform.Local.SetZRotation(((float)Random.Shared.Next(-180, 180)).DegToRad());
-        posUnit.Transform.Local.AddDistanceToFront(args.Distance / 1000f);
+        posUnit.Transform.Local.AddDistanceToFront(RandomDistance(args.Distance / 1000f));
         // TODO: Make this use geo data, need to check if we can grab parent world from here
         posUnit.Transform.Local.SetHeight(Math.Max(PreviousTarget.Transform.World.Position.Z + args.HeightOffset / 1000f, WorldManager.Instance.GetHeight(posUnit.Transform)));
 
@@ -197,6 +197,14 @@ public class PlotTargetInfo
         }
 
         return posUnit;
+    }
+
+    /// <summary>
+    /// How far from the middle of a round area a random spot lies when every spot is equally likely
+    /// </summary>
+    internal static float RandomDistance(float radius)
+    {
+        return radius * MathF.Sqrt(Random.Shared.NextSingle());
     }
 
     private static IEnumerable<Unit> FilterTargets(IEnumerable<Unit> units, PlotState state, IPlotTargetParams args, PlotEventTemplate plotEvent)

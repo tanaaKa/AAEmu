@@ -18,6 +18,16 @@ public class BotCombatRulesTests
     }
 
     [Test]
+    [Arguments(100, 0f, 100f, 700f)]
+    [Arguments(1000, 0f, 100f, 1000f)]
+    [Arguments(1000, 0f, 80f, 800f)]
+    [Arguments(1000, 2000f, 100f, 2000f)]
+    public async Task PauseAfter_AnySkill_IsNeverShorterThanAPlayers(int sharedCooldownMs, float castMs, float speedPercent, float expected)
+    {
+        await Assert.That(BotCombatRules.PauseAfter(sharedCooldownMs, castMs, speedPercent)).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task HoldArea_BystanderInReach_Holds()
     {
         await Assert.That(BotCombatRules.HoldArea(true, 1)).IsTrue();

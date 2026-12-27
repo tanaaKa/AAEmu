@@ -9,6 +9,7 @@ using AAEmu.Game.Models.Game.Items.Templates;
 using AAEmu.Game.Models.Game.NPChar;
 using AAEmu.Game.Models.Game.Skills;
 using AAEmu.Game.Models.Game.Skills.Effects;
+using AAEmu.Game.Models.Game.Skills.Plots.Tree;
 using AAEmu.Game.Models.Game.Skills.Static;
 using AAEmu.Game.Models.Game.Units;
 using Jitter2.LinearMath;
@@ -62,6 +63,9 @@ public class BotBrain(Bot bot)
     /// <summary>A bot that stands back and cast nothing for this long comes closer</summary>
     private static readonly TimeSpan s_closeInAfter = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan s_closeInFor = TimeSpan.FromSeconds(8);
+
+    /// <summary>A cast that says it still runs after this long has broken</summary>
+    private static readonly TimeSpan s_longestCast = TimeSpan.FromSeconds(15);
 
     /// <summary>A healer walks up to somebody hurt who is further away than this, in meters</summary>
     private const float HealReach = 23f;
@@ -198,6 +202,12 @@ public class BotBrain(Bot bot)
 
     /// <summary>A learned skill and how the bot uses it</summary>
     private readonly record struct BotKitSkill(Skills.Templates.SkillTemplate Template, BotSkillUse Use, int Priority, int RecastSeconds, BotHealKind Heal);
+
+    // The game lets the next skill start at once while a script still runs, the client of a player does not
+    private DateTime _busyUntil;
+    private ScriptedCast _scriptedCast;
+
+    private sealed record ScriptedCast(PlotState State, DateTime Since);
     private int _kitSkillCount = -1;
     private Unit _target;
     private DateTime _nextScan;
@@ -255,13 +265,14 @@ public class BotBrain(Bot bot)
             var index = BotOrderRules.FindByName(_kit.Select(entry => SkillName(entry.Template.Id)).ToList(), name);
             if (index < 0)
                 return $"I do not know a skill called {name.Trim()}";
-            if (character.SkillTask != null)
+            var now = DateTime.UtcNow;
+            if (IsCasting(character, now))
                 return "I am in the middle of a cast";
 
             var template = _kit[index].Template;
             var aim = target is { IsDead: false } ? target : character;
-            var result = new Skill(template, character).Use(character, new SkillCasterUnit(character.ObjId),
-                new SkillCastUnitTarget(aim.ObjId), SkillObject.GetByType(SkillObjectType.None), false, out _);
+            var result = Cast(character, new SkillCasterUnit(character.ObjId), template,
+                new SkillCastUnitTarget(aim.ObjId), SkillObject.GetByType(SkillObjectType.None), now);
             return result == SkillResult.Success
                 ? $"Used {SkillName(template.Id)}"
                 : $"I could not use {SkillName(template.Id)} ({result})";
@@ -366,6 +377,8 @@ public class BotBrain(Bot bot)
         _kitSkillCount = -1;
         _patient = null;
         _buffReadyAt.Clear();
+        _busyUntil = default;
+        _scriptedCast = null;
         _home = null;
         _lieLowUntil = default;
         _safeHome = null;
@@ -1494,7 +1507,7 @@ public class BotBrain(Bot bot)
     /// </summary>
     private bool NeedsToCloseIn(Character character, Unit target, DateTime now)
     {
-        if (character.SkillTask != null || character.GetDistanceTo(target) > BotFlee.MaxKiteRange)
+        if (IsCasting(character, now) || character.GetDistanceTo(target) > BotFlee.MaxKiteRange)
             _lastCastAt = now;
         else if (now - _lastCastAt > s_closeInAfter)
         {
@@ -1702,7 +1715,7 @@ public class BotBrain(Bot bot)
                 continue;
 
             var aim = use == BotSkillUse.Attack ? castTarget : new SkillCastUnitTarget(character.ObjId);
-            if (new Skill(template, character).Use(character, caster, aim, skillObject, false, out _) == SkillResult.Success)
+            if (Cast(character, caster, template, aim, skillObject, now) == SkillResult.Success)
                 return true;
 
             _skillBackoffUntil[template.Id] = now + s_skillBackoff;
@@ -1734,7 +1747,7 @@ public class BotBrain(Bot bot)
     private void UseSkill(Character character, SkillCaster caster, SkillCastTarget castTarget, SkillObject skillObject,
         float distance, float attackRange, DateTime now)
     {
-        if (character.SkillTask != null || character.GlobalCooldown >= now)
+        if (now < _busyUntil || character.GlobalCooldown >= now || IsCasting(character, now))
             return;
 
         RefreshKit(character);
@@ -1856,9 +1869,8 @@ public class BotBrain(Bot bot)
 
             var onEnemy = use == BotSkillUse.Attack || (use == BotSkillUse.Taunt && CanAim(template, BotSkillUse.Attack));
             self ??= new SkillCastUnitTarget(character.ObjId);
-            var skill = new Skill(template, character);
             var aim = ally != null ? new SkillCastUnitTarget(ally.ObjId) : onEnemy ? castTarget : self;
-            var result = skill.Use(character, caster, aim, skillObject, false, out _);
+            var result = Cast(character, caster, template, aim, skillObject, now);
             if (result == SkillResult.Success)
             {
                 if (ally != null && use == BotSkillUse.SelfHeal)
@@ -1883,6 +1895,37 @@ public class BotBrain(Bot bot)
             // A buff somebody cannot get would be tried on them for ever
             _skillBackoffUntil[template.Id] = now + (use == BotSkillUse.PartyBuff ? s_gearBackoff : s_skillBackoff);
         }
+    }
+
+    /// <summary>
+    /// Casts a skill and has the bot wait for its next one as long as a player would
+    /// </summary>
+    private SkillResult Cast(Character character, SkillCaster caster, Skills.Templates.SkillTemplate template, SkillCastTarget aim, SkillObject skillObject, DateTime now)
+    {
+        var result = new Skill(template, character).Use(character, caster, aim, skillObject, false, out _);
+        if (result == SkillResult.Success && !template.IgnoreGlobalCooldown)
+        {
+            _busyUntil = now + TimeSpan.FromMilliseconds(BotCombatRules.PauseAfter(template.DefaultGcd ? 1000 : template.CustomGcd,
+                template.CastingTime * character.CastTimeMul, character.GlobalCooldownMul));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Whether the bot stands still for a cast. A skill that runs as a script says so itself.
+    /// </summary>
+    internal bool IsCasting(Character character, DateTime now)
+    {
+        if (character.SkillTask != null)
+            return true;
+        if (character.ActivePlotState is not { IsCasting: true } state)
+            return false;
+
+        var cast = _scriptedCast;
+        if (!ReferenceEquals(cast?.State, state))
+            _scriptedCast = cast = new ScriptedCast(state, now);
+        return now - cast.Since < s_longestCast;
     }
 
     /// <summary>
@@ -2297,6 +2340,20 @@ public class BotBrain(Bot bot)
             {
                 stream.Write(tlId);
                 stream.Write((ushort)0); // plot
+                stream.WriteBc(objId);
+            });
+        }
+
+        // The same goes for an attack that runs as a script
+        if (character.ActivePlotState is { IsCasting: true, ActiveSkill: { TlId: > 0 } attack }
+            && _kit.Exists(entry => entry.Use is BotSkillUse.Attack or BotSkillUse.AttackNear && entry.Template.Id == attack.Template.Id))
+        {
+            var plotTlId = attack.TlId;
+            var objId = character.ObjId;
+            bot.Send<CSStopCastingPacket>(stream =>
+            {
+                stream.Write((ushort)0);
+                stream.Write(plotTlId);
                 stream.WriteBc(objId);
             });
         }

@@ -37,6 +37,20 @@ public static class BotCombatRules
     public static void CountPull() => Interlocked.Increment(ref s_pulls);
     public static void CountPullSkipped() => Interlocked.Increment(ref s_pullsSkipped);
 
+    /// <summary>Nobody gets two skills out faster than this, in milliseconds. The game data leaves the rest to the animations of the client.</summary>
+    public const int ShortestPauseMs = 700;
+
+    /// <summary>
+    /// How long a bot waits for its next skill after it used one, in milliseconds
+    /// </summary>
+    /// <param name="sharedCooldownMs">The global cooldown of the skill</param>
+    /// <param name="castMs">Its casting time</param>
+    /// <param name="speedPercent">How long a global cooldown takes the character, 100 without any attack speed</param>
+    public static float PauseAfter(int sharedCooldownMs, float castMs, float speedPercent)
+    {
+        return MathF.Max(castMs, Math.Max(sharedCooldownMs, ShortestPauseMs) * speedPercent / 100f);
+    }
+
     /// <summary>With enough enemies next to the bot its area attacks come before the others</summary>
     public static bool PreferArea(int enemiesInReach, int minEnemies)
     {

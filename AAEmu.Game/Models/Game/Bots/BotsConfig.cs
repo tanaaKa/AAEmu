@@ -366,8 +366,8 @@ namespace AAEmu.Game.Models.Game.Bots
         public float QuestMoveOnRadius { get; set; } = 5000f;
 
         /// <summary>
-        /// How far a bot travels for a quest it has: to the NPCs to kill, to talk to, or to hand in at. In meters.
-        /// A quest that asks for more is given up.
+        /// How far a bot travels to the NPCs to kill or the objects to use for a quest it has, in meters.
+        /// It goes as far as QuestMoveOnRadius to somebody it has to talk to and does not take a quest that asks for more.
         /// </summary>
         public float QuestTravelRadius { get; set; } = 1500f;
 

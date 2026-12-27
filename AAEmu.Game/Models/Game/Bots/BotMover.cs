@@ -828,7 +828,7 @@ public class BotMover(Bot bot)
     /// <summary>
     /// Mirrors the conditions that stop an NPC from walking, see Npc.MoveTowards
     /// </summary>
-    private static bool CanMove(Character character, Units.Mate mount, Slave wagon)
+    private bool CanMove(Character character, Units.Mate mount, Slave wagon)
     {
         if (character.IsDead || character.DisabledSetPosition)
             return false;
@@ -836,7 +836,7 @@ public class BotMover(Bot bot)
             return false;
 
         // Walking would interrupt a cast for a real player, so the bot waits for it
-        if (character.SkillTask != null)
+        if (bot.Brain.IsCasting(character, DateTime.UtcNow))
             return false;
 
         // Standing on a ship, an elevator or someone else's mount: positions are relative there, left for a later phase

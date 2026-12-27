@@ -79,6 +79,9 @@ public class BotQuester(Bot bot)
 
     private static BotsConfig Config => AppConfiguration.Instance.Bots;
 
+    /// <summary>A delivery to the next village is as far as a bot goes for a new quest</summary>
+    private static float VisitRadius => Math.Max(Config.QuestTravelRadius, Config.QuestMoveOnRadius);
+
     /// <summary>Quests this bot handed in since the server started</summary>
     public int OwnCompleted { get; private set; }
 
@@ -422,7 +425,7 @@ public class BotQuester(Bot bot)
         {
             foreach (var template in candidate.Quests)
             {
-                if (!CanTake(character, template, now))
+                if (!CanTake(character, template, now, candidate.Position))
                     continue;
 
                 // Checked last, only a few candidates get this far
@@ -439,7 +442,7 @@ public class BotQuester(Bot bot)
         return false;
     }
 
-    private bool CanTake(Character character, QuestTemplate template, DateTime now)
+    private bool CanTake(Character character, QuestTemplate template, DateTime now, JVector giver)
     {
         if (IsSkipped(template.Id, now))
             return false;
@@ -454,7 +457,7 @@ public class BotQuester(Bot bot)
                 return false;
         }
 
-        return IsPreyThere(character, template);
+        return IsPreyThere(character, template) && IsWithinReach(character, template, giver);
     }
 
     /// <summary>
@@ -470,6 +473,20 @@ public class BotQuester(Bot bot)
                 if (task.Kind == BotQuestTaskKind.Hunt && !BotQuestCatalog.CanBeMet(character.ParentWorld, PreyOf(character.ParentWorld, task)))
                     return false;
             }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Whether everybody the quest sends the bot to is near enough, some live on another continent and some nowhere at all
+    /// </summary>
+    private static bool IsWithinReach(Character character, QuestTemplate template, JVector giver)
+    {
+        foreach (var npcId in BotQuestRules.NpcsToVisit(template, component => IsActive(component, character)))
+        {
+            if (!BotQuestCatalog.TryFindSpawn(character.ParentWorld, [npcId], giver, VisitRadius, out _))
+                return false;
         }
 
         return true;
@@ -515,7 +532,7 @@ public class BotQuester(Bot bot)
         }
 
         HuntGround = ground;
-        if (MathUtil.CalculateDistance(position, ground) <= Config.GrindRadius * 0.5f)
+        if (MathUtil.CalculateDistance(position, ground) <= BotQuestRules.HuntReach(Config.GrindRadius, Config.Roam, Config.RoamRadius))
             return false;
 
         Status = $"quest {quest.TemplateId}: travelling to hunt";
@@ -535,7 +552,7 @@ public class BotQuester(Bot bot)
         var npc = FindNpc(character, task.TargetId);
         if (npc == null)
         {
-            if (!BotQuestCatalog.TryFindSpawn(character.ParentWorld, [task.TargetId], position, Config.QuestTravelRadius, out var spawn)
+            if (!BotQuestCatalog.TryFindSpawn(character.ParentWorld, [task.TargetId], position, VisitRadius, out var spawn)
                 || MathUtil.CalculateDistance(position, spawn) <= ArrivedRange)
             {
                 Abandon(character, quest.TemplateId, now, $"NPC {task.TargetId} not found");

@@ -216,6 +216,38 @@ public static class BotQuestRules
     }
 
     /// <summary>
+    /// Everybody a quest sends the character to, to talk or to hand in
+    /// </summary>
+    /// <param name="template">Quest to look at</param>
+    /// <param name="isActive">Says whether a component applies to the character, quests have different ends per race</param>
+    public static IEnumerable<uint> NpcsToVisit(QuestTemplate template, Func<QuestComponentTemplate, bool> isActive)
+    {
+        foreach (var component in template.GetComponents(QuestComponentKind.Progress))
+        {
+            if (!isActive(component))
+                continue;
+
+            foreach (var act in component.ActTemplates)
+            {
+                if (act is QuestActObjTalk { NpcId: > 0 } talk)
+                    yield return talk.NpcId;
+            }
+        }
+
+        var report = ReportTask(template, isActive);
+        if (report.Kind == BotQuestTaskKind.ReportNpc)
+            yield return report.TargetId;
+    }
+
+    /// <summary>
+    /// How far from its hunting ground a bot may be before it is called back, it wanders around there between two fights
+    /// </summary>
+    public static float HuntReach(float grindRadius, bool roams, float roamRadius)
+    {
+        return Math.Max(grindRadius * 0.5f, roams ? roamRadius + 5f : 0f);
+    }
+
+    /// <summary>
     /// Whether it is time to give up on using objects for a quest that does not get any further by it
     /// </summary>
     /// <param name="refused">Uses the game refused since the quest last got further</param>
