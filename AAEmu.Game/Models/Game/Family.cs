@@ -59,7 +59,11 @@ public class Family : PacketMarshaler
     {
         using (var command = connection.CreateCommand())
         {
-            command.CommandText = "SELECT * FROM family_members WHERE family_id=@family_id";
+            // A server that stops before a character is saved leaves a member row behind
+            // Only members whose own record names this family count, so nobody ends up in two families
+            command.CommandText = "SELECT family_members.* FROM family_members " +
+                                  "JOIN characters ON characters.id = family_members.character_id " +
+                                  "WHERE family_members.family_id=@family_id AND characters.family=family_members.family_id";
             command.Parameters.AddWithValue("family_id", Id);
             command.Prepare();
             using (var reader = command.ExecuteReader())
