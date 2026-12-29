@@ -201,7 +201,7 @@ A group of bots that fit together, a tank and healers first, meets, travels to t
 - Periodic refresh (untested). Every 6 to 24 hours a bot logs out and comes back at a higher level, with the skill trees, gear and place of that level. Nothing happens while `SeedMaxLevel` is 1, unless `RefreshGear` is on.
 - `/bot add`, `/bot populate` and `/bot remove` (verified).
 - `/bot seed`: bots of every playable race at their starting places, each with its own face (untested).
-- Target population that the server fills by itself after a start (untested).
+- Target population that the server fills by itself after a start (untested). New bots go to the race with the fewest bots, so raising `TargetPopulation` also evens out a population that leans to one side. Those above `OnlineTarget` wait offline for their turn.
 - Online limit with rotating sessions, so different bots are on over a day (untested).
 - Load control: when the bot loops get busy, bots that no player can see move and think less often, down to `MinActivityPercent` (untested).
 - Watchdog: a bot loop or the loop of the monsters that does not come back for 5 seconds is logged with where it stopped, and shows as `STUCK` in `/bot info`. After 30 seconds the stacks of the server are saved when `dotnet-stack` is installed.

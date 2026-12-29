@@ -56,6 +56,7 @@ public class Dungeon
     public bool FinishedLoading { get; set; }
     private readonly DateTime _createTime = DateTime.UtcNow;
     private int _isDestroyed;
+    private readonly DungeonVisits _visits = new();
 
     /// <summary>
     /// For system dungeons like the mirage and the library
@@ -153,10 +154,17 @@ public class Dungeon
             return false;
         }
 
-        if (!IndunManager.Instance.CheckEntryAttemptCount(character.Id, GetZoneGroupId, _indunZone, true))
+        var hasCounted = HasCounted(character.Id);
+        if (!hasCounted && !IndunManager.Instance.CheckEntryAttemptCount(character.Id, GetZoneGroupId, _indunZone))
         {
             Logger.Info($"[{World}] Player {character.Name} did too many dungeon attempts.");
             character.SendErrorMessage(ErrorMessageType.InstanceVisitLimit);
+            return false;
+        }
+
+        if (!hasCounted && !IndunManager.Instance.PayTicket(character, _indunZone))
+        {
+            character.SendErrorMessage(ErrorMessageType.EnterInstReqItem, _indunZone.ItemId);
             return false;
         }
 
@@ -171,6 +179,30 @@ public class Dungeon
             EnterRequests.Add(character);
         }
         return true;
+    }
+
+    /// <summary>
+    /// Tells if this dungeon has already used up one of the player's entries
+    /// </summary>
+    public bool HasCounted(uint characterId) => _visits.HasCounted(characterId);
+
+    /// <summary>
+    /// Counts the visit of everybody inside once the first monster is hurt, whoever comes later is counted at the door
+    /// </summary>
+    public void Begin()
+    {
+        if (IsSystem || !_visits.Begin())
+            return;
+
+        Logger.Info($"[Dungeon] {World} has begun");
+        foreach (var character in World?.GetAllCharacters() ?? [])
+            CountVisit(character);
+    }
+
+    private void CountVisit(Character character)
+    {
+        if (_visits.Count(character.Id))
+            IndunManager.Instance.AddEntry(character.Id, GetZoneGroupId);
     }
 
     /// <summary>
@@ -192,6 +224,8 @@ public class Dungeon
                 Logger.Info($"[Dungeon] Player {character.Name} already exists in dungeon {_zoneInstanceId.InstanceId}, {_zoneInstanceId.ZoneId}. Most likely an error in logic?");
             }
         }
+
+        CountVisit(character);
 
         // Force despawn all mates of the player in the old world
         character.ParentWorld?.MateManager?.RemoveAndDespawnAllActiveOwnedMates(character);

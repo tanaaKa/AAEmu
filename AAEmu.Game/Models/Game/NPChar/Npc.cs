@@ -838,6 +838,15 @@ public partial class Npc : Unit
         //Equip = new Item[28];
     }
 
+    public override void PostUpdateCurrentHp(BaseUnit attackerBase, int oldHpValue, int newHpValue, KillReason killReason = KillReason.Damage)
+    {
+        // Being noticed also tags a player, only real damage begins the dungeon
+        if (killReason == KillReason.Damage && newHpValue < oldHpValue && attackerBase is Character or Units.Mate or Slave)
+            ParentWorld?.DungeonInstance?.Begin();
+
+        base.PostUpdateCurrentHp(attackerBase, oldHpValue, newHpValue, killReason);
+    }
+
     public override void DoDie(BaseUnit killer, KillReason killReason)
     {
         DeadTime = DateTime.UtcNow;

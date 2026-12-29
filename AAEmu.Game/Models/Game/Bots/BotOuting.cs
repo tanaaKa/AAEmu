@@ -904,7 +904,7 @@ public static class BotOutings
                 (leader, size) => new BotDungeonRun(leader, dungeon, size))
             {
                 TakesPlayers = false,
-                MayCome = character => IndunManager.Instance.CheckEntryAttemptCount(character.Id, dungeon.ZoneGroupId, zone, false)
+                MayCome = character => IndunManager.Instance.CheckEntryAttemptCount(character.Id, dungeon.ZoneGroupId, zone)
             };
             if (Call(plan, FittingBots(plan, free), s_dungeons, now) != null)
                 return true;

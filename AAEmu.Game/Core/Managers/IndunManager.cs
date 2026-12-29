@@ -5,6 +5,7 @@ using AAEmu.Game.Models;
 using AAEmu.Game.Models.Game;
 using AAEmu.Game.Models.Game.Char;
 using AAEmu.Game.Models.Game.Indun;
+using AAEmu.Game.Models.Game.Items;
 using AAEmu.Game.Models.Game.Team;
 using AAEmu.Game.Models.Game.World;
 using AAEmu.Game.Models.Game.World.Zones;
@@ -19,6 +20,7 @@ public class IndunManager(ITickManager tickManager, IWorldManager worldManager, 
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
 
     private Dictionary<uint, Dictionary<uint, List<DateTime>>> EntryHistory { get; } = []; // <ownerId, <zoneGroupId, entry time>> - dungeon attempts used
+    private readonly HashSet<(uint, uint)> _openTickets = []; // <ownerId, zoneGroupId> - paid but not used up yet
     // ReSharper disable once ChangeFieldTypeToSystemThreadingLock
     private readonly object _lock = new();
 
@@ -168,14 +170,16 @@ public class IndunManager(ITickManager tickManager, IWorldManager worldManager, 
             return false;
         }
 
+        var possibleTargetInstances = GetExistingDungeonsByZoneKey(targetZone.ZoneKey);
+        var isReturning = possibleTargetInstances.Any(x => x.HasCounted(character.Id));
+
         // Check level (or other stat) requirements
-        if (!VerifyDungeonEnterRequirements(dungeonZone, character, team))
+        if (!VerifyDungeonEnterRequirements(dungeonZone, character, team, isReturning))
         {
             return false;
         }
 
         // 1 - Check if player is already a member of an active dungeon in this zone and re-enter it if they are
-        var possibleTargetInstances = GetExistingDungeonsByZoneKey(targetZone.ZoneKey);
         foreach (var possibleTargetInstance in possibleTargetInstances)
         {
             // If queued for this dungeon, let them wait
@@ -300,11 +304,12 @@ public class IndunManager(ITickManager tickManager, IWorldManager worldManager, 
     /// <param name="dungeonZone"></param>
     /// <param name="character"></param>
     /// <param name="team"></param>
+    /// <param name="isReturning">The player goes back into a dungeon that has already used up an entry</param>
     /// <returns></returns>
-    private bool VerifyDungeonEnterRequirements(IndunZone dungeonZone, Character character, Team team)
+    private bool VerifyDungeonEnterRequirements(IndunZone dungeonZone, Character character, Team team, bool isReturning = false)
     {
         // Check access count
-        if (!CheckEntryAttemptCount(character.Id, dungeonZone.ZoneGroupId, dungeonZone, false))
+        if (!isReturning && !CheckEntryAttemptCount(character.Id, dungeonZone.ZoneGroupId, dungeonZone))
         {
             
             character.SendErrorMessage(ErrorMessageType.InstanceVisitLimit);
@@ -333,8 +338,9 @@ public class IndunManager(ITickManager tickManager, IWorldManager worldManager, 
             return false;
         }
         
-        // Check item requirement
-        if (dungeonZone is { ItemId: > 0 } && !PortalManager.CheckItemAndRemove(character, dungeonZone.ItemId, 1))
+        // Check item requirement, the item is taken in Dungeon.QueuePlayer
+        if (!isReturning && dungeonZone is { ItemId: > 0 } && !HasOpenTicket(character.Id, dungeonZone.ZoneGroupId) &&
+            !character.Inventory.CheckItems(SlotType.Inventory, dungeonZone.ItemId, 1))
         {
             Logger.Info($"[IndunManager] Player does not have the required item to create a new dungeon, characterId: {character.Id}, zoneGroupId: {dungeonZone.ZoneGroupId}, item: {dungeonZone.ItemId}");
             character.SendErrorMessage(ErrorMessageType.EnterInstReqItem, dungeonZone.ItemId);
@@ -527,7 +533,10 @@ public class IndunManager(ITickManager tickManager, IWorldManager worldManager, 
         }
     }
 
-    public bool CheckEntryAttemptCount(uint characterId, uint zoneGroupId, IndunZone indunZone, bool addAsNewEnty)
+    /// <summary>
+    /// Tells if the player has an entry left for the dungeon
+    /// </summary>
+    public bool CheckEntryAttemptCount(uint characterId, uint zoneGroupId, IndunZone indunZone)
     {
         lock (_lock)
         {
@@ -552,15 +561,55 @@ public class IndunManager(ITickManager tickManager, IWorldManager worldManager, 
                 return false;
             }
 
-            // Add current entry attempt if requested
-            if (addAsNewEnty)
-            {
-                entriesList.Add(DateTime.UtcNow);
-                Logger.Warn($"Added entry for player {characterId} in zone {zoneGroupId}, Count is now {entriesList.Count}");
-            }
-
             return true; // true - you could also go to the dungeon, false - used up free attempts, used up extra attempts
         }
+    }
+
+    /// <summary>
+    /// Uses up one of the player's entries for the dungeon
+    /// </summary>
+    public void AddEntry(uint characterId, uint zoneGroupId)
+    {
+        lock (_lock)
+        {
+            if (!EntryHistory.TryGetValue(characterId, out var zoneAndEntries))
+                EntryHistory.Add(characterId, zoneAndEntries = []);
+            if (!zoneAndEntries.TryGetValue(zoneGroupId, out var entriesList))
+                zoneAndEntries.Add(zoneGroupId, entriesList = []);
+
+            entriesList.Add(DateTime.UtcNow);
+            _openTickets.Remove((characterId, zoneGroupId));
+            Logger.Debug($"Added entry for player {characterId} in zone {zoneGroupId}, Count is now {entriesList.Count}");
+        }
+    }
+
+    /// <summary>
+    /// Takes the entry item of the dungeon, a ticket that was paid but not used up by a fight stays valid
+    /// </summary>
+    /// <returns>False when the player does not have the item</returns>
+    public bool PayTicket(Character character, IndunZone indunZone)
+    {
+        if (indunZone.ItemId == 0)
+            return true;
+
+        lock (_lock)
+        {
+            if (!_openTickets.Add((character.Id, indunZone.ZoneGroupId)))
+                return true;
+        }
+
+        if (PortalManager.CheckItemAndRemove(character, indunZone.ItemId, 1))
+            return true;
+
+        lock (_lock)
+            _openTickets.Remove((character.Id, indunZone.ZoneGroupId));
+        return false;
+    }
+
+    private bool HasOpenTicket(uint characterId, uint zoneGroupId)
+    {
+        lock (_lock)
+            return _openTickets.Contains((characterId, zoneGroupId));
     }
 
     private void InfoAttempt()
