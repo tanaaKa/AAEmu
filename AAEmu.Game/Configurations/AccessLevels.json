@@ -17,6 +17,7 @@
         "heal": 50,
         "height": 50,
         "ignoreskillcds": 50,
+        "indunreset": 50,
         "invisible": 50,
         "kick_player": 50,
         "kill": 50,

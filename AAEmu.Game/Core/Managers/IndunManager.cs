@@ -584,6 +584,17 @@ public class IndunManager(ITickManager tickManager, IWorldManager worldManager, 
     }
 
     /// <summary>
+    /// Gives the player all entries back, for every dungeon
+    /// </summary>
+    public void ClearEntryHistory(uint characterId)
+    {
+        lock (_lock)
+        {
+            EntryHistory.Remove(characterId);
+        }
+    }
+
+    /// <summary>
     /// Takes the entry item of the dungeon, a ticket that was paid but not used up by a fight stays valid
     /// </summary>
     /// <returns>False when the player does not have the item</returns>
