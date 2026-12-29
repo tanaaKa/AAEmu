@@ -1,4 +1,5 @@
 ﻿using AAEmu.Game.Models.Game.Bots;
+using AAEmu.Game.Models.Game.Char;
 
 namespace AAEmu.UnitTests.Game.Models.Game.Bots;
 
@@ -11,6 +12,39 @@ public class BotPopulationRulesTests
         new(3, 19, 900f, 0f, 0f),
         new(4, 30, 10f, 0f, 0f)
     ];
+
+    private static readonly Race[] s_races = [Race.Nuian, Race.Hariharan, Race.Elf, Race.Ferre, Race.Dwarf, Race.Warborn];
+
+    [Test]
+    public async Task PickRaces_ManySmallBatches_EveryRaceGetsTheSame()
+    {
+        var bots = new List<Race>();
+        for (var batch = 0; batch < 100; batch++)
+            bots.AddRange(BotPopulationRules.PickRaces(s_races, bots, 3));
+
+        foreach (var race in s_races)
+            await Assert.That(bots.Count(bot => bot == race)).IsEqualTo(50);
+    }
+
+    [Test]
+    public async Task PickRaces_OneSideMissing_NewBotsGoThere()
+    {
+        var bots = Enumerable.Range(0, 999).Select(i => i % 3 == 0 ? Race.Nuian : i % 3 == 1 ? Race.Elf : Race.Dwarf).ToList();
+
+        var picked = BotPopulationRules.PickRaces(s_races, bots, 999);
+
+        await Assert.That(picked.Count(race => race == Race.Hariharan)).IsEqualTo(333);
+        await Assert.That(picked.Count(race => race == Race.Ferre)).IsEqualTo(333);
+        await Assert.That(picked.Count(race => race == Race.Warborn)).IsEqualTo(333);
+    }
+
+    [Test]
+    public async Task PickRaces_OneRaceAskedFor_OnlyThatRace()
+    {
+        var picked = BotPopulationRules.PickRaces([Race.Ferre], [Race.Nuian, Race.Ferre], 4);
+
+        await Assert.That(picked).IsEquivalentTo(new[] { Race.Ferre, Race.Ferre, Race.Ferre, Race.Ferre });
+    }
 
     [Test]
     public async Task Reserve_GrowsWithLevel()

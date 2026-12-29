@@ -40,6 +40,35 @@ public static class BotPopulationRules
     public static void CountGearFromMerchant() => Interlocked.Increment(ref s_gearFromMerchants);
     public static void CountGearFromAuction() => Interlocked.Increment(ref s_gearFromAuction);
 
+    /// <summary>
+    /// Races for new bots. Each one goes to the race with the fewest bots, which also evens out a population that leans to one side.
+    /// </summary>
+    /// <param name="races">Races to choose from, the first one wins a tie</param>
+    /// <param name="existing">Race of every bot there is</param>
+    /// <param name="count">How many new bots there will be</param>
+    public static List<Race> PickRaces(IReadOnlyList<Race> races, IEnumerable<Race> existing, int count)
+    {
+        var picked = new List<Race>();
+        if (races.Count == 0)
+            return picked;
+
+        var bots = races.ToDictionary(race => race, _ => 0);
+        foreach (var race in existing)
+        {
+            if (bots.TryGetValue(race, out var number))
+                bots[race] = number + 1;
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            var rarest = races.MinBy(race => bots[race]);
+            bots[rarest]++;
+            picked.Add(rarest);
+        }
+
+        return picked;
+    }
+
     /// <summary>The savings a bot of a level keeps back, in copper</summary>
     public static long Reserve(int level, int perLevel)
     {

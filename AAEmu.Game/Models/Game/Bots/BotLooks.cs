@@ -23,8 +23,8 @@ public static class BotLooks
     /// <summary>Number of body part items a character has: face, hair, glasses, reserved, tail, body, beard</summary>
     public const int BodyItemCount = 7;
 
-    /// <summary>The races a player can pick in this game version</summary>
-    private static readonly Race[] s_candidateRaces = [Race.Nuian, Race.Elf, Race.Hariharan, Race.Ferre];
+    /// <summary>The races a player can pick in this game version. The two sides take turns, so that a few bots already cover both.</summary>
+    private static readonly Race[] s_candidateRaces = [Race.Nuian, Race.Hariharan, Race.Elf, Race.Ferre];
 
     private static readonly object s_buildLock = new();
     private static volatile Dictionary<(Race, Gender), List<BotLook>> s_looks;

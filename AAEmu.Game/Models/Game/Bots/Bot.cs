@@ -18,6 +18,9 @@ public class Bot(string name, uint characterId, uint accountId)
     public uint CharacterId { get; } = characterId;
     public uint AccountId { get; } = accountId;
 
+    /// <summary>Known while the bot is offline as well, new bots are spread over the races by it</summary>
+    public Race Race { get; init; }
+
     public BotSession Session { get; private set; }
     public GameConnection Connection { get; private set; }
 

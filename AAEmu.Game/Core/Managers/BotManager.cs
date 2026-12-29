@@ -435,7 +435,7 @@ public class BotManager : Singleton<BotManager>
                     character.Transform.ApplyWorldSpawnPosition(levelPosition);
                 character.SaveDirectlyToDatabase();
 
-                bot = new Bot(character.Name, character.Id, accountId);
+                bot = new Bot(character.Name, character.Id, accountId) { Race = character.Race };
                 _bots[bot.Name] = bot;
                 Logger.Info($"Created bot {bot}");
                 return true;
@@ -886,7 +886,7 @@ public class BotManager : Singleton<BotManager>
             return;
 
         var batch = Math.Min(_seedBacklog, SeedBatch);
-        var created = Seed(batch, null, null, out var error);
+        var created = Seed(batch, null, null, out var error, true);
         _seedBacklog -= batch;
         if (created.Count < batch)
         {
@@ -1144,11 +1144,12 @@ public class BotManager : Singleton<BotManager>
     /// They log in through the queue and act on their own from there.
     /// </summary>
     /// <param name="count">How many bots to create</param>
-    /// <param name="race">Race of the bots, or null to spread them over all playable races</param>
+    /// <param name="race">Race of the bots, or null to even out the playable races</param>
     /// <param name="ability">Starting skill tree, or null for a random combat tree per bot</param>
     /// <param name="error">Why it stopped early, when it did</param>
+    /// <param name="keepOnlineTarget">Leave new bots offline once Bots.OnlineTarget is reached, they get their turn later</param>
     /// <returns>The bots that were created</returns>
-    public List<Bot> Seed(int count, Race? race, AbilityType? ability, out string error)
+    public List<Bot> Seed(int count, Race? race, AbilityType? ability, out string error, bool keepOnlineTarget = false)
     {
         error = null;
         var created = new List<Bot>();
@@ -1161,10 +1162,12 @@ public class BotManager : Singleton<BotManager>
             return created;
         }
 
+        EnsureRosterLoaded();
+        var botRaces = BotPopulationRules.PickRaces(races, _bots.Values.Select(bot => bot.Race), count);
+
         for (var i = 0; i < count; i++)
         {
-            // Round robin, so a small number of bots still covers every race
-            var botRace = races[i % races.Length];
+            var botRace = botRaces[i];
             var look = BotLooks.Pick(botRace, null, random);
             if (look == null)
             {
@@ -1203,7 +1206,8 @@ public class BotManager : Singleton<BotManager>
                 break;
 
             created.Add(bot);
-            QueueLogin(bot, true);
+            if (!keepOnlineTarget || HasRoomOnline())
+                QueueLogin(bot, true);
         }
 
         return created;
@@ -1274,6 +1278,14 @@ public class BotManager : Singleton<BotManager>
         {
             Logger.Error(e, $"Could not check the clothes of bot {character.Name}");
         }
+    }
+
+    /// <summary>
+    /// Whether another bot may come online without going over Bots.OnlineTarget
+    /// </summary>
+    private bool HasRoomOnline()
+    {
+        return Config.OnlineTarget <= 0 || _bots.Values.Count(bot => bot.Connection != null) + _loginQueue.Count < Config.OnlineTarget;
     }
 
     private static string FindFreeName(Random random)
@@ -1572,12 +1584,15 @@ public class BotManager : Singleton<BotManager>
 
             using var connection = MySQL.CreateConnection();
             using var command = connection.CreateCommand();
-            command.CommandText = "SELECT id, name, account_id FROM characters WHERE account_id >= @base AND deleted = 0";
+            command.CommandText = "SELECT id, name, account_id, race FROM characters WHERE account_id >= @base AND deleted = 0";
             command.Parameters.AddWithValue("@base", Config.AccountIdBase);
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
-                var bot = new Bot(reader.GetString("name"), reader.GetUInt32("id"), reader.GetUInt32("account_id"));
+                var bot = new Bot(reader.GetString("name"), reader.GetUInt32("id"), reader.GetUInt32("account_id"))
+                {
+                    Race = (Race)reader.GetByte("race")
+                };
                 _bots[bot.Name] = bot;
             }
 
